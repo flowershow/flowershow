@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-// Mock resend before importing
+// Mock resend before importing. A class, not an arrow factory: lib/email.ts
+// calls `new Resend()`, and vitest 4 constructs mocks called with `new`.
 vi.mock('resend', () => ({
-  Resend: vi.fn().mockImplementation(() => ({
-    emails: {
+  Resend: class {
+    emails = {
       send: vi.fn().mockResolvedValue({ data: { id: 'test-id' }, error: null }),
-    },
-  })),
+    };
+  },
 }));
 
 describe('email client', () => {
