@@ -117,3 +117,57 @@ describe('remarkYouTubeAutoEmbed - Obsidian image-embed syntax', () => {
     expect(output).toContain('padding-bottom:56.25%');
   });
 });
+
+describe('remarkYouTubeAutoEmbed - YouTube Shorts', () => {
+  const portrait = 'max-width:360px;margin:0 auto;aspect-ratio:9/16';
+
+  it('should embed a bare Shorts link in a portrait frame', async () => {
+    const output = await processMarkdown(
+      '[https://www.youtube.com/shorts/dQw4w9WgXcQ](https://www.youtube.com/shorts/dQw4w9WgXcQ)',
+    );
+    expect(output).toContain('src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
+    expect(output).toContain(portrait);
+    expect(output).not.toContain('56.25%');
+    expect(output).not.toContain('padding-bottom');
+  });
+
+  it('should embed an m.youtube.com Shorts link', async () => {
+    const output = await processMarkdown(
+      '[short](https://m.youtube.com/shorts/dQw4w9WgXcQ)',
+    );
+    expect(output).toContain('src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
+    expect(output).toContain(portrait);
+  });
+
+  it('should embed a Shorts link without www or scheme', async () => {
+    const output = await processMarkdown(
+      '[short](youtube.com/shorts/dQw4w9WgXcQ)',
+    );
+    expect(output).toContain('src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
+    expect(output).toContain(portrait);
+  });
+
+  it('should keep query params on a Shorts link', async () => {
+    const output = await processMarkdown(
+      '[short](https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share)',
+    );
+    expect(output).toContain('embed/dQw4w9WgXcQ?feature=share');
+    expect(output).toContain(portrait);
+  });
+
+  it('should embed ![](shorts url) in a portrait frame', async () => {
+    const output = await processMarkdown(
+      '![](https://www.youtube.com/shorts/dQw4w9WgXcQ)',
+    );
+    expect(output).toContain('src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
+    expect(output).toContain(portrait);
+  });
+
+  it('should leave normal videos in the 16:9 frame', async () => {
+    const output = await processMarkdown(
+      '[v](https://www.youtube.com/watch?v=dQw4w9WgXcQ)',
+    );
+    expect(output).toContain('padding-bottom:56.25%');
+    expect(output).not.toContain('aspect-ratio');
+  });
+});

@@ -351,6 +351,55 @@ describe('remark-wiki-link', () => {
           expect(node.data.hChildren[0].properties.src).not.toContain('&t=');
         });
       });
+
+      test('youtube shorts url uses a portrait frame', () => {
+        const processor = unified().use(markdown).use(wikiLinkPlugin);
+
+        const ast = processor.parse(
+          '![[https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share]]',
+        );
+
+        expect(select('embed', ast)).not.toEqual(null);
+
+        visit(ast, 'embed', (node: any) => {
+          expect(node.data.hName).toBe('div');
+          expect(node.data.hProperties?.style).toContain('max-width:360px');
+          expect(node.data.hProperties?.style).toContain('aspect-ratio:9/16');
+          expect(node.data.hProperties?.style).not.toContain('padding-bottom');
+          expect(node.data.hChildren[0].properties.src).toBe(
+            'https://www.youtube.com/embed/dQw4w9WgXcQ?feature=share',
+          );
+        });
+      });
+
+      test('youtube mobile shorts url (m.youtube.com)', () => {
+        const processor = unified().use(markdown).use(wikiLinkPlugin);
+
+        const ast = processor.parse(
+          '![[https://m.youtube.com/shorts/dQw4w9WgXcQ]]',
+        );
+
+        visit(ast, 'embed', (node: any) => {
+          expect(node.data.hProperties?.style).toContain('aspect-ratio:9/16');
+          expect(node.data.hChildren[0].properties.src).toBe(
+            'https://www.youtube.com/embed/dQw4w9WgXcQ',
+          );
+        });
+      });
+
+      test('youtube watch url keeps the landscape frame', () => {
+        const processor = unified().use(markdown).use(wikiLinkPlugin);
+
+        const ast = processor.parse(
+          '![[https://www.youtube.com/watch?v=dQw4w9WgXcQ]]',
+        );
+
+        visit(ast, 'embed', (node: any) => {
+          expect(node.data.hProperties?.style).toContain(
+            'padding-bottom:56.25%',
+          );
+        });
+      });
     });
 
     describe('Permalinks', () => {
