@@ -24,13 +24,13 @@ Your AI asks you to sign in the first time it needs your account: when you ask i
 
 Works in claude.ai, Claude Desktop and Claude mobile, on every plan (the Free plan allows one custom connector).
 
-1. Open **Settings → Connectors** and choose **Add custom connector**.
-2. Name it `Flowershow` and enter the URL `https://flowershow.app/api/mcp`. Leave the advanced settings (OAuth client ID and secret) empty.
-3. In a chat, make sure the Flowershow connector is turned on in the tools menu.
+1. Open **Customize → Connectors**, click **+ Add** and choose **Add custom connector**.
+2. Name it `Flowershow`, enter the URL `https://flowershow.app/api/mcp` and click **Continue**.
+3. Under **Authentication**, change the option from **No sign-in** (Claude selects it by default) to **Sign in when needed**, leave **Advanced** as it is and click **Add**. With **No sign-in**, Claude can't sign you in to Flowershow, so it can't publish to your account or find your sites in a new conversation.
+4. Claude opens the Flowershow sign-in. Sign in (or sign up) with GitHub, Google or an email link, check that the account shown is yours, and choose **Allow**.
+5. In a chat, click **+** at the bottom left, open **Connectors** and make sure Flowershow is turned on.
 
-When your AI first needs your account, Claude shows a **Connect** button in the chat. A Flowershow window opens: sign in (or sign up) with GitHub, Google or an email link, check that the account shown is yours, and choose **Allow**. Claude then carries on with what you asked.
-
-If you added Flowershow with `https://flowershow.app/api/mcp/account` before, remove it and add `https://flowershow.app/api/mcp` instead.
+If you added Flowershow with **No sign-in**, or with `https://flowershow.app/api/mcp/account`, remove it under **Customize → Connectors** and add it again as above. Claude can't change a connector once it's added.
 
 ## Add it to ChatGPT
 
