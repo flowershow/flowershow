@@ -17,9 +17,11 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "~0.12.21",
+    "@cloudflare/vitest-plugin": "^1.10.2",
     "@cloudflare/workers-types": "^4.20260621.1",
+    "@msw/cloudflare": "^0.2.0",
     "docx": "^9.15.4",
+    "msw": "^3.0.8",
     "vitest": "catalog:",
     "wrangler": "^4.149.0"
   },

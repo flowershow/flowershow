@@ -166,7 +166,7 @@ MinIO fires a webhook to the worker's `/queue` endpoint, which enqueues the even
 
 ### Unit tests
 
-No external services required. Tests run inside workerd (the Workers runtime) via [`@cloudflare/vitest-pool-workers`](https://developers.cloudflare.com/workers/testing/vitest-integration/), using the compatibility date and flags at the top of `wrangler.flowershow.toml`, so code or dependencies that work in Node but break in Workers fail here rather than in production. Outbound `fetch` is mocked with `fetchMock` from `cloudflare:test`.
+No external services required. Tests run inside workerd (the Workers runtime) via [`@cloudflare/vitest-plugin`](https://developers.cloudflare.com/workers/testing/vitest-integration/), using the compatibility date and flags at the top of `wrangler.flowershow.toml`, so code or dependencies that work in Node but break in Workers fail here rather than in production. Outbound `fetch` is mocked with [`@msw/cloudflare`](https://developers.cloudflare.com/workers/testing/vitest-integration/mock-outbound-requests/).
 
 ```bash
 npm test
