@@ -1,10 +1,19 @@
 // Search indexing through the real Typesense client and the runtime's own
-// `fetch` (workerd, via vitest-pool-workers), with Typesense and PostHog
+// `fetch` (workerd, via @cloudflare/vitest-plugin), with Typesense and PostHog
 // mocked at the network boundary. In Oct 2026 a dependency bump made every
 // Typesense request throw in workerd while Node-based tests passed, and the
 // failure was swallowed, so new pages silently stayed out of search for a week.
-import { fetchMock } from 'cloudflare:test';
-import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { setupNetwork } from '@msw/cloudflare';
+import { HttpResponse, http } from 'msw';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 import { getTypesenseClient } from '../../src/clients.js';
 import { handleMessage } from '../../src/queue-consumer.js';
 
@@ -16,28 +25,57 @@ const env = {
   POSTHOG_KEY: 'ph-key',
   POSTHOG_HOST: 'https://posthog.test',
 };
-const typesense = () => fetchMock.get('https://typesense.test');
-const UPSERT_PATH = '/collections/site-1/documents?action=upsert';
+const DOCUMENTS_URL = 'https://typesense.test/collections/site-1/documents';
+
+const network = setupNetwork();
+// Any request without a handler fails, like a real outage would.
+network.configure({ onUnhandledFrame: 'error' });
 
 const posthogEvents = [];
 
-beforeAll(() => {
-  fetchMock.activate();
-  fetchMock.disableNetConnect();
-  fetchMock
-    .get('https://posthog.test')
-    .intercept({ method: 'POST', path: '/capture/' })
-    .reply(200, ({ body }) => {
-      posthogEvents.push(JSON.parse(body));
-      return {};
-    })
-    .persist();
+beforeAll(() => network.enable());
+afterEach(() => {
+  network.resetHandlers();
+  vi.restoreAllMocks();
 });
+afterAll(() => network.disable());
 
 beforeEach(() => {
   posthogEvents.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  network.use(
+    http.post('https://posthog.test/capture/', async ({ request }) => {
+      posthogEvents.push(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
 });
+
+// Answers the Typesense upsert with `respond()` and records the request.
+function mockUpsert(respond) {
+  const received = {};
+  network.use(
+    http.post(DOCUMENTS_URL, async ({ request }) => {
+      if (new URL(request.url).searchParams.get('action') !== 'upsert') return;
+      received.headers = request.headers;
+      received.body = await request.json();
+      return respond();
+    }),
+  );
+  return received;
+}
+
+// Makes every Typesense request fail at the network level. Not via MSW's
+// `HttpResponse.error()`: @mswjs/interceptors rejects the fetch promise before
+// the caller awaits it, which workerd reports as an unhandled rejection.
+function failTypesenseFetch() {
+  const fetch = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+    new Request(input, init).url.startsWith('https://typesense.test')
+      ? Promise.reject(new TypeError('Network connection lost.'))
+      : fetch(input, init),
+  );
+}
 
 function createRecordingSql(rows = {}) {
   const queries = [];
@@ -86,23 +124,15 @@ async function publish(markdown) {
 }
 
 test('a published page is upserted to Typesense', async () => {
-  let request;
-  typesense()
-    .intercept({ method: 'POST', path: UPSERT_PATH })
-    .reply(200, (opts) => {
-      request = opts;
-      return {};
-    });
+  const request = mockUpsert(() => HttpResponse.json({}));
 
   const result = await publish(
     '---\ntitle: Hello\nauthors: [Ada]\ntags: [maths]\n---\nBody #physics',
   );
 
   expect(result).toEqual({ status: 'success', error: null });
-  expect(new Headers(request.headers).get('x-typesense-api-key')).toBe(
-    'ts-key',
-  );
-  expect(JSON.parse(request.body)).toMatchObject({
+  expect(request.headers.get('x-typesense-api-key')).toBe('ts-key');
+  expect(request.body).toMatchObject({
     id: 'blob-1',
     title: 'Hello',
     path: 'a.md',
@@ -114,24 +144,21 @@ test('a published page is upserted to Typesense', async () => {
 });
 
 test('a single scalar author is indexed as a one-item list', async () => {
-  let request;
-  typesense()
-    .intercept({ method: 'POST', path: UPSERT_PATH })
-    .reply(201, (req) => {
-      request = req;
-      return {};
-    });
+  const request = mockUpsert(() => HttpResponse.json({}, { status: 201 }));
 
   const result = await publish('---\nauthors: Ada\n---\nBody');
 
   expect(result).toEqual({ status: 'success', error: null });
-  expect(JSON.parse(request.body).authors).toEqual(['Ada']);
+  expect(request.body.authors).toEqual(['Ada']);
 });
 
 test('a document Typesense rejects is an author-facing publish error and is reported', async () => {
-  typesense()
-    .intercept({ method: 'POST', path: UPSERT_PATH })
-    .reply(400, { message: 'Field `description` must be a string.' });
+  mockUpsert(() =>
+    HttpResponse.json(
+      { message: 'Field `description` must be a string.' },
+      { status: 400 },
+    ),
+  );
 
   const result = await publish('---\ndescription:\n  a: 1\n---\nBody');
 
@@ -149,10 +176,14 @@ test('a document Typesense rejects is an author-facing publish error and is repo
 });
 
 test.each([
-  ['an unreachable Typesense', (i) => i.replyWithError(new Error('down'))],
-  ['a Typesense server error', (i) => i.reply(503, { message: 'busy' })],
-])('%s keeps the page published and is reported', async (_, respond) => {
-  respond(typesense().intercept({ method: 'POST', path: UPSERT_PATH }));
+  ['an unreachable Typesense', failTypesenseFetch],
+  [
+    'a Typesense server error',
+    () =>
+      mockUpsert(() => HttpResponse.json({ message: 'busy' }, { status: 503 })),
+  ],
+])('%s keeps the page published and is reported', async (_, breakTypesense) => {
+  breakTypesense();
 
   const result = await publish('# Hello');
 
@@ -168,12 +199,11 @@ test.each([
 ])(
   'deleting a page whose search delete returns %i reports %i error(s)',
   async (status, reported) => {
-    typesense()
-      .intercept({
-        method: 'DELETE',
-        path: '/collections/site-1/documents/blob-1',
-      })
-      .reply(status, { message: 'x' });
+    network.use(
+      http.delete(`${DOCUMENTS_URL}/blob-1`, () =>
+        HttpResponse.json({ message: 'x' }, { status }),
+      ),
+    );
     const { sql } = createRecordingSql({ deleted: [{ id: 'blob-1' }] });
     const msg = {
       body: { action: 'DeleteObject', object: { key: 'site-1/main/raw/a.md' } },

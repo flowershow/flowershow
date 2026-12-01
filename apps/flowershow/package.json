@@ -145,7 +145,7 @@
     "@types/react-dom": "19.2.2",
     "@unocss/preset-wind3": "^66.7.5",
     "@vitejs/plugin-react": "^5.2.0",
-    "@vitest/browser": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "autoprefixer": "^10.5.4",
     "dotenv": "^16.6.1",
