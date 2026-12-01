@@ -76,7 +76,10 @@ function remarkYouTubeEmbed() {
       if (child.type === 'link' && typeof child.url === 'string') {
         const iframeUrl = getYouTubeEmbedUrl(child.url);
         if (!iframeUrl) return;
-        Object.assign(node, { ...node, ...makeYouTubeIframeNode(iframeUrl, SHORTS_PATTERN.test(child.url)) });
+        Object.assign(node, {
+          ...node,
+          ...makeYouTubeIframeNode(iframeUrl, SHORTS_PATTERN.test(child.url)),
+        });
         return;
       }
 
@@ -84,7 +87,10 @@ function remarkYouTubeEmbed() {
       if (child.type === 'image' && typeof child.url === 'string') {
         const iframeUrl = getYouTubeEmbedUrl(child.url);
         if (!iframeUrl) return;
-        Object.assign(node, { ...node, ...makeYouTubeIframeNode(iframeUrl, SHORTS_PATTERN.test(child.url)) });
+        Object.assign(node, {
+          ...node,
+          ...makeYouTubeIframeNode(iframeUrl, SHORTS_PATTERN.test(child.url)),
+        });
       }
     });
   };
