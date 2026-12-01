@@ -11,18 +11,21 @@ const INPUT_CLASS =
 /**
  * Password sign-in for the app-review account (lib/review-login.ts). Rendered
  * only while that login is switched on; it works for that one account only.
+ * Opens already filled in when given the email entered in the email form.
  */
 export default function PasswordLogin({
   providerId,
+  initialEmail,
   callbackUrl,
   disabled,
 }: {
   providerId: string;
+  initialEmail: string | null;
   callbackUrl: string;
   disabled: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState('');
+  const [open, setOpen] = useState(initialEmail !== null);
+  const [email, setEmail] = useState(initialEmail ?? '');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 

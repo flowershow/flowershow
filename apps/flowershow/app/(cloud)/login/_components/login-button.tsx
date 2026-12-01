@@ -21,10 +21,14 @@ const ERROR_MESSAGES: Record<string, string> = {
 };
 
 export default function LoginButton({
-  passwordProviderId,
+  passwordLogin,
 }: {
-  /** Set while the review-account password login is switched on. */
-  passwordProviderId: string | null;
+  /**
+   * Set while the review-account password login is switched on. Entering
+   * that account's email in the email form asks for its password instead of
+   * sending a sign-in link the reviewers can't receive.
+   */
+  passwordLogin: { providerId: string; email: string } | null;
 }) {
   const [githubLoading, setGithubLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -32,6 +36,7 @@ export default function LoginButton({
   const [email, setEmail] = useState('');
   const [emailTouched, setEmailTouched] = useState(false);
   const [linkSent, setLinkSent] = useState(false);
+  const [passwordEmail, setPasswordEmail] = useState<string | null>(null);
 
   const emailIsValid = isValidEmail(email);
   const showEmailError = emailTouched && !emailIsValid;
@@ -69,6 +74,11 @@ export default function LoginButton({
     e.preventDefault();
     setEmailTouched(true);
     if (!emailIsValid) return;
+
+    if (passwordLogin && email.trim().toLowerCase() === passwordLogin.email) {
+      setPasswordEmail(email.trim());
+      return;
+    }
 
     setEmailLoading(true);
     try {
@@ -241,9 +251,12 @@ export default function LoginButton({
         </button>
       </form>
 
-      {passwordProviderId && (
+      {passwordLogin && (
         <PasswordLogin
-          providerId={passwordProviderId}
+          // Remount to open it with the email from the form above.
+          key={passwordEmail ?? ''}
+          providerId={passwordLogin.providerId}
+          initialEmail={passwordEmail}
           callbackUrl={callbackUrl || '/'}
           disabled={isLoading}
         />
