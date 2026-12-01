@@ -1,5 +1,11 @@
 # remark-wiki-link
 
+## 4.2.0
+
+### Minor Changes
+
+- 8bb20f3: YouTube Shorts URLs (`youtube.com/shorts/<id>`) embed in `![[...]]` and render in a centered portrait (9:16) frame instead of a 16:9 one.
+
 ## 4.1.0
 
 ### Minor Changes
