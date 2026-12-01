@@ -11,6 +11,7 @@ import {
   isImageFile,
   isMarkdownFile,
   isPdfFile,
+  isYouTubeShortsUrl,
   isVideoFile,
   isYouTubeUrl,
 } from '../utils';
@@ -120,7 +121,9 @@ function fromMarkdown(opts: Options = {}): FromMarkdownExtension {
         if (iframeUrl) {
           wikiLink.data.hName = 'div';
           wikiLink.data.hProperties = {
-            style: 'position:relative;padding-bottom:56.25%',
+            style: isYouTubeShortsUrl(value)
+              ? 'position:relative;max-width:360px;margin:0 auto;padding-bottom:177.78%'
+              : 'position:relative;padding-bottom:56.25%',
           };
           wikiLink.data.hChildren = [
             {

@@ -70,7 +70,14 @@ export function isSupportedFileType(
 }
 
 const YOUTUBE_PATTERN =
-  /^(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/;
+  /^(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtube\.com\/shorts\/|youtu\.be\/)([\w-]{11})/;
+
+const YOUTUBE_SHORTS_PATTERN =
+  /^(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\//;
+
+export function isYouTubeShortsUrl(value: string): boolean {
+  return YOUTUBE_SHORTS_PATTERN.test(value);
+}
 
 export function isYouTubeUrl(value: string): boolean {
   return YOUTUBE_PATTERN.test(value);

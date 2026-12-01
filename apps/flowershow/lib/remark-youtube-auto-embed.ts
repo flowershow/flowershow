@@ -1,12 +1,14 @@
 import { visit } from 'unist-util-visit';
 
+const SHORTS_PATTERN = /^(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\//;
+
 /**
- * Extract a YouTube embed iframe URL from a YouTube watch/share URL.
+ * Extract a YouTube embed iframe URL from a YouTube watch/share/Shorts URL.
  * Returns null if the URL is not a recognised YouTube URL.
  */
 function getYouTubeEmbedUrl(url: string): string | null {
   const match = url.match(
-    /^(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/,
+    /^(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtube\.com\/shorts\/|youtu\.be\/)([\w-]{11})/,
   );
   if (!match) return null;
   const videoId = match[1];
@@ -32,12 +34,15 @@ function getYouTubeEmbedUrl(url: string): string | null {
   return `https://www.youtube.com/embed/${videoId}${qs ? `?${qs}` : ''}`;
 }
 
-function makeYouTubeIframeNode(iframeUrl: string) {
+function makeYouTubeIframeNode(iframeUrl: string, isShort = false) {
   return {
     type: 'element',
     data: {
       hProperties: {
-        style: 'position:relative;padding-bottom:56.25%',
+        // Shorts are portrait (9:16); everything else is landscape (16:9).
+        style: isShort
+          ? 'position:relative;max-width:360px;margin:0 auto;padding-bottom:177.78%'
+          : 'position:relative;padding-bottom:56.25%',
       },
     },
     children: [
@@ -71,7 +76,7 @@ function remarkYouTubeEmbed() {
       if (child.type === 'link' && typeof child.url === 'string') {
         const iframeUrl = getYouTubeEmbedUrl(child.url);
         if (!iframeUrl) return;
-        Object.assign(node, { ...node, ...makeYouTubeIframeNode(iframeUrl) });
+        Object.assign(node, { ...node, ...makeYouTubeIframeNode(iframeUrl, SHORTS_PATTERN.test(child.url)) });
         return;
       }
 
@@ -79,7 +84,7 @@ function remarkYouTubeEmbed() {
       if (child.type === 'image' && typeof child.url === 'string') {
         const iframeUrl = getYouTubeEmbedUrl(child.url);
         if (!iframeUrl) return;
-        Object.assign(node, { ...node, ...makeYouTubeIframeNode(iframeUrl) });
+        Object.assign(node, { ...node, ...makeYouTubeIframeNode(iframeUrl, SHORTS_PATTERN.test(child.url)) });
       }
     });
   };
