@@ -2,10 +2,7 @@ import { Metadata } from 'next';
 import Image from 'next/image';
 import { Suspense } from 'react';
 import { getConfig } from '@/lib/app-config';
-import {
-  REVIEW_LOGIN_PROVIDER_ID,
-  reviewLoginEnabled,
-} from '@/lib/review-login';
+import { REVIEW_LOGIN_PROVIDER_ID, reviewLoginEmail } from '@/lib/review-login';
 import LoginButton from './_components/login-button';
 
 const config = getConfig();
@@ -15,6 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function LoginPage() {
+  const reviewEmail = reviewLoginEmail();
   return (
     <div className="flex min-h-screen flex-col justify-center py-12 font-dashboard-body sm:px-6 lg:px-8">
       <div className="mx-5 border border-primary-faint p-10 sm:mx-auto sm:w-full sm:max-w-md sm:rounded-lg sm:shadow-md md:max-w-lg md:p-12">
@@ -39,8 +37,10 @@ export default function LoginPage() {
             }
           >
             <LoginButton
-              passwordProviderId={
-                reviewLoginEnabled() ? REVIEW_LOGIN_PROVIDER_ID : null
+              passwordLogin={
+                reviewEmail
+                  ? { providerId: REVIEW_LOGIN_PROVIDER_ID, email: reviewEmail }
+                  : null
               }
             />
           </Suspense>

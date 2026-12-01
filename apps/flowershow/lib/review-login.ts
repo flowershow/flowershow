@@ -34,6 +34,11 @@ export function reviewLoginEnabled(): boolean {
   return reviewLoginConfig() !== null;
 }
 
+/** The review account's email while the login is switched on, else null. */
+export function reviewLoginEmail(): string | null {
+  return reviewLoginConfig()?.email ?? null;
+}
+
 async function authorizeReviewLogin(
   credentials: Record<'email' | 'password', string> | undefined,
 ): Promise<User | null> {
