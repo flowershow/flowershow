@@ -119,7 +119,7 @@ describe('remarkYouTubeAutoEmbed - Obsidian image-embed syntax', () => {
 });
 
 describe('remarkYouTubeAutoEmbed - YouTube Shorts', () => {
-  const portrait = 'max-width:360px;margin:0 auto;padding-bottom:177.78%';
+  const portrait = 'max-width:360px;margin:0 auto;aspect-ratio:9/16';
 
   it('should embed a bare Shorts link in a portrait frame', async () => {
     const output = await processMarkdown(
@@ -128,6 +128,15 @@ describe('remarkYouTubeAutoEmbed - YouTube Shorts', () => {
     expect(output).toContain('src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
     expect(output).toContain(portrait);
     expect(output).not.toContain('56.25%');
+    expect(output).not.toContain('padding-bottom');
+  });
+
+  it('should embed an m.youtube.com Shorts link', async () => {
+    const output = await processMarkdown(
+      '[short](https://m.youtube.com/shorts/dQw4w9WgXcQ)',
+    );
+    expect(output).toContain('src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
+    expect(output).toContain(portrait);
   });
 
   it('should embed a Shorts link without www or scheme', async () => {
@@ -159,6 +168,6 @@ describe('remarkYouTubeAutoEmbed - YouTube Shorts', () => {
       '[v](https://www.youtube.com/watch?v=dQw4w9WgXcQ)',
     );
     expect(output).toContain('padding-bottom:56.25%');
-    expect(output).not.toContain('177.78%');
+    expect(output).not.toContain('aspect-ratio');
   });
 });

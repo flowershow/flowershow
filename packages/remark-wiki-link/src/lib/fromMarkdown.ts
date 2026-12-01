@@ -122,7 +122,7 @@ function fromMarkdown(opts: Options = {}): FromMarkdownExtension {
           wikiLink.data.hName = 'div';
           wikiLink.data.hProperties = {
             style: isYouTubeShortsUrl(value)
-              ? 'position:relative;max-width:360px;margin:0 auto;padding-bottom:177.78%'
+              ? 'position:relative;max-width:360px;margin:0 auto;aspect-ratio:9/16'
               : 'position:relative;padding-bottom:56.25%',
           };
           wikiLink.data.hChildren = [

@@ -1,6 +1,6 @@
 import { visit } from 'unist-util-visit';
 
-const SHORTS_PATTERN = /^(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\//;
+const SHORTS_PATTERN = /^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/shorts\//;
 
 /**
  * Extract a YouTube embed iframe URL from a YouTube watch/share/Shorts URL.
@@ -8,7 +8,7 @@ const SHORTS_PATTERN = /^(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\//;
  */
 function getYouTubeEmbedUrl(url: string): string | null {
   const match = url.match(
-    /^(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtube\.com\/shorts\/|youtu\.be\/)([\w-]{11})/,
+    /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/watch\?v=|youtube\.com\/shorts\/|youtu\.be\/)([\w-]{11})/,
   );
   if (!match) return null;
   const videoId = match[1];
@@ -41,7 +41,7 @@ function makeYouTubeIframeNode(iframeUrl: string, isShort = false) {
       hProperties: {
         // Shorts are portrait (9:16); everything else is landscape (16:9).
         style: isShort
-          ? 'position:relative;max-width:360px;margin:0 auto;padding-bottom:177.78%'
+          ? 'position:relative;max-width:360px;margin:0 auto;aspect-ratio:9/16'
           : 'position:relative;padding-bottom:56.25%',
       },
     },
