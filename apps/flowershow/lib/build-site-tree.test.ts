@@ -82,14 +82,14 @@ describe('Site Tree', () => {
       children: [
         {
           kind: 'dir',
-          label: 'Guide',
+          label: 'Guide README',
           name: 'guide',
           path: 'guide',
           urlPath: '/guide',
           children: [
             {
               kind: 'dir',
-              label: 'Quickstart',
+              label: 'Quickstart README',
               name: 'quickstart',
               path: 'guide/quickstart',
               urlPath: '/guide/quickstart',
@@ -150,7 +150,7 @@ describe('Site Tree', () => {
         },
         {
           kind: 'dir',
-          label: 'Notes',
+          label: 'README Note',
           path: 'notes',
           urlPath: '/notes',
           name: 'notes',
@@ -216,14 +216,14 @@ describe('Site Tree', () => {
       children: [
         {
           kind: 'dir',
-          label: 'Guide',
+          label: 'Guide README',
           name: 'guide',
           path: 'guide',
           urlPath: '/guide',
           children: [
             {
               kind: 'dir',
-              label: 'Quickstart',
+              label: 'Quickstart README',
               name: 'quickstart',
               path: 'guide/quickstart',
               urlPath: '/guide/quickstart',
@@ -284,7 +284,7 @@ describe('Site Tree', () => {
         },
         {
           kind: 'dir',
-          label: 'Notes',
+          label: 'README Note',
           path: 'notes',
           urlPath: '/notes',
           name: 'notes',
@@ -512,8 +512,74 @@ describe('folder notes (Obsidian `x.md` beside `x/`)', () => {
       }),
     ).toEqual([
       { label: 'Projects', href: null },
-      { label: 'Pipeline', href: '/projects/pipeline' },
+      { label: 'Pipeline note', href: '/projects/pipeline' },
       { label: 'Background', href: null },
+    ]);
+  });
+});
+
+describe('folder labels', () => {
+  const dirs = (tree: SiteTree) =>
+    tree.children.filter((n) => n.kind === 'dir').map((n) => n.label);
+
+  it("takes the folder page's title as the folder label", () => {
+    const tree = buildSiteTree([
+      {
+        path: '0-intro/README.md',
+        appPath: '/0-intro',
+        metadata: { title: 'Intro and motivation' },
+      },
+      {
+        path: '1-basics/index.md',
+        appPath: '/1-basics',
+        metadata: { title: 'The basics' },
+      },
+      { path: 'tools.md', appPath: '/tools', metadata: { title: 'Toolkit' } },
+      {
+        path: 'tools/hammer.md',
+        appPath: '/tools/hammer',
+        metadata: { title: 'Hammer' },
+      },
+    ] as any[]);
+    expect(dirs(tree)).toEqual([
+      'Intro and motivation',
+      'The basics',
+      'Toolkit',
+    ]);
+  });
+
+  it('keeps the folder name when the page has no real title or there is no page', () => {
+    const tree = buildSiteTree([
+      {
+        path: 'notes/README.md',
+        appPath: '/notes',
+        metadata: { title: 'README' },
+      },
+      { path: 'guide/a.md', appPath: '/guide/a', metadata: { title: 'A' } },
+    ] as any[]);
+    expect(dirs(tree)).toEqual(['Guide', 'Notes']);
+  });
+
+  it('sorts folders by name when ordered by path, by label when ordered by title', () => {
+    const blobs = [
+      {
+        path: '0-intro/README.md',
+        appPath: '/0-intro',
+        metadata: { title: 'Zebra' },
+      },
+      {
+        path: '1-basics/README.md',
+        appPath: '/1-basics',
+        metadata: { title: 'Apple' },
+      },
+    ] as any[];
+    expect(dirs(buildSiteTree(blobs, { orderBy: 'path' }))).toEqual([
+      'Zebra',
+      'Apple',
+    ]);
+    expect(dirs(buildSiteTree(blobs, { orderBy: 'title' }))).toEqual([
+      'Apple',
+      'Zebra',
     ]);
   });
 });
