@@ -212,6 +212,19 @@ export default function GitHubConnectionForm({
           This site is connected to a GitHub repository. Content is synced from
           GitHub.
         </p>
+        <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          Each sync replaces the site&apos;s files with the repository&apos;s
+          files. Anything you publish to this site from the Obsidian plugin, the
+          CLI or a chat is overwritten or removed on the next push.{' '}
+          <a
+            href="https://flowershow.app/docs/guides/publish-obsidian-vault#if-your-site-already-syncs-from-github"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            Learn more
+          </a>
+        </p>
 
         <div className="space-y-4">
           {/* Repository */}
@@ -282,7 +295,8 @@ export default function GitHubConnectionForm({
 
       <div className="flex flex-col items-center justify-between space-y-2 rounded-b-lg border-t border-stone-200 bg-stone-50 p-3 dark:border-zinc-700 dark:bg-zinc-950 sm:flex-row sm:space-y-0 sm:px-10">
         <p className="text-sm text-stone-500 dark:text-zinc-400">
-          Disconnect to publish via CLI or Obsidian plugin instead.
+          Disconnect to publish only from the Obsidian plugin, the CLI or a
+          chat.
         </p>
         <div className="flex w-full flex-col space-y-2 sm:w-auto sm:flex-row sm:space-x-2 sm:space-y-0">
           <button

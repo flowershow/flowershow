@@ -1,7 +1,7 @@
 ---
 title: Publishing a GitHub Repo with Markdown
 date: 2025-06-04
-updated: 2026-04-20
+updated: 2026-12-05
 authors:
   - garance
   - rufuspollock
@@ -53,6 +53,9 @@ Before we start, you'll need:
 
 > [!info] About Auto-Sync
 > By default, auto-sync is enabled for your website. This means when you push new changes to your GitHub repository, your website will automatically update to reflect those changes.
+
+> [!warning] Publish to this site only through GitHub
+> Each sync replaces the site's files with the repository's files. Anything you publish to the same site from the Obsidian plugin, the CLI or a chat is overwritten or removed on the next push. To edit in Obsidian, commit to the repository with a plugin such as [Obsidian Git](https://github.com/Vinzent03/obsidian-git) or [Enveloppe](/docs/guides/publish-vault-with-enveloppe). See [If your site already syncs from GitHub](/docs/guides/publish-obsidian-vault#if-your-site-already-syncs-from-github).
 
 > [!warning] Getting a 404 Error?
 > If you visit your site after it has finished syncing and see a 404 error, this usually means you don't have a top-level `README.md` or `index.md` file in your repository. You can learn more about fixing this issue in our [debugging guide](https://flowershow.app/blog/how-to-debug-404-pages).
