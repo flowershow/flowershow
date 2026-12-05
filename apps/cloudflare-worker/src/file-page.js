@@ -1,0 +1,171 @@
+// Files published as pages (PDF now, CSV later): the stored file is the Blob,
+// and its page is available as soon as the Blob is written, with a title taken
+// from the file name. One page per address: when several files share an
+// address, the highest-priority one (lowest `pageRank`) keeps it and the rest
+// are plain downloads.
+
+import { pageRank } from '@flowershow/core';
+import { hashGitBlobStream } from './github.js';
+import {
+  computeAppPath,
+  removeFromTypesense,
+  sha1Hex,
+  updatePublishFile,
+  upsertBlob,
+} from './queue-consumer.js';
+import { openFileStream } from './storage.js';
+import { captureError } from './utils.js';
+
+/** File name without extension, with `_`/`-` runs as spaces: "Q3 report final". */
+export function humanisedTitle(path) {
+  const name = path.split('/').pop() ?? '';
+  return name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Store a file page's Blob (page metadata from the file name) and settle its
+ * PublishFile. A page with a higher-priority page at the same address is stored
+ * as a plain download instead. For a PDF, starts the workflow that extracts its
+ * text (the page already exists by then, so a failure there is not a publish
+ * error).
+ */
+export async function processFilePage({
+  storage,
+  sql,
+  typesense,
+  env,
+  siteId,
+  path,
+  key,
+  publishId,
+}) {
+  let opened;
+  try {
+    opened = await openFileStream(storage, key);
+  } catch (err) {
+    // Deleted before we got to it: its DeleteObject event cleans up.
+    if (err?.code === 'NOT_FOUND') return;
+    throw err;
+  }
+  const { size, stream } = opened;
+  const { sha } = await hashGitBlobStream(stream, size, 0);
+
+  const [existing] = await sql`
+    SELECT id, sha, metadata FROM "Blob"
+    WHERE site_id = ${siteId} AND path = ${path}
+  `;
+  const slug = computeAppPath(path);
+  const rank = pageRank(path);
+  const holders = slug
+    ? await sql`
+        SELECT path FROM "Blob"
+        WHERE site_id = ${siteId} AND app_path = ${slug} AND path <> ${path}
+      `
+    : [];
+
+  if (holders.some((row) => pageRank(row.path) < rank)) {
+    const blobId = await upsertBlob(sql, siteId, path, {
+      sha,
+      size,
+      appPath: null,
+    });
+    if (existing) {
+      await removeFromTypesense({ typesense, env, siteId, blobId, path });
+    }
+    await updatePublishFile(sql, publishId, path, 'success');
+    return;
+  }
+
+  const unchanged = existing?.sha === sha && existing.metadata;
+  const blobId = await upsertBlob(sql, siteId, path, {
+    sha,
+    size,
+    appPath: slug,
+    metadata: unchanged ? existing.metadata : { title: humanisedTitle(path) },
+  });
+  if (existing && existing.sha !== sha) {
+    await removeFromTypesense({ typesense, env, siteId, blobId, path });
+  }
+  await claimAddress({ sql, typesense, env, siteId, appPath: slug, path });
+  await updatePublishFile(sql, publishId, path, 'success');
+
+  if (path.toLowerCase().endsWith('.pdf')) {
+    await startPdfText({ env, siteId, path, sha, size, publishId });
+  }
+}
+
+/**
+ * `path` now holds `appPath`: turn every other page at that address with a
+ * lower priority (higher `pageRank`) into a plain download, and drop its
+ * search document. Same-rank pages (index.md and README.md in one folder) are
+ * left alone.
+ */
+export async function claimAddress({
+  sql,
+  typesense,
+  env,
+  siteId,
+  appPath,
+  path,
+}) {
+  if (!appPath) return;
+  const rank = pageRank(path);
+  const rows = await sql`
+    SELECT id, path FROM "Blob"
+    WHERE site_id = ${siteId} AND app_path = ${appPath} AND path <> ${path}
+  `;
+  for (const row of rows) {
+    if (!(pageRank(row.path) > rank)) continue;
+    await sql`
+      UPDATE "Blob" SET app_path = NULL, metadata = NULL
+      WHERE id = ${row.id}
+    `;
+    await removeFromTypesense({
+      typesense,
+      env,
+      siteId,
+      blobId: row.id,
+      path: row.path,
+    });
+  }
+}
+
+/**
+ * Start the workflow that extracts a PDF's text. The instance id is derived
+ * from (siteId, path, sha, publishId), so a redelivered message finds the
+ * instance already there. Failures are reported, not raised: the page exists.
+ */
+export async function startPdfText({
+  env,
+  siteId,
+  path,
+  sha,
+  size,
+  publishId,
+}) {
+  try {
+    const id = await sha1Hex(`${siteId}:${path}:${sha}:${publishId ?? ''}`);
+    await env.DOC_CONVERSION_WORKFLOW.create({
+      id,
+      params: { siteId, path, sha, size, publishId, kind: 'pdf-text' },
+    });
+  } catch (err) {
+    if (/already[ _]exists|duplicate/i.test(String(err?.message))) return;
+    console.error('Could not start PDF text extraction:', {
+      siteId,
+      path,
+      error: err?.message,
+    });
+    await captureError(env, {
+      siteId,
+      path,
+      size,
+      error_message: err?.message,
+      error_name: err?.name,
+      source: 'worker_pdf_text',
+    });
+  }
+}
