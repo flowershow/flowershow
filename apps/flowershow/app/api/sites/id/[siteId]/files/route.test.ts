@@ -207,6 +207,21 @@ describe('POST /api/sites/id/[siteId]/files', () => {
       expect(prisma.publish.create).not.toHaveBeenCalled();
     });
 
+    it("answers 403, not the repo name, to someone who can't manage the site", async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue({
+        ...githubSite,
+        userId: 'someone-else',
+        plan: 'FREE',
+        members: [],
+      } as any);
+      const res = await POST(
+        makePostRequest({ files: [aFile] }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(await res.json())).not.toContain('alice/notes');
+    });
+
     it('publishes when the client opts in', async () => {
       vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
       const res = await POST(

@@ -143,7 +143,9 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '409': {
-        description: 'Site already exists (and overwrite is false)',
+        description:
+          'Site already exists (and overwrite is false), or, with overwrite, ' +
+          GITHUB_SYNC_CONFLICT_DESCRIPTION,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '429': {
