@@ -16,7 +16,10 @@ describe('filePageYieldsTo', () => {
 
   it('matches +-encoded spaces', () => {
     expect(filePageYieldsTo('/my+blog', ['my blog/a.md'])).toBe(true);
-    expect(filePageYieldsTo('/a+b', ['a+b/a.md'])).toBe(true);
+    expect(filePageYieldsTo('/a%2Bb', ['a+b/a.md'])).toBe(true);
+    expect(filePageYieldsTo('/caf%C3%A9', ['caf\u00e9/a.md'])).toBe(true);
+    expect(filePageYieldsTo('/a%26b', ['a&b/a.md'])).toBe(true);
+    expect(filePageYieldsTo('/blog/sub', ['blog/sub/a.md'])).toBe(true);
   });
 
   it('yields to /tags and below', () => {
