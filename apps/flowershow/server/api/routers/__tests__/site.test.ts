@@ -2491,3 +2491,80 @@ describe('site.create account plan', () => {
     expect(db.site.create).toHaveBeenCalled();
   });
 });
+
+// flowershow-9pyw: these lookups run on every public page view, outside any
+// data cache. A full Site row carries large JSONB columns (configJson, legacy
+// GitHub `tree`), and reading it here drove Neon egress to ~6.5 TB/month.
+describe('public read paths select only narrow Site fields', () => {
+  const HEAVY_SITE_COLUMNS = ['tree', 'configJson', 'accessPasswordHash'];
+
+  const calls: Array<
+    [string, (c: ReturnType<typeof createCaller>) => unknown]
+  > = [
+    [
+      'getCustomStylesheet',
+      (c) => c.site.getCustomStylesheet({ siteId: 'site-1' }),
+    ],
+    [
+      'getSiteChromeFile',
+      (c) =>
+        c.site.getSiteChromeFile({ siteId: 'site-1', path: '_footer.html' }),
+    ],
+    ['getSiteTree', (c) => c.site.getSiteTree({ siteId: 'site-1' })],
+    [
+      'getListComponentItems',
+      (c) => c.site.getListComponentItems({ siteId: 'site-1', dir: '/' }),
+    ],
+    [
+      'getChangelogEntries',
+      (c) => c.site.getChangelogEntries({ siteId: 'site-1', dir: 'changelog' }),
+    ],
+    ['getBlob', (c) => c.site.getBlob({ siteId: 'site-1', slug: '/' })],
+    ['getBlobContent', (c) => c.site.getBlobContent({ id: 'blob-1' })],
+    [
+      'getAuthors',
+      (c) => c.site.getAuthors({ siteId: 'site-1', authors: ['a'] }),
+    ],
+    [
+      'getPermalinksMapping',
+      (c) => c.site.getPermalinksMapping({ siteId: 'site-1' }),
+    ],
+    ['getPermalinks', (c) => c.site.getPermalinks({ siteId: 'site-1' })],
+    ['getAllBlobPaths', (c) => c.site.getAllBlobPaths({ siteId: 'site-1' })],
+  ];
+
+  it.each(calls)('%s never reads a full Site row', async (_name, call) => {
+    const db = createMockDb({ blobs: [makeBlob()] }) as any;
+    await Promise.resolve(call(createCaller(db))).catch(() => undefined);
+
+    const siteArgs = [
+      ...db.site.findUnique.mock.calls,
+      ...db.site.findFirst.mock.calls,
+      ...db.site.findMany.mock.calls,
+    ].map(([args]) => args);
+    // Site rows reached through a blob relation count too.
+    const blobArgs = [
+      ...db.blob.findFirst.mock.calls,
+      ...db.blob.findMany.mock.calls,
+    ].map(([args]) => args);
+
+    // Guard against a vacuous pass: the procedure must have reached the db.
+    expect(siteArgs.length + blobArgs.length).toBeGreaterThan(0);
+
+    for (const args of siteArgs) {
+      expect(args.include).toBeUndefined();
+      expect(args.select).toBeDefined();
+      for (const col of HEAVY_SITE_COLUMNS) {
+        expect(args.select[col]).toBeUndefined();
+      }
+      // A related User must be narrowed too, never `user: true`.
+      if (args.select.user !== undefined) {
+        expect(args.select.user.select).toBeDefined();
+      }
+    }
+    for (const args of blobArgs) {
+      expect(args?.include?.site).toBeUndefined();
+      expect(args?.select?.site === true).toBe(false);
+    }
+  });
+});

@@ -77,7 +77,12 @@ import {
   SITE_NAME_MAX_LENGTH,
   validateSiteName,
 } from '@/lib/validate-site-name';
-import { assertSiteAccess, hasSiteAccess } from '@/lib/site-access';
+import {
+  assertSiteAccess,
+  hasSiteAccess,
+  siteAccessSelect,
+  siteGateSelect,
+} from '@/lib/site-access';
 import {
   createTRPCRouter,
   protectedProcedure,
@@ -985,9 +990,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        include: {
-          user: true,
-        },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -1034,9 +1037,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        include: {
-          user: true,
-        },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -1220,9 +1221,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        include: {
-          user: true,
-        },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -1331,9 +1330,7 @@ export const siteRouter = createTRPCRouter({
         where: {
           AND: [{ id: input.siteId }],
         },
-        include: {
-          user: true,
-        },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -1437,7 +1434,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const site = await ctx.db.site.findFirst({
         where: { id: input.siteId },
-        include: { user: true },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -1617,7 +1614,7 @@ export const siteRouter = createTRPCRouter({
             where: {
               id: input.siteId,
             },
-            include: { user: true },
+            select: siteGateSelect,
           });
 
           // Reserved site-chrome files (`_footer.html`) are never pages
@@ -1787,9 +1784,7 @@ export const siteRouter = createTRPCRouter({
               id: input.id,
             },
             orderBy: { path: 'desc' },
-            include: {
-              site: true,
-            },
+            select: { path: true, sha: true, siteId: true },
           });
 
           if (!blob) {
@@ -1803,14 +1798,14 @@ export const siteRouter = createTRPCRouter({
           if (isConvertiblePath(blob.path)) {
             if (!blob.sha) return null;
             return await fetchDerivedMarkdown({
-              projectId: blob.site.id,
+              projectId: blob.siteId,
               path: blob.path,
               sha: blob.sha,
             });
           }
 
           const content = await fetchFile({
-            projectId: blob.site.id,
+            projectId: blob.siteId,
             path: blob.path,
           });
 
@@ -1844,7 +1839,7 @@ export const siteRouter = createTRPCRouter({
       > => {
         const site = await ctx.db.site.findUnique({
           where: { id: input.siteId },
-          include: { user: true },
+          select: siteGateSelect,
         });
 
         if (!site) {
@@ -1893,7 +1888,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }): Promise<Record<string, string>> => {
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        include: { user: true },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -1951,9 +1946,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }): Promise<string[]> => {
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        include: {
-          user: true,
-        },
+        select: siteGateSelect,
       });
 
       if (!site) {
@@ -2011,6 +2004,7 @@ export const siteRouter = createTRPCRouter({
     .query(async ({ ctx, input }): Promise<string[]> => {
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
+        select: siteAccessSelect,
       });
 
       if (!site) {

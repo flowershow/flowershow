@@ -22,6 +22,20 @@ export const siteAccessSelect = Prisma.validator<Prisma.SiteSelect>()({
   userId: true,
 });
 
+// What a public read path needs from the Site row: the access fields plus the
+// routing fields used to build the site's URL. Never select the whole row on a
+// per-request path — it carries large JSONB columns (configJson, and the legacy
+// GitHub `tree`), and these lookups run on every page view outside any data
+// cache. Pulling full rows here drove Neon egress to ~6.5 TB/month
+// (flowershow-9pyw).
+export const siteGateSelect = Prisma.validator<Prisma.SiteSelect>()({
+  ...siteAccessSelect,
+  customDomain: true,
+  subdomain: true,
+  projectName: true,
+  user: { select: { username: true } },
+});
+
 /**
  * Returns true when the caller may access the site. Non-PASSWORD sites, the
  * owner, and holders of a valid site-access cookie all pass. Never throws — use

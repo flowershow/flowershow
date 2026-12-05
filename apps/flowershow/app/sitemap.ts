@@ -5,9 +5,14 @@ import prisma from '@/server/db';
 async function Sitemap() {
   noStore();
 
+  // Only the URL fields: this reads every site on each /sitemap.xml hit.
   const sites = await prisma.site.findMany({
-    include: {
-      user: true,
+    select: {
+      customDomain: true,
+      subdomain: true,
+      projectName: true,
+      updatedAt: true,
+      user: { select: { username: true } },
     },
   });
 

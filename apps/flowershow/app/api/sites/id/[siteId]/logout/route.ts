@@ -24,13 +24,7 @@ export async function POST(
     where: {
       id: siteId,
     },
-    include: {
-      user: {
-        select: {
-          username: true,
-        },
-      },
-    },
+    select: { id: true, customDomain: true },
   });
 
   if (!site)
