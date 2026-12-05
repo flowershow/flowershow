@@ -1,3 +1,4 @@
+import { isRestricted } from './lib/privacy-mode';
 import { CONTENT_TYPE_EXTENSIONS } from '@flowershow/core';
 import { jwtVerify } from 'jose';
 import { type NextRequest, NextResponse } from 'next/server';
@@ -491,7 +492,7 @@ async function ensureSiteAccess(
   site: InternalSite,
   ph: PHBootstrap,
 ) {
-  if (site.privacyMode !== 'PASSWORD') return null;
+  if (!isRestricted(site.privacyMode)) return null;
 
   const cookie = req.cookies.get(SITE_ACCESS_COOKIE_NAME(site.id));
   if (!cookie) {

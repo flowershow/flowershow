@@ -47,6 +47,8 @@ export async function hasSiteAccess(
   siteId: string,
   ctx: AccessCtx,
 ): Promise<boolean> {
+  // Password gate only: this stays a 'PASSWORD' literal. Use isRestricted for
+  // "is this site not public?" checks.
   if (!site || site.privacyMode !== 'PASSWORD') return true;
   // Owner-only. A signed-in bypass for editors is a separate feature: follow-up
   // bead flowershow-dbg.12 (signed-in bypass of visitor password).

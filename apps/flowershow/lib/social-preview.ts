@@ -1,3 +1,4 @@
+import { isRestricted } from './privacy-mode';
 import { createHash } from 'node:crypto';
 import { Plan } from '@prisma/client';
 import type { SiteConfig } from '@/components/types';
@@ -63,7 +64,7 @@ export function toCardInputs(a: {
   const siteName = String(resolveSiteName(a.siteConfig, a.site.projectName));
   const metadata = (a.blob?.metadata ?? null) as Record<string, unknown> | null;
   const hidePage =
-    a.site.privacyMode === 'PASSWORD' ||
+    isRestricted(a.site.privacyMode) ||
     !a.blob ||
     !metadata ||
     metadata.publish === false;
@@ -282,7 +283,7 @@ export function resolvePageSocialImage(a: {
   pageImage: CardImage | null;
   siteImage: CardImage | null;
 }): SocialImage | null {
-  const isProtected = a.site.privacyMode === 'PASSWORD';
+  const isProtected = isRestricted(a.site.privacyMode);
   const meta = (a.blob?.metadata ?? null) as { image?: unknown } | null;
   const cfg = isProtected ? a.dbConfig : a.siteConfig;
   const inputs = toCardInputs({

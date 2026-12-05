@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import { getContentType, isSiteChromeFile } from '@flowershow/core';
 import { type NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
@@ -110,7 +111,7 @@ export async function GET(
 
   // Non-image files on password-protected sites require a valid access cookie.
   // Images are exempt so the Next.js image optimizer (server-side, no cookie) still works.
-  if (site.privacyMode === 'PASSWORD' && !isImage) {
+  if (isRestricted(site.privacyMode) && !isImage) {
     const allowed = await hasSiteAccess(site, site.id, {
       session: null,
       headers: req.headers,
@@ -174,7 +175,7 @@ export async function GET(
   // Password-protected sites: short-lived presigned URL.
   // Images: presigned URL replaces cookie auth for the image optimizer.
   // Non-images: cookie already verified above; presigned URL still limits URL sharing.
-  if (site.privacyMode === 'PASSWORD') {
+  if (isRestricted(site.privacyMode)) {
     const signedUrl = await generatePresignedGetUrl(r2Key, 300); // 5 minutes
     const signedRes = NextResponse.redirect(signedUrl, 302);
     for (const [k, v] of Object.entries(robotsHeaders)) {
@@ -244,7 +245,7 @@ async function serveDerivedAsset({
   }
 
   let res: NextResponse;
-  if (site.privacyMode === 'PASSWORD') {
+  if (isRestricted(site.privacyMode)) {
     res = NextResponse.redirect(await generatePresignedGetUrl(key, 300), 302);
   } else {
     const isSecure =
@@ -311,7 +312,7 @@ async function serveCustomCss({
   const version = customCssVersion(content);
   const versionMatches = req.nextUrl.searchParams.get('v') === version;
   // Password sites: browser cache only, never a shared cache.
-  const isPrivate = site.privacyMode === 'PASSWORD';
+  const isPrivate = isRestricted(site.privacyMode);
   const headers: Record<string, string> = {
     'Cache-Control': customCssCacheControl({
       versionMatches,

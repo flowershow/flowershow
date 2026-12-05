@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import Script from 'next/script';
 import { env } from '@/env.mjs';
 import { UMAMI_HOST, UMAMI_WEBSITE_ID } from '@/lib/site-analytics/config';
@@ -11,7 +12,7 @@ export function flowershowUmamiAttrs(
   site: { id: string; privacyMode: string },
   opts: { host: string; websiteId: string; vercelEnv?: string },
 ): Record<string, string> | null {
-  if (site.privacyMode === 'PASSWORD') return null;
+  if (isRestricted(site.privacyMode)) return null;
   if (opts.vercelEnv !== 'production') return null;
   if (!opts.host || !opts.websiteId) return null;
   return {

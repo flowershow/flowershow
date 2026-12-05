@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import { OgImageParamsSchema } from '@flowershow/api-contract';
 import type { NextRequest } from 'next/server';
 import type { SiteConfig } from '@/components/types';
@@ -59,7 +60,7 @@ export async function GET(
   const site = await prisma.site.findFirst({ where, include: { user: true } });
   if (!site) return notFound();
 
-  const isProtected = site.privacyMode === 'PASSWORD';
+  const isProtected = isRestricted(site.privacyMode);
   const dbConfig = (site.configJson ?? null) as SiteConfig | null;
   // Protected: DB settings only (no file config, no page) — the card must not
   // show page content, and tRPC would refuse without the visitor cookie anyway.

@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import type {
   PublishFileStatus,
@@ -162,7 +163,7 @@ export async function GET(
     if (overallStatus === 'error') {
       // PASSWORD sites: return only the coarse status to anonymous callers —
       // never the failing file paths or error messages
-      if (sitePrivacyMode === 'PASSWORD') {
+      if (isRestricted(sitePrivacyMode)) {
         return NextResponse.json({
           status: 'error',
         } satisfies PublicStatusResponse);
