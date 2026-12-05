@@ -21,19 +21,17 @@ function LazyPage({
   pageNumber,
   width,
   aspectRatio,
-  root,
 }: {
   pageNumber: number;
   width: number;
   aspectRatio: number;
-  root: HTMLDivElement | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
-    if (seen || !el || !root) return;
+    if (seen || !el) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
@@ -41,11 +39,11 @@ function LazyPage({
           observer.disconnect();
         }
       },
-      { root, rootMargin: '800px' },
+      { rootMargin: '800px' },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [seen, root]);
+  }, [seen]);
 
   return (
     <div
@@ -68,10 +66,13 @@ function LazyPage({
 export function PdfViewer({
   src,
   showHeader = true,
+  fill = false,
   onNumPages,
 }: {
   src: string;
   showHeader?: boolean;
+  /** Let pages flow with the page scroll instead of a fixed-height box. */
+  fill?: boolean;
   onNumPages?: (n: number) => void;
 }) {
   const [numPages, setNumPages] = useState<number>(0);
@@ -121,7 +122,12 @@ export function PdfViewer({
         </div>
       )}
 
-      <div className="pdf-scroll-area" ref={setScrollArea}>
+      <div
+        className={
+          fill ? 'pdf-scroll-area pdf-scroll-area-fill' : 'pdf-scroll-area'
+        }
+        ref={setScrollArea}
+      >
         <Document
           file={src}
           options={options}
@@ -139,7 +145,6 @@ export function PdfViewer({
               pageNumber={i + 1}
               width={width}
               aspectRatio={aspectRatio}
-              root={scrollArea}
             />
           ))}
         </Document>

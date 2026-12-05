@@ -3326,6 +3326,11 @@
     gap: 1rem;
   }
 
+  .pdf-scroll-area-fill {
+    max-height: none;
+    overflow-y: visible;
+  }
+
   .pdf-page {
     display: flex;
     justify-content: center;
