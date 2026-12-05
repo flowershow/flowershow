@@ -86,6 +86,7 @@ describe('file page helpers', () => {
 
   test('pageSlugFromPath for file pages strips only the extension', () => {
     expect(pageSlugFromPath('report.pdf')).toBe('/report');
+    expect(pageSlugFromPath('/report.pdf')).toBe('/report');
     expect(pageSlugFromPath('Docs/Q3 Report.pdf')).toBe(
       pageSlugFromPath('Docs/Q3 Report.docx'),
     );

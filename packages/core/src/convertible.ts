@@ -123,7 +123,8 @@ export function pageSlugFromPath(path: string): string | null {
   }
   if (FILE_PAGE_EXTENSIONS.has(ext)) {
     // The file is the page: only the extension is stripped (no index/README rule).
-    return encodeSlug(`/${path.slice(0, path.length - ext.length - 1)}`);
+    const stripped = path.slice(0, path.length - ext.length - 1);
+    return encodeSlug(`/${stripped.replace(/^\/+/, '')}`);
   }
   return null;
 }
