@@ -918,6 +918,20 @@ export default async function SiteSettingsPage(props: {
           {siteConfig?.showComments && (
             <>
               <Form
+                title="Giscus Repository"
+                description="The public GitHub repository that stores your comments, as owner/repo."
+                helpText="Leave empty to use the GitHub repository your site is connected to. Required if you publish from Obsidian, the CLI or by upload."
+                inputAttrs={{
+                  name: 'repo',
+                  type: 'text',
+                  defaultValue: siteConfig?.giscus?.repo ?? '',
+                  placeholder: 'username/my-site-comments',
+                  pattern: '[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+',
+                  required: false,
+                }}
+                handleSubmit={updateGiscusConfig}
+              />
+              <Form
                 title="Giscus Repository ID"
                 description="The ID of your GitHub repository for Giscus."
                 helpText="You can find this in your Giscus configuration at https://giscus.app. After selecting your repository, the Repository ID will be shown in the configuration section. It starts with 'R_'."

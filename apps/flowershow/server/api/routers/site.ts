@@ -2110,6 +2110,18 @@ export const siteRouter = createTRPCRouter({
 
       // Clear all GitHub-related fields and disable features that require a repo
       const existingConfig = (site.configJson ?? {}) as Record<string, unknown>;
+      // Giscus falls back to ghRepository when giscus.repo is unset, so pin it
+      // or every comment disappears once the site publishes another way (gh-1148)
+      const existingGiscus =
+        existingConfig.giscus &&
+        typeof existingConfig.giscus === 'object' &&
+        !Array.isArray(existingConfig.giscus)
+          ? (existingConfig.giscus as Record<string, unknown>)
+          : {};
+      const giscusPatch =
+        site.ghRepository && !existingGiscus.repo
+          ? { giscus: { ...existingGiscus, repo: site.ghRepository } }
+          : {};
       await ctx.db.site.update({
         where: { id: input.siteId },
         data: {
@@ -2120,6 +2132,7 @@ export const siteRouter = createTRPCRouter({
           tree: Prisma.JsonNull,
           configJson: {
             ...existingConfig,
+            ...giscusPatch,
             showEditLink: false,
           } as Prisma.InputJsonValue,
         },
