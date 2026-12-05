@@ -180,8 +180,8 @@ func normalizePath(path string) string {
 // scanDirectory walks dirPath and returns the files to publish. Symlinks are
 // followed: a symlink to a file is published as that file, and a symlink to a
 // directory is walked as if it were a real directory. A directory that is
-// already being walked higher up the current path (a symlink cycle) is skipped
-// with a warning, as are broken symlinks.
+// already walked (a symlink cycle, or a second link to the same place) is
+// skipped with a warning, as are broken symlinks.
 func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 	var files []string
 
@@ -190,8 +190,11 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 		return nil, err
 	}
 
-	var walk func(dir string, ancestors map[string]bool) error
-	walk = func(dir string, ancestors map[string]bool) error {
+	// Each real directory is walked at most once, which stops loops and
+	// exponential blowup from several links to the same place.
+	visited := map[string]bool{realRoot: true}
+	var walk func(dir string) error
+	walk = func(dir string) error {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
@@ -229,23 +232,22 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 
 			real, err := filepath.EvalSymlinks(path)
 			if err != nil {
-				return err
-			}
-			if ancestors[real] {
-				fmt.Fprintf(os.Stderr, "Warning: skipping %s: symlink loop back to a parent folder\n", relPath)
+				fmt.Fprintf(os.Stderr, "Warning: skipping %s: %v\n", relPath, err)
 				continue
 			}
-			ancestors[real] = true
-			err = walk(path, ancestors)
-			delete(ancestors, real)
-			if err != nil {
+			if visited[real] {
+				fmt.Fprintf(os.Stderr, "Warning: skipping %s: already published from another path (symlink loop or duplicate link)\n", relPath)
+				continue
+			}
+			visited[real] = true
+			if err := walk(path); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 
-	if err := walk(dirPath, map[string]bool{realRoot: true}); err != nil {
+	if err := walk(dirPath); err != nil {
 		return nil, err
 	}
 	return files, nil

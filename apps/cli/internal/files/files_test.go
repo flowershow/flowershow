@@ -80,6 +80,18 @@ func TestSymlinkCycleDoesNotLoop(t *testing.T) {
 	}
 }
 
+func TestDuplicateLinksWalkedOnce(t *testing.T) {
+	root := t.TempDir()
+	site := filepath.Join(root, "site")
+	write(t, filepath.Join(site, "docs", "a.md"), "a")
+	symlink(t, filepath.Join(site, "docs"), filepath.Join(site, "latest"))
+
+	want := []string{"docs/a.md"}
+	if got := discovered(t, site); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
 func TestBrokenSymlinkIsSkipped(t *testing.T) {
 	root := t.TempDir()
 	site := filepath.Join(root, "site")
