@@ -69,12 +69,16 @@ export default function FsImage(props: FsImageProps) {
     ...cleanedRest,
   } as const;
 
+  // Wrappers are <span style=display:block>, not <div>: markdown puts images
+  // inside <p> (and <a>), where a <div> is invalid and breaks hydration.
+
   // --- Case A: Author provided WxH (box constraint) ---
   if (maxWidth && maxHeight) {
     // Responsive box: full width up to maxWidth; height follows aspect ratio of the box.
     return (
-      <div
+      <span
         style={{
+          display: 'block',
           position: 'relative',
           width: '100%',
           maxWidth: `${maxWidth}px`,
@@ -89,7 +93,7 @@ export default function FsImage(props: FsImageProps) {
           sizes={`(min-width: ${maxWidth}px) ${maxWidth}px, 100vw`}
           style={{ objectFit: fit }}
         />
-      </div>
+      </span>
     );
   }
 
@@ -104,8 +108,9 @@ export default function FsImage(props: FsImageProps) {
     // If we can't compute, use a wrapper with fallback aspect ratio to prevent CLS.
     if (!computedHeight) {
       return (
-        <div
+        <span
           style={{
+            display: 'block',
             position: 'relative',
             width: '100%',
             maxWidth: `${maxWidth}px`,
@@ -120,7 +125,7 @@ export default function FsImage(props: FsImageProps) {
             sizes={`(min-width: ${maxWidth}px) ${maxWidth}px, 100vw`}
             style={{ objectFit: 'contain' }}
           />
-        </div>
+        </span>
       );
     }
 
@@ -164,8 +169,9 @@ export default function FsImage(props: FsImageProps) {
   // --- Case D: Last-resort fallback (unknown intrinsic size) ---
   // Use wrapper+fill with fallback aspect ratio to avoid CLS.
   return (
-    <div
+    <span
       style={{
+        display: 'block',
         position: 'relative',
         width: '100%',
         aspectRatio: fallbackAspectRatio,
@@ -178,7 +184,7 @@ export default function FsImage(props: FsImageProps) {
         sizes="100vw"
         style={{ objectFit: 'contain', margin: '0 auto' }}
       />
-    </div>
+    </span>
   );
 }
 

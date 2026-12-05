@@ -177,36 +177,78 @@ func normalizePath(path string) string {
 	return strings.ReplaceAll(path, string(os.PathSeparator), "/")
 }
 
+// scanDirectory walks dirPath and returns the files to publish. Symlinks are
+// followed: a symlink to a file is published as that file, and a symlink to a
+// directory is walked as if it were a real directory. A directory that is
+// already being walked higher up the current path (a symlink cycle) is skipped
+// with a warning, as are broken symlinks.
 func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 	var files []string
 
-	err := filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
+	realRoot, err := filepath.EvalSymlinks(dirPath)
+	if err != nil {
+		return nil, err
+	}
+
+	var walk func(dir string, ancestors map[string]bool) error
+	walk = func(dir string, ancestors map[string]bool) error {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		if path == dirPath {
-			return nil
-		}
-
-		relPath, err := filepath.Rel(baseDir, path)
-		if err != nil {
-			return err
-		}
-
-		if ig.ignores(relPath, info.IsDir()) {
-			if info.IsDir() {
-				return filepath.SkipDir
+		for _, entry := range entries {
+			path := filepath.Join(dir, entry.Name())
+			relPath, err := filepath.Rel(baseDir, path)
+			if err != nil {
+				return err
 			}
-			return nil
-		}
 
-		if !info.IsDir() {
-			files = append(files, path)
+			// os.Stat follows symlinks, so isDir reflects the link target.
+			info, err := os.Stat(path)
+			if err != nil {
+				if entry.Type()&os.ModeSymlink != 0 {
+					if !ig.ignores(relPath, false) {
+						fmt.Fprintf(os.Stderr, "Warning: skipping broken symlink %s\n", relPath)
+					}
+					continue
+				}
+				return err
+			}
+			isDir := info.IsDir()
+
+			if ig.ignores(relPath, isDir) {
+				continue
+			}
+
+			if !isDir {
+				if info.Mode().IsRegular() {
+					files = append(files, path)
+				}
+				continue
+			}
+
+			real, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return err
+			}
+			if ancestors[real] {
+				fmt.Fprintf(os.Stderr, "Warning: skipping %s: symlink loop back to a parent folder\n", relPath)
+				continue
+			}
+			ancestors[real] = true
+			err = walk(path, ancestors)
+			delete(ancestors, real)
+			if err != nil {
+				return err
+			}
 		}
 		return nil
-	})
+	}
 
-	return files, err
+	if err := walk(dirPath, map[string]bool{realRoot: true}); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
 // DiscoverFiles discovers files from one or more paths (files or directories).

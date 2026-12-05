@@ -425,17 +425,27 @@ export type ClaimPreviewResponse = z.infer<typeof ClaimPreviewResponseSchema>;
 // GET /api/github-app/callback
 // GET /api/github-app/callback-success
 // ---------------------------------------------------------------------------
+// GitHub sends setup_action=request (with no installation_id) when an org
+// member who is not an owner asks for the app to be installed. installation_id
+// and state are required for install/update; the route enforces that.
+export const GitHubAppSetupActionSchema = z.enum([
+  'install',
+  'update',
+  'request',
+]);
+export type GitHubAppSetupAction = z.infer<typeof GitHubAppSetupActionSchema>;
+
 export const GitHubAppCallbackQuerySchema = z.object({
-  installation_id: z.string(),
-  state: z.string(),
-  setup_action: z.enum(['install', 'update']).optional(),
+  installation_id: z.string().optional(),
+  state: z.string().optional(),
+  setup_action: GitHubAppSetupActionSchema.optional(),
 });
 export type GitHubAppCallbackQuery = z.infer<
   typeof GitHubAppCallbackQuerySchema
 >;
 
 export const GitHubAppCallbackSuccessQuerySchema = z.object({
-  setup_action: z.enum(['install', 'update']).optional(),
+  setup_action: GitHubAppSetupActionSchema.optional(),
 });
 export type GitHubAppCallbackSuccessQuery = z.infer<
   typeof GitHubAppCallbackSuccessQuerySchema

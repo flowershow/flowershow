@@ -54,6 +54,9 @@ Before we start, you'll need:
 > [!info] About Auto-Sync
 > By default, auto-sync is enabled for your website. This means when you push new changes to your GitHub repository, your website will automatically update to reflect those changes.
 
+> [!info] Repository in a GitHub organization?
+> Only an organization owner can install the Flowershow GitHub App on an organization. If you are a member but not an owner, GitHub sends your owner a request and Flowershow shows "Request sent". For now, members can't use an installation an owner made, so either the owner connects the repository from their own Flowershow account and [[collaborators|invites you as an editor]], or you publish it with the [[cli|Flowershow CLI]].
+
 > [!warning] Publish to this site only through GitHub
 > Each sync replaces the site's files with the repository's files. Anything you publish to the same site from the Obsidian plugin, the CLI or a chat is overwritten or removed on the next push. To edit in Obsidian, commit to the repository with a plugin such as [Obsidian Git](https://github.com/Vinzent03/obsidian-git) or [Enveloppe](/docs/guides/publish-vault-with-enveloppe). See [If your site already syncs from GitHub](/docs/guides/publish-obsidian-vault#if-your-site-already-syncs-from-github).
 
