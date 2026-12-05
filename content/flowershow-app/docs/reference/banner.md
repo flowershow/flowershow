@@ -35,7 +35,7 @@ The text supports three inline patterns and nothing else:
 | `*italic*`                     | _italic_ |
 | `[label](https://example.com)` | a link   |
 
-- Links can point to another site (`https://…`, opens in a new tab), to a page on your site (`/blog/v2`) or to an email address (`mailto:hi@example.com`).
+- Links can point to another site (`https://…`, opens in a new tab), to a page on your site (`/blog/v2`, starting with `/`) or to an email address (`mailto:hi@example.com`).
 - Raw HTML is not supported and is shown as plain text.
 - Line breaks are not supported: the text must be a single line.
 - Syntax that isn't closed, such as a lone `**`, is shown as written. It never breaks the page.

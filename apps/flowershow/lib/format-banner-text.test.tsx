@@ -74,6 +74,9 @@ describe('formatBannerText', () => {
     expect(html('[x](javascript:alert(1))')).not.toContain('<a');
     expect(html('[x](data:text/html,hi)')).not.toContain('<a');
     expect(html('[x](JavaScript:alert)')).not.toContain('<a');
+    expect(html('[x](\u0001javascript:alert(1))')).not.toContain('<a');
+    expect(html('[x](\u0000javascript:alert(1))')).not.toContain('<a');
+    expect(html('[x](/\\evil.com)')).not.toContain('<a');
   });
 
   it('escapes raw HTML', () => {

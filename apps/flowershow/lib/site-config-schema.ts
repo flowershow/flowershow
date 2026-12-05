@@ -64,7 +64,8 @@ const bannerTextSchema = z
   .string()
   .min(1)
   .max(BANNER_TEXT_MAX_LENGTH)
-  .regex(/^[^\r\n]*$/, 'must be a single line');
+  .regex(/^[^\r\n]*$/, 'must be a single line')
+  .regex(/\S/, 'must not be blank');
 
 type Mode = 'strict' | 'loose';
 

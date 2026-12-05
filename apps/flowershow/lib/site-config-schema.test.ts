@@ -598,6 +598,7 @@ describe('banner', () => {
 
   it.each([
     ['empty text', { text: '' }],
+    ['blank text', { text: '   ' }],
     ['multi-line text', { text: 'one\ntwo' }],
     ['carriage return', { text: 'one\rtwo' }],
     ['over-long text', { text: 'x'.repeat(201) }],

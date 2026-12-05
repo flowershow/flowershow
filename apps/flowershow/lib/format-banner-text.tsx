@@ -14,6 +14,10 @@ const LINK = /^\[([^\]]+)\]\(([^()\s]+)\)/;
 
 /** Relative URLs and http(s)/mailto links only; never `javascript:` etc. */
 function isSafeHref(href: string): boolean {
+  // Browsers strip control characters before reading the scheme, so
+  // "\x01javascript:" would look relative here but run as script there.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional
+  if (/[\u0000-\u001f\u007f\\]/.test(href)) return false;
   const scheme = SCHEME.exec(href)?.[1];
   return !scheme || SAFE_SCHEMES.has(scheme.toLowerCase());
 }

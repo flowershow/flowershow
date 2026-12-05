@@ -62,7 +62,7 @@ export function SiteBanner({
           type="button"
           onClick={dismiss}
           aria-label="Dismiss announcement"
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-white/80 hover:text-white"
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <XIcon aria-hidden="true" className="size-4" />
         </button>
