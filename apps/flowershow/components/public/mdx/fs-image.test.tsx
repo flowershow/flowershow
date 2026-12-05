@@ -1,11 +1,10 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import FsImage from './fs-image';
-import { maxGeneratorDuration } from 'motion/react';
 
 vi.mock('next/image', () => ({
   default: (props: Record<string, unknown>) => (
-    <div data-testid="next-image" data-props={JSON.stringify(props)} />
+    <span data-testid="next-image" data-props={JSON.stringify(props)} />
   ),
 }));
 
@@ -157,5 +156,32 @@ describe('FsImage', () => {
       expect(props.fill).toBe(true);
       expect(props.sizes).toBeDefined();
     });
+  });
+
+  describe('valid HTML inside paragraphs', () => {
+    const cases: Record<string, Record<string, unknown>> = {
+      'WxH box': { 'data-fs-width': 320, 'data-fs-height': 200 },
+      'W only, no intrinsic size': { 'data-fs-width': 320 },
+      'no dimensions': {},
+    };
+    for (const [name, props] of Object.entries(cases)) {
+      it(`renders no div for ${name}`, () => {
+        const { container } = render(
+          <p>
+            <FsImage
+              src="/demo.png"
+              alt="Demo"
+              className="internal"
+              {...props}
+            />
+            <em>Caption</em>
+          </p>,
+        );
+        expect(container.querySelector('p div')).toBeNull();
+        expect(
+          container.querySelector('p span[style*="block"]'),
+        ).not.toBeNull();
+      });
+    }
   });
 });
