@@ -251,18 +251,7 @@ export default async function middleware(req: NextRequest) {
       return res;
     }
 
-    // Images bypass the password gate so the Next.js image optimizer
-    // (which runs server-side without cookies) can still fetch them.
-    // The raw handler issues a short-lived presigned URL for these.
-    const rawImage = rewriteRawIfNeeded(
-      path,
-      `/api/raw/${username}/${projectname}`,
-      req,
-      phBootstrap,
-      IMAGE_FILE_EXTENSIONS,
-    );
-    if (rawImage) return rawImage;
-
+    // Social card images bypass the gate (crawlers have no cookies).
     const socialCard = rewriteSocialCardIfNeeded(
       path,
       `/api/og/${username}/${projectname}`,
@@ -281,8 +270,8 @@ export default async function middleware(req: NextRequest) {
     const siteFile = siteFileRoute(pathname, `${username}/${projectname}`);
     if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
-    // Non-image raw files (e.g. .md, .pdf, .html) are served after the
-    // password gate so password-protected sites redirect to login here.
+    // Raw files (images, .md, .pdf, .html) are served after the password
+    // gate, so restricted sites redirect to login here.
     const raw = rewriteRawIfNeeded(
       path,
       `/api/raw/${username}/${projectname}`,
@@ -320,16 +309,6 @@ export default async function middleware(req: NextRequest) {
     return res;
   }
 
-  // Images bypass the password gate (same reason as subdomain path above).
-  const rawImage = rewriteRawIfNeeded(
-    path,
-    `/api/raw/_domain/${hostname}`,
-    req,
-    phBootstrap,
-    IMAGE_FILE_EXTENSIONS,
-  );
-  if (rawImage) return rawImage;
-
   // Social card images also bypass the gate (crawlers have no cookies).
   const socialCard = rewriteSocialCardIfNeeded(
     path,
@@ -351,7 +330,7 @@ export default async function middleware(req: NextRequest) {
   const siteFile = siteFileRoute(pathname, `_domain/${hostname}`);
   if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
-  // Non-image raw files served after the password gate.
+  // Raw files (images included) served after the password gate.
   const raw = rewriteRawIfNeeded(
     path,
     `/api/raw/_domain/${hostname}`,
@@ -549,15 +528,6 @@ function redirectToSiteLogin(
  * NOTE: Multi-part extensions (e.g., .tar.gz, .d.ts) are not currently supported.
  * Only the last segment after the final dot is checked against this whitelist.
  */
-const IMAGE_FILE_EXTENSIONS = new Set([
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'svg',
-  'webp',
-]);
-
 // Every type in the shared content-type map (so assets HTML sites load, like
 // .mjs or .wasm, are served).
 // Excluded: extensions that are plausible endings of note titles, whose page

@@ -51,3 +51,14 @@ Requiring a cookie for image requests would break Next.js image optimization (`/
 - The raw handler must select `tokenVersion` from the database (in addition to `id` and `privacyMode`) to verify session cookies.
 - Direct `/api/raw/` calls to non-image files on password-protected sites return `401`, not a login redirect — callers are expected to handle this programmatically.
 - Password changes immediately invalidate all existing visitor sessions via `tokenVersion` increment.
+
+## Amended 2026-12: images are gated; restricted files stream
+
+The image exemption above is withdrawn. The reason: it let anyone fetch a protected site's images (and images extracted from converted Word documents) at raw URLs with no cookie, and "only invited people" access (PR 2) cannot tolerate that.
+
+- Images are gated like every other file: the middleware no longer rewrites image extensions to `/api/raw` before the password gate, and the raw handler (including `/_derived/...` images) requires the access cookie for every file on a restricted site, returning `401` without it.
+- Restricted files stream through `/api/raw` from storage with `Cache-Control: private, max-age=300`, `X-Content-Type-Options: nosniff` and a sandbox CSP (not for PDFs), instead of a presigned redirect.
+- Presigned URLs remain only for restricted files over 20 MB, where proxying through the app is too costly.
+- Pages on restricted sites render images unoptimized (`unoptimized` on `next/image`, via the site context), so the browser, which has the cookie, fetches them directly instead of the cookie-less image optimizer.
+
+The "Why presigned URLs for images" section and the first consequence above describe the superseded design.

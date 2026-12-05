@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import Image from '@/components/public/site-image';
 
 export type ListingImageProps = {
   src?: string;

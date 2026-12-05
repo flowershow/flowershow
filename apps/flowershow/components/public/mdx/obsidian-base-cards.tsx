@@ -8,7 +8,7 @@ import {
   CardContent,
   Typography,
 } from '@mui/material';
-import Image from 'next/image';
+import Image from '@/components/public/site-image';
 import Link from 'next/link';
 import React from 'react';
 import { resolveContentLink } from '@/lib/resolve-link';

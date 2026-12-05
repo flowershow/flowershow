@@ -1,5 +1,5 @@
 'use client';
-import Image from 'next/image';
+import Image from '@/components/public/site-image';
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { getConfig } from '@/lib/app-config';

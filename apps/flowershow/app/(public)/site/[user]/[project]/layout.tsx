@@ -349,6 +349,7 @@ export default async function PublicLayout(props: {
                 user: params.user,
                 project: params.project,
                 prefix: sitePrefix,
+                unoptimizedImages: isRestricted(site.privacyMode),
                 contentHide: siteConfig?.contentHide?.map((p) =>
                   p.startsWith('/') ? p : `/${p}`,
                 ),

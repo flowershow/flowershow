@@ -58,9 +58,24 @@ test.describe('Password-protected site', () => {
       expect(response.status()).toBe(401);
     });
 
-    test('images are accessible without auth', async ({ page }) => {
-      const response = await page.request.get('/assets/image.jpg');
-      expect(response.status()).toBe(200);
+    test('restricted image behind the gate: anonymous redirected', async ({
+      page,
+    }) => {
+      const res = await page.request.get('/assets/image.jpg', {
+        maxRedirects: 0,
+      });
+      expect(res.status()).toBe(307);
+      expect(res.headers()['location']).toContain('/_login');
+    });
+
+    test('direct API image call returns 401 without the cookie', async ({
+      page,
+      baseURL,
+    }) => {
+      const res = await page.request.get(
+        `${baseURL}/api/raw/${TEST_USER.username}/${PASSWORD_SITE.projectName}/assets/image.jpg`,
+      );
+      expect(res.status()).toBe(401);
     });
 
     test('annotations API returns 404 without the access cookie', async ({
@@ -103,6 +118,23 @@ test.describe('Password-protected site', () => {
       const response = await page.goto('/basic-syntax.md');
       expect(page.url()).not.toContain('/_login');
       expect(response?.status()).toBe(200);
+    });
+
+    test('restricted image behind the gate: cookie streams privately', async ({
+      page,
+    }) => {
+      const res = await page.request.get('/assets/image.jpg');
+      expect(res.status()).toBe(200);
+      expect(res.headers()['content-type']).toContain('image/jpeg');
+      expect(res.headers()['cache-control']).toBe('private, max-age=300');
+      expect(res.headers()['x-content-type-options']).toBe('nosniff');
+    });
+
+    test('page images render unoptimized', async ({ page }) => {
+      await page.goto('/links-and-embeds');
+      const src = await page.locator('article img').first().getAttribute('src');
+      expect(src).toBeTruthy();
+      expect(src).not.toContain('/_next/image');
     });
 
     test('html raw file is accessible', async ({ page }) => {

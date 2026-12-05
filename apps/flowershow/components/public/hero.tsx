@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import Image from 'next/image';
+import Image from '@/components/public/site-image';
 import { HERO_OVERLAY_CLASS, type HeroOverlay } from '@/lib/hero-config';
 
 interface HeroProps {
