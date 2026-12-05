@@ -259,11 +259,13 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 // the paths can't be resolved.
 func commonFileRoot(inputPaths []string) string {
 	var root string
+	count := 0
 	for _, p := range inputPaths {
 		info, err := os.Stat(p)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
+		count++
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return ""
@@ -285,6 +287,21 @@ func commonFileRoot(inputPaths []string) string {
 			root = parent
 		}
 	}
+	// Only keep folders when every file sits at or below the current folder.
+	// Otherwise (e.g. `../README.md`, or unrelated trees) the common root would
+	// leak local folder names into the site, so fall back to file names.
+	if count < 2 {
+		return ""
+	}
+	if cwd, err := os.Getwd(); err == nil && root != "" {
+		rel, err := filepath.Rel(cwd, root)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return ""
+		}
+		// A root below cwd is fine only if it is cwd or an ancestor-free subfolder:
+		// use cwd so `fl css/a.css css/b.css` keeps `css/`.
+		return cwd
+	}
 	return root
 }
 
@@ -294,7 +311,7 @@ func commonFileRoot(inputPaths []string) string {
 func filePublishPath(inputPath, root string) string {
 	if root != "" {
 		if abs, err := filepath.Abs(inputPath); err == nil {
-			if rel, err := filepath.Rel(root, abs); err == nil && !strings.HasPrefix(rel, "..") {
+			if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 				return normalizePath(rel)
 			}
 		}
