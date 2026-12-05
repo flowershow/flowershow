@@ -6,7 +6,6 @@ import {
   getSiteManagerFromRequest,
   isSameOriginRequest,
   ownerCookieName,
-  safeReturnPath,
   signOwnerToken,
   verifyOwnerToken,
 } from './site-owner-session';
@@ -24,45 +23,6 @@ function requestWith(
   if (token) headers.set('cookie', `other=1; ${ownerCookieName()}=${token}`);
   return new Request(`http://${host}/x`, { ...init, headers });
 }
-
-describe('safeReturnPath (open-redirect guard)', () => {
-  it.each([
-    ['/notes/draft', '/notes/draft'],
-    ['/notes/draft?x=1#h', '/notes/draft?x=1#h'],
-    ['/a/../b', '/b'],
-  ])('keeps the relative path %s', (raw, expected) => {
-    expect(safeReturnPath(raw)).toBe(expected);
-  });
-
-  it.each([
-    'https://evil.com',
-    '//evil.com',
-    '//evil.com/path',
-    '/\\evil.com',
-    '\\\\evil.com',
-    '/\tevil.com',
-    'javascript:alert(1)',
-    'evil.com',
-    ' /x',
-    '/%0d%0aSet-Cookie:x',
-    '',
-    null,
-    undefined,
-    `/${'a'.repeat(3000)}`,
-    '/_flowershow/owner/signin?return=/x',
-  ])('rejects %s', (raw) => {
-    const result = safeReturnPath(raw as string | null | undefined);
-    // Whatever comes back must be a single-slash relative path on this host.
-    expect(result.startsWith('/')).toBe(true);
-    expect(result.startsWith('//')).toBe(false);
-    expect(new URL(result, 'https://site.example').host).toBe('site.example');
-    if (raw !== '/%0d%0aSet-Cookie:x') expect(result).toBe('/');
-  });
-
-  it('keeps encoded CRLF encoded (no header injection)', () => {
-    expect(safeReturnPath('/%0d%0aSet-Cookie:x')).not.toMatch(/[\r\n]/);
-  });
-});
 
 describe('owner token', () => {
   it('round-trips for the same site and host', async () => {

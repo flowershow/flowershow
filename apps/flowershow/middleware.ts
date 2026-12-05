@@ -242,11 +242,13 @@ export default async function middleware(req: NextRequest) {
     if (ownerRoute) return ownerRoute;
 
     if (pathname === '/_login') {
-      return rewrite(
+      const res = rewrite(
         `/site-access/${username}/${projectname}`,
         req,
         phBootstrap,
       );
+      res.headers.set('X-Robots-Tag', 'noindex');
+      return res;
     }
 
     // Images bypass the password gate so the Next.js image optimizer
@@ -310,7 +312,9 @@ export default async function middleware(req: NextRequest) {
 
   // Per-site login page
   if (pathname === '/_login') {
-    return rewrite(`/site-access/_domain/${hostname}`, req, phBootstrap);
+    const res = rewrite(`/site-access/_domain/${hostname}`, req, phBootstrap);
+    res.headers.set('X-Robots-Tag', 'noindex');
+    return res;
   }
 
   // Images bypass the password gate (same reason as subdomain path above).

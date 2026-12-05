@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { PasswordInput } from '@/components/dashboard/password-input';
+import { safeReturnPath } from '@/lib/safe-return-path';
 
 interface Props {
   siteId: string;
@@ -36,7 +37,7 @@ export function SiteLoginForm({ siteId }: Props) {
       const returnTo = searchParams.get('returnTo');
 
       if (returnTo) {
-        router.replace(returnTo);
+        router.replace(safeReturnPath(returnTo));
       } else {
         router.refresh();
       }

@@ -2,12 +2,24 @@ import { expectCustomCssLinked } from '../helpers/custom-css';
 import { expect, test } from '../helpers/fixtures';
 import {
   PASSWORD_SITE,
+  PASSWORD_SITE_BASE_URL,
   PASSWORD_SITE_PASSWORD,
   TEST_USER,
 } from '../helpers/seed';
 
 test.describe('Password-protected site', () => {
   test.describe('unauthenticated', () => {
+    test('sign-in page is noindex and carries no description', async ({
+      page,
+    }) => {
+      const res = await page.goto('/_login');
+      expect(res?.headers()['x-robots-tag'] ?? '').toContain('noindex');
+      await expect(page.locator('meta[name="description"]')).toHaveCount(0);
+      await expect(page.locator('meta[property="og:description"]')).toHaveCount(
+        0,
+      );
+    });
+
     test('page access redirects to login', async ({ page }) => {
       await page.goto('/');
       expect(page.url()).toContain('/_login');
@@ -65,6 +77,16 @@ test.describe('Password-protected site', () => {
         { form: { password: PASSWORD_SITE_PASSWORD } },
       );
       expect(response.status()).toBe(200);
+    });
+
+    test('login form ignores an external returnTo', async ({ page }) => {
+      await page.context().clearCookies();
+      await page.goto('/_login?returnTo=https%3A%2F%2Fexample.com%2F');
+      await page.getByLabel('Visitor password').fill(PASSWORD_SITE_PASSWORD);
+      await page.getByRole('button', { name: 'Login' }).click();
+      await page.waitForURL(
+        (u) => u.host === new URL(PASSWORD_SITE_BASE_URL).host,
+      );
     });
 
     test('page is accessible', async ({ page }) => {
