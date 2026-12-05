@@ -38,7 +38,7 @@ export interface ObsidianBaseCardsProps {
  * w=256 and object-fit scaled it up (blurry). Overestimate instead.
  */
 export const cardImageSizes = (cardSize: number): string =>
-  `(max-width: ${cardSize * 2}px) 100vw, (max-width: 1024px) 50vw, 33vw`;
+  `(max-width: ${cardSize * 2 + 80}px) 100vw, (max-width: 1024px) 50vw, 33vw`;
 
 export const ObsidianBaseCards: React.FC<ObsidianBaseCardsProps> = (props) => {
   const rows = JSON.parse(props.rows) as Row[];

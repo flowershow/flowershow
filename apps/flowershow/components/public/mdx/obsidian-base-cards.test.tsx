@@ -11,7 +11,7 @@ import { ObsidianBaseCards, cardImageSizes } from './obsidian-base-cards';
 describe('cardImageSizes', () => {
   it('is responsive, never just the minimum card width', () => {
     expect(cardImageSizes(200)).toBe(
-      '(max-width: 400px) 100vw, (max-width: 1024px) 50vw, 33vw',
+      '(max-width: 480px) 100vw, (max-width: 1024px) 50vw, 33vw',
     );
   });
 });
