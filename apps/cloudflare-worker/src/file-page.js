@@ -58,15 +58,8 @@ export async function processFilePage({
     WHERE site_id = ${siteId} AND path = ${path}
   `;
   const slug = computeAppPath(path);
-  const rank = pageRank(path);
-  const holders = slug
-    ? await sql`
-        SELECT path FROM "Blob"
-        WHERE site_id = ${siteId} AND app_path = ${slug} AND path <> ${path}
-      `
-    : [];
 
-  if (holders.some((row) => pageRank(row.path) < rank)) {
+  if (await hasOutrankingHolder({ sql, siteId, slug, path })) {
     const blobId = await upsertBlob(sql, siteId, path, {
       sha,
       size,
@@ -89,12 +82,34 @@ export async function processFilePage({
   if (existing && existing.sha !== sha) {
     await removeFromTypesense({ typesense, env, siteId, blobId, path });
   }
+  // Write, then read: a higher-priority page processed in parallel may have
+  // read the address before our row held it. Whichever side reads last sees
+  // the other's row, so the two cannot both keep the address.
+  if (await hasOutrankingHolder({ sql, siteId, slug, path })) {
+    await sql`
+      UPDATE "Blob" SET app_path = NULL, metadata = NULL WHERE id = ${blobId}
+    `;
+    await removeFromTypesense({ typesense, env, siteId, blobId, path });
+    await updatePublishFile(sql, publishId, path, 'success');
+    return;
+  }
   await claimAddress({ sql, typesense, env, siteId, appPath: slug, path });
   await updatePublishFile(sql, publishId, path, 'success');
 
   if (path.toLowerCase().endsWith('.pdf')) {
     await startPdfText({ env, siteId, path, sha, size, publishId });
   }
+}
+
+/** Whether another Blob at `slug` is a page with a higher priority than `path`. */
+async function hasOutrankingHolder({ sql, siteId, slug, path }) {
+  if (!slug) return false;
+  const rank = pageRank(path);
+  const holders = await sql`
+    SELECT path FROM "Blob"
+    WHERE site_id = ${siteId} AND app_path = ${slug} AND path <> ${path}
+  `;
+  return holders.some((row) => pageRank(row.path) < rank);
 }
 
 /**

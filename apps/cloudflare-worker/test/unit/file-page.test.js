@@ -177,6 +177,28 @@ describe('processFilePage', () => {
   });
 });
 
+describe('processFilePage race with a Markdown page in the same batch', () => {
+  test('a Markdown holder that appears after the first check makes the PDF yield', async () => {
+    let holderReads = 0;
+    const { run, queries, typesense, create } = setup({
+      respond: (text) => {
+        if (text.startsWith('SELECT path FROM "Blob"')) {
+          holderReads += 1;
+          return holderReads === 1 ? [] : [{ path: 'report.md' }];
+        }
+      },
+    });
+    await run();
+
+    const update = queries.find((q) => q.text.startsWith('UPDATE "Blob"'));
+    expect(update.text).toContain('app_path = NULL, metadata = NULL');
+    expect(update.values).toEqual(['blob-new']);
+    expect(typesense.deleteDocument).toHaveBeenCalledWith(SITE, 'blob-new');
+    expect(create).not.toHaveBeenCalled();
+    expect(publishFileUpdates(queries)).toHaveLength(1);
+  });
+});
+
 describe('claimAddress', () => {
   test('demotes a higher-ranked page at the address and drops its search document', async () => {
     const { sql, queries } = createSql((text) => {

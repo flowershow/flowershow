@@ -1340,3 +1340,54 @@ test('handleMessage - deleting a docx removes its derived folder even without a 
 test('computeAppPath - a docx gets a page slug', () => {
   expect(computeAppPath('Q3 Report.docx')).toBe('/Q3+Report');
 });
+
+test('handleMessage - a .pdf is stored as a page with its file-name title and starts text extraction', async () => {
+  const { sql, queries } = createRecordingSql();
+  const { typesense } = createTypesenseMock();
+  const create = vi.fn().mockResolvedValue({ id: 'x' });
+  const msg = putMessage('Q3_report.pdf');
+
+  await handleMessage({
+    msg,
+    storage: createR2Storage('%PDF-1.4 fake'),
+    sql,
+    typesense,
+    env: { DOC_CONVERSION_WORKFLOW: { create } },
+  });
+
+  expect(msg.ack).toHaveBeenCalled();
+  const insert = queries.find((q) => q.text.startsWith('INSERT INTO "Blob"'));
+  expect(insert.values[2]).toBe('Q3_report.pdf');
+  expect(insert.values[3]).toBe('/Q3_report');
+  expect(insert.values[7]).toEqual({ title: 'Q3 report' });
+  expect(create.mock.calls[0][0].params.kind).toBe('pdf-text');
+});
+
+test('handleMessage - a published Markdown page demotes a PDF at the same address', async () => {
+  const { sql, queries } = createRecordingSql();
+  const baseSql = sql;
+  const wrapped = (strings, ...values) => {
+    const text = strings.join('?').replace(/\s+/g, ' ').trim();
+    if (text.startsWith('SELECT id, path FROM "Blob"')) {
+      queries.push({ text, values });
+      return [{ id: 'pdf-1', path: 'report.pdf' }];
+    }
+    return baseSql(strings, ...values);
+  };
+  wrapped.begin = async (fn) => fn(wrapped);
+  const { typesense, calls } = createTypesenseMock();
+  const msg = putMessage('report.md');
+
+  await handleMessage({
+    msg,
+    storage: createR2Storage('# Report\n\nBody'),
+    sql: wrapped,
+    typesense,
+    env: {},
+  });
+
+  const demote = queries.find((q) => q.text.startsWith('UPDATE "Blob"'));
+  expect(demote.text).toContain('app_path = NULL, metadata = NULL');
+  expect(demote.values).toEqual(['pdf-1']);
+  expect(calls.deleted).toContainEqual({ siteId: 'site-1', id: 'pdf-1' });
+});
