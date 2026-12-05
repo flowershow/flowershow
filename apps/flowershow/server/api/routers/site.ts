@@ -1,6 +1,7 @@
 import { canManageSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
 import {
   isConvertiblePath,
+  isFilePagePath,
   isSiteChromeFile,
   MARKDOWN_LIKE_EXTENSIONS,
   matchLinkTarget,
@@ -62,6 +63,7 @@ import {
   normalizeDir,
   toChangelogEntries,
 } from '@/lib/changelog';
+import { filePageYieldsTo } from '@/lib/file-page';
 import { resolveContentLink } from '@/lib/resolve-link';
 import PostHogClient from '@/lib/server-posthog';
 import {
@@ -1562,6 +1564,14 @@ export const siteRouter = createTRPCRouter({
                   where: { siteId: input.siteId, path: aliasPath },
                 });
               }
+            }
+          }
+
+          // A file page (PDF, CSV…) yields its URL to built-in routes (tags,
+          // changelog, folders with pages) so their fallbacks take over.
+          if (blob && isFilePagePath(blob.path)) {
+            if (filePageYieldsTo(input.slug, await getSiteFilePaths())) {
+              blob = null;
             }
           }
 
