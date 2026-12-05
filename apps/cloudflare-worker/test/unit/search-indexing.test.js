@@ -152,6 +152,17 @@ test('a single scalar author is indexed as a one-item list', async () => {
   expect(request.body.authors).toEqual(['Ada']);
 });
 
+test('a date with milliseconds is indexed as whole seconds', async () => {
+  const request = mockUpsert(() => HttpResponse.json({}, { status: 201 }));
+
+  const result = await publish(
+    '---\ndate: 2026-07-17T06:13:44.205Z\n---\nBody',
+  );
+
+  expect(result).toEqual({ status: 'success', error: null });
+  expect(request.body.date).toBe(1784268824);
+});
+
 test('a document Typesense rejects is an author-facing publish error and is reported', async () => {
   mockUpsert(() =>
     HttpResponse.json(
