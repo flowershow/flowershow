@@ -171,6 +171,44 @@ describe('realMcpDeps', () => {
     expect(await ctx.params).toEqual({ siteId: 'site-1' });
   });
 
+  it('sends the GitHub sync opt-in header only when asked, and keeps the 409 details', async () => {
+    sync.mockResolvedValue(NextResponse.json({ toUpload: [], toUpdate: [] }));
+    await realMcpDeps().sync('site-1', [], { userId: 'u1' }, MERGE);
+    await realMcpDeps().sync(
+      'site-1',
+      [],
+      { userId: 'u1' },
+      { ...MERGE, overwriteGithubSync: true },
+    );
+    const [plain] = sync.mock.calls[0] ?? [];
+    const [optIn] = sync.mock.calls[1] ?? [];
+    expect(
+      plain.headers.get('X-Flowershow-Allow-GitHub-Sync-Overwrite'),
+    ).toBeNull();
+    expect(optIn.headers.get('X-Flowershow-Allow-GitHub-Sync-Overwrite')).toBe(
+      'true',
+    );
+
+    sync.mockResolvedValue(
+      NextResponse.json(
+        {
+          error: 'github_sync_conflict',
+          message: 'm',
+          repository: 'alice/notes',
+        },
+        { status: 409 },
+      ),
+    );
+    const err = await realMcpDeps()
+      .sync('site-1', [], { userId: 'u1' }, MERGE)
+      .catch((e) => e);
+    expect(err).toMatchObject({
+      status: 409,
+      code: 'github_sync_conflict',
+      data: expect.objectContaining({ repository: 'alice/notes' }),
+    });
+  });
+
   it('sends a dry run as ?dryRun=true without counting it against the site limit', async () => {
     sync.mockResolvedValue(NextResponse.json({ toUpload: [], toUpdate: [] }));
     const token = generateSiteClaimToken('site-1', 'anon-1');

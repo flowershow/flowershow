@@ -420,6 +420,41 @@ describe('publish (signed in)', () => {
     expect(d.createUserSite).not.toHaveBeenCalled();
   });
 
+  it('asks the model to check with the user when the site syncs from GitHub', async () => {
+    const d = makeDeps({
+      sync: vi.fn().mockRejectedValue(
+        new ApiError(409, 'github_sync_conflict', 'server text', {
+          repository: 'alice/notes',
+        }),
+      ),
+    });
+    const err = await publish(
+      { files: [html], siteId: 'site-u' },
+      USER,
+      d,
+    ).catch((e) => e);
+    expect(err).toBeInstanceOf(PublishError);
+    expect(err.message).toMatch(/Nothing was published/);
+    expect(err.message).toMatch(/syncs from GitHub \(alice\/notes\)/);
+    expect(err.message).toMatch(/ask whether to publish anyway/);
+    expect(err.message).toMatch(/overwriteGithubSync: true/);
+    expect(d.upload).not.toHaveBeenCalled();
+  });
+
+  it('sends the GitHub sync opt-in only when overwriteGithubSync is set', async () => {
+    await publish(
+      { files: [html], siteId: 'site-u', overwriteGithubSync: true },
+      USER,
+      deps,
+    );
+    expect(deps.sync).toHaveBeenCalledWith(
+      'site-u',
+      expect.any(Array),
+      { userId: 'u1' },
+      { ...MERGE, overwriteGithubSync: true },
+    );
+  });
+
   it('publishes to the given site as the user, with no claim link', async () => {
     const res = await publish({ files: [html], siteId: 'site-u' }, USER, deps);
     expect(deps.createAnonSite).not.toHaveBeenCalled();

@@ -69,7 +69,13 @@ type fakeAPI struct {
 	syncAllUnchanged bool            // POST sync reports every file unchanged ("Already in sync")
 
 	statusBlobs []map[string]interface{} // files returned by GET /api/sites/id/:id/status
+
+	githubSynced map[string]string // site ID -> GitHub repo it syncs from (non-dry-run sync without the opt-in header gets 409)
+	syncOptIn    []string          // X-Flowershow-Allow-GitHub-Sync-Overwrite header of each sync request
 }
+
+// fakeGitHubSyncMsg is the message the fake returns with a github_sync_conflict 409.
+const fakeGitHubSyncMsg = "This site syncs from GitHub (alice/notes), and the next sync would overwrite what you publish."
 
 // share adds a site owned by owner that the test user can edit.
 func (f *fakeAPI) share(owner, name string) {
@@ -382,7 +388,14 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.syncCalls = append(f.syncCalls, id)
 		f.syncAuth = append(f.syncAuth, authz)
+		optIn := r.Header.Get("X-Flowershow-Allow-GitHub-Sync-Overwrite")
+		f.syncOptIn = append(f.syncOptIn, optIn)
+		repo := f.githubSynced[id]
 		f.mu.Unlock()
+		if repo != "" && r.URL.Query().Get("dryRun") != "true" && optIn != "true" {
+			writeJSON(w, 409, map[string]string{"error": "github_sync_conflict", "message": fakeGitHubSyncMsg, "repository": repo})
+			return
+		}
 		f.mu.Lock()
 		unchangedOnly := f.syncAllUnchanged
 		f.mu.Unlock()
@@ -436,6 +449,7 @@ func setupFakeAPI(t *testing.T, loggedIn bool, existing ...string) *fakeAPI {
 		siteStatus:    map[string]int{},
 		claimTokens:   map[string]string{anonClaimToken: anonSiteID},
 		annotationsOn: map[string]bool{}, openAnnotations: map[string]int{},
+		githubSynced: map[string]string{},
 	}
 	for _, name := range existing {
 		f.sites[name] = api.Site{ID: "id-" + name, ProjectName: name, URL: "https://example.test/@" + testUser + "/" + name}

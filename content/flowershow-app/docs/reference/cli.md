@@ -132,6 +132,7 @@ To publish an HTML page together with its CSS, JavaScript or images, put them in
 - `--anon`: Publish without an account, to a temporary site. See [Publish without an account](#publish-without-an-account).
 - `--overwrite`: Publish a path that isn't linked to a site (no `.flowershow` file) into an existing site with the same name, replacing its content. See [Name collisions](#name-collisions).
 - `--json`: Print the result as JSON on stdout, for scripts and agents (requires `fl` 2.9.0 or later). See [JSON output](#json-output).
+- `--overwrite-github-sync`: Publish to a site that syncs from GitHub anyway, knowing the next push to its repository overwrites what you publish (requires a `fl` release newer than 2.11.0). See [Sites that sync from GitHub](#sites-that-sync-from-github).
 
 **Example with options:**
 
@@ -228,6 +229,16 @@ fl --yes --overwrite ./my-notes
 
 Single files are never linked, so re-publishing `fl ./my-note.md` into its existing site needs `--overwrite` (or confirming the prompt).
 
+### Sites that sync from GitHub
+
+If the site is connected to a GitHub repository in the dashboard, each push to the repository replaces the site's files with the repository's files, so anything `fl` publishes there would be overwritten. Flowershow refuses the publish, names the repository and exits non-zero. Either publish through the repository, or disconnect GitHub in the site's settings and publish only with `fl`. To publish anyway, for example a quick fix you will also commit, pass `--overwrite-github-sync`:
+
+```bash
+fl --overwrite-github-sync ./my-notes
+```
+
+Older `fl` versions show the same explanation but have no flag to publish anyway. See [If your site already syncs from GitHub](/docs/guides/publish-obsidian-vault#if-your-site-already-syncs-from-github).
+
 ## Exit codes
 
 Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors), so you can rely on it in scripts, CI and AI agents.
@@ -296,4 +307,5 @@ fl annotations delete --all --yes   # --yes is required without a terminal
 
 - **"You must be authenticated..."**: Run `fl login`, set `FLOWERSHOW_TOKEN`, or publish without an account with `fl --anon <path>`.
 - **"A site named ... already exists"**: the path isn't linked to that site. Use `--name <new-name>` to publish a new site, or `--overwrite` to replace the existing one. See [Name collisions](#name-collisions).
+- **"This site syncs from GitHub ..."**: the site is connected to a GitHub repository, and the next push would overwrite your publish. See [Sites that sync from GitHub](#sites-that-sync-from-github).
 - **"Site not found" (during `fl sync`)**: Make sure you're using the correct site name (check with `fl list`), or just use `fl <path>` which handles this automatically.
