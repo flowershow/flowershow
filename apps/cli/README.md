@@ -309,6 +309,8 @@ The CLI automatically ignores common non-content files and directories:
 
 If a `.gitignore` file is present in the published folder, the Flowershow CLI will also ignore files matched by it.
 
+**Symlinks** are followed: a symlink to a folder publishes that folder's files at the link's path, and a symlink to a file publishes the file. A link that loops back to a parent folder, or points to something that no longer exists, is skipped with a warning. Remember that a link can point outside the folder you are publishing, and those files are published too.
+
 ## Using with AI agents
 
 The Flowershow CLI is designed to work with AI agents (Claude Code, Codex, Cursor, the Claude apps, ChatGPT and others). Install the Flowershow skill so your agent knows how to install `fl`, publish and manage your sites:
