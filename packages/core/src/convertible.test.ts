@@ -5,9 +5,13 @@ import {
   derivedAssetUrlPath,
   derivedMarkdownKey,
   derivedPrefix,
+  FILE_PAGE_EXTENSIONS,
   isConvertiblePath,
+  isFilePagePath,
   isMarkdownLikePage,
   MARKDOWN_LIKE_EXTENSIONS,
+  PAGE_EXTENSIONS,
+  pageRank,
   pageSlugFromPath,
   parseDerivedUrlPath,
 } from './convertible';
@@ -66,10 +70,47 @@ describe('convertible helpers', () => {
     expect(pageSlugFromPath('index.docx')).toBe('/');
     expect(pageSlugFromPath('docs/README.docx')).toBe('/docs');
     expect(pageSlugFromPath('docs/a.md')).toBe('/docs/a');
-    expect(pageSlugFromPath('a.pdf')).toBeNull();
+    expect(pageSlugFromPath('a.png')).toBeNull();
   });
 
   test('filePathToSlug is unchanged for docx', () => {
     expect(filePathToSlug('report.docx')).toBe('/report.docx');
+  });
+});
+
+describe('file page helpers', () => {
+  test('constants', () => {
+    expect(FILE_PAGE_EXTENSIONS.has('pdf')).toBe(true);
+    expect(PAGE_EXTENSIONS).toEqual(['md', 'mdx', 'docx', 'pdf']);
+  });
+
+  test('pageSlugFromPath for file pages strips only the extension', () => {
+    expect(pageSlugFromPath('report.pdf')).toBe('/report');
+    expect(pageSlugFromPath('Docs/Q3 Report.pdf')).toBe(
+      pageSlugFromPath('Docs/Q3 Report.docx'),
+    );
+    expect(pageSlugFromPath('Docs/Q3 Report.pdf')).toBe('/Docs/Q3+Report');
+    expect(pageSlugFromPath('index.pdf')).toBe('/index');
+    expect(pageSlugFromPath('docs/README.pdf')).toBe('/docs/README');
+  });
+
+  test('isFilePagePath', () => {
+    expect(isFilePagePath('a/B.PDF')).toBe(true);
+    expect(isFilePagePath('a.md')).toBe(false);
+  });
+
+  test('pageRank', () => {
+    expect(pageRank('a.md')).toBe(0);
+    expect(pageRank('a.mdx')).toBe(0);
+    expect(pageRank('a.canvas')).toBe(0);
+    expect(pageRank('a.md')).toBeLessThan(pageRank('a.docx'));
+    expect(pageRank('a.docx')).toBeLessThan(pageRank('a.pdf'));
+    expect(pageRank('a.pdf')).toBeLessThan(pageRank('a.csv'));
+    expect(pageRank('a.csv')).toBeLessThan(pageRank('a.tsv'));
+    expect(pageRank('a.png')).toBe(Infinity);
+  });
+
+  test('isMarkdownLikePage is false for pdf', () => {
+    expect(isMarkdownLikePage('a.pdf')).toBe(false);
   });
 });

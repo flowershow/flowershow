@@ -14,6 +14,25 @@ export const MARKDOWN_LIKE_EXTENSIONS: readonly string[] = [
   'docx',
 ];
 
+/** Extensions that render as a page of their own (the file is the page). */
+export const FILE_PAGE_EXTENSIONS: ReadonlySet<string> = new Set(['pdf']);
+
+/** All extensions that render as pages; for Prisma `extension: { in: ... }`. */
+export const PAGE_EXTENSIONS: readonly string[] = [
+  ...MARKDOWN_LIKE_EXTENSIONS,
+  ...FILE_PAGE_EXTENSIONS,
+];
+
+const PAGE_RANK: Readonly<Record<string, number>> = {
+  md: 0,
+  mdx: 0,
+  canvas: 0,
+  docx: 1,
+  pdf: 2,
+  csv: 3,
+  tsv: 4,
+};
+
 const DERIVED_URL_PREFIX = '_derived';
 
 function extOf(path: string): string {
@@ -24,6 +43,18 @@ function extOf(path: string): string {
 
 export function isConvertiblePath(path: string): boolean {
   return CONVERTIBLE_EXTENSIONS.has(extOf(path));
+}
+
+export function isFilePagePath(path: string): boolean {
+  return FILE_PAGE_EXTENSIONS.has(extOf(path));
+}
+
+/**
+ * Precedence when several files claim the same slug: lower wins.
+ * Non-page files rank Infinity.
+ */
+export function pageRank(path: string): number {
+  return PAGE_RANK[extOf(path)] ?? Infinity;
 }
 
 export function isMarkdownLikePage(path: string): boolean {
@@ -78,7 +109,7 @@ export function parseDerivedUrlPath(urlPath: string): string | null {
   return `derived/${rest.join('/')}`;
 }
 
-/** Page slug for page or convertible files; null for anything else. */
+/** Page slug for page, convertible or file-page files; null for anything else. */
 export function pageSlugFromPath(path: string): string | null {
   const ext = extOf(path);
   if (PAGE_FILE_EXTENSIONS.has(ext)) {
@@ -89,6 +120,10 @@ export function pageSlugFromPath(path: string): string | null {
     // index/README folder-index rule. filePathToSlug itself is left unchanged.
     const stripped = path.slice(0, path.length - ext.length - 1);
     return encodeSlug(filePathToSlug(`${stripped}.md`));
+  }
+  if (FILE_PAGE_EXTENSIONS.has(ext)) {
+    // The file is the page: only the extension is stripped (no index/README rule).
+    return encodeSlug(`/${path.slice(0, path.length - ext.length - 1)}`);
   }
   return null;
 }
