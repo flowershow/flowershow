@@ -18,6 +18,9 @@ test.describe('Password-protected site', () => {
       await expect(page.locator('meta[property="og:description"]')).toHaveCount(
         0,
       );
+      await expect(
+        page.locator('meta[name="twitter:description"]'),
+      ).toHaveCount(0);
     });
 
     test('page access redirects to login', async ({ page }) => {
