@@ -18,7 +18,7 @@ export function registerGitHubAppRoutes(registry: OpenAPIRegistry) {
     operationId: 'githubAppCallback',
     summary: 'GitHub App OAuth callback',
     description:
-      'Handles the redirect after a user installs or updates the GitHub App. When an org member who is not an owner requests an install, GitHub sends setup_action=request with no installation_id; the user is sent to a "request sent" page and nothing is stored. The signed state must belong to the signed-in user. An installation is linked only when the user is shown to have access to it: via the OAuth `code` (checked against GET /user/installations), because it is their own personal-account install, or because they are already linked to it. Otherwise the user is sent to the callback-success page with an `error`.',
+      'Handles the redirect after a user installs or updates the GitHub App. When an org member who is not an owner requests an install, GitHub sends setup_action=request with no installation_id; the user is sent to a "request sent" page and nothing is stored. The signed state is single-use, must come back to the browser that started the flow (nonce cookie) and must belong to the signed-in user. An installation is linked only when the user is shown to have access to it: because it is their own personal-account install, because they are already linked to it, or via the OAuth `code` (the installation must be listed by GET /user/installations and the user must be able to read every repository in it). Otherwise the user is sent to the callback-success page with an `error`.',
     tags: ['GitHub App'],
     security: [],
     request: {

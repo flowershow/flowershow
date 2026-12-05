@@ -1,8 +1,13 @@
 import { TRPCError } from '@trpc/server';
-import { SignJWT } from 'jose';
+import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { env } from '@/env.mjs';
 import { getInstallationToken } from '@/lib/github';
+import {
+  createInstallState,
+  installStateCookieAttributes,
+  installStateCookieName,
+} from '@/lib/github-install-state';
 import { createTRPCRouter, protectedProcedure } from '@/server/api/trpc';
 
 /**
@@ -302,14 +307,14 @@ export const githubRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      // Create a signed JWT token with user ID
-      // This allows us to identify the user in the callback without relying on cookies
-      const secret = new TextEncoder().encode(env.NEXTAUTH_SECRET);
-      const state = await new SignJWT({ userId: ctx.session.user.id })
-        .setProtectedHeader({ alg: 'HS256' })
-        .setIssuedAt()
-        .setExpirationTime('15m') // Token expires in 15 minutes
-        .sign(secret);
+      // Signed, short-lived state naming the user, bound to this browser by a
+      // one-time nonce cookie that the callback checks and clears.
+      const { state, nonce } = await createInstallState(ctx.session.user.id);
+      (await cookies()).set(
+        installStateCookieName(),
+        nonce,
+        installStateCookieAttributes(),
+      );
 
       // Build GitHub App installation URL
       const installUrl = new URL(

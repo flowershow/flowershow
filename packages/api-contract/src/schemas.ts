@@ -510,7 +510,10 @@ export type GitHubAppSetupAction = z.infer<typeof GitHubAppSetupActionSchema>;
 // installation" on; the route exchanges it to check the user can access the
 // installation before linking it.
 export const GitHubAppCallbackQuerySchema = z.object({
-  installation_id: z.string().optional(),
+  installation_id: z
+    .string()
+    .regex(/^\d{1,20}$/)
+    .optional(),
   state: z.string().optional(),
   setup_action: GitHubAppSetupActionSchema.optional(),
   code: z.string().optional(),

@@ -174,15 +174,15 @@ const errorNotices: Record<GitHubAppCallbackError, Notice> = {
     icon: '&#9888;',
     paragraphs: [
       'We could not confirm that your GitHub account has access to this installation, so we have not connected it to your Flowershow account.',
-      'If you just installed the app on an organization yourself, it will appear in Flowershow within a minute. Otherwise, ask an organization owner to connect it, or sign in to Flowershow with the GitHub account that installed it and try again.',
+      'If you installed the app on an organization, approve the Flowershow authorization step on GitHub when asked, then try again. If you still see this, ask an organization owner to connect it, or sign in to Flowershow with the GitHub account that installed it.',
     ],
   },
   session_mismatch: {
     title: 'Could not connect',
     icon: '&#9888;',
     paragraphs: [
-      'This GitHub connection was started from a different Flowershow account, or you are no longer signed in.',
-      'Sign in to Flowershow with the account you want to connect, then try again.',
+      'This GitHub connection was started in a different browser or from a different Flowershow account, has already been used, or you are no longer signed in.',
+      'Sign in to Flowershow with the account you want to connect, then start again from Flowershow.',
     ],
   },
 };
