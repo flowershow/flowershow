@@ -20,7 +20,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
       file.name.endsWith('.md') ||
       file.name.endsWith('.mdx') ||
       file.name.endsWith('.markdown') ||
-      file.name.toLowerCase().endsWith('.docx')
+      /\.(docx|pdf)$/i.test(file.name)
     );
   };
 
@@ -44,7 +44,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     if (!hasMarkdown) {
       return {
         valid: [],
-        error: 'At least one page file (.md, .mdx or .docx) is required',
+        error: 'At least one page file (.md, .mdx, .docx or .pdf) is required',
       };
     }
 
@@ -138,7 +138,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             Drop your files here
           </h3>
           <p className="mt-1 text-slate-500 max-w-sm mx-auto">
-            Markdown files with images and assets.
+            Markdown, Word or PDF files, with images and assets.
             <br /> Up to {MAX_FILES} files when not signed in.
           </p>
           {error && <p className="mt-2 text-sm text-[#043406]">{error}</p>}
@@ -153,6 +153,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
           </span>
           <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
             .docx
+          </span>
+          <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+            .pdf
           </span>
         </div>
       </div>

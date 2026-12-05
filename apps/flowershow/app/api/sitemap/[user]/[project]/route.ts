@@ -1,9 +1,11 @@
 import { SitemapParamsSchema } from '@flowershow/api-contract';
+import { isFilePagePath } from '@flowershow/core';
 import type { NextRequest } from 'next/server';
 import {
   anonRobotsHeaders,
   isExpiredTemporarySite,
 } from '@/lib/anonymous-site';
+import { filePageYieldsTo } from '@/lib/file-page';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { notDraftSql } from '@/lib/listing/draft-sql';
 import { listingDirSlug, virtualListingDirs } from '@/lib/listing/route';
@@ -72,7 +74,7 @@ export async function GET(
   // `draft: true` pages stay reachable by URL but are not advertised; the
   // filter runs in SQL so no page metadata is loaded. Unlisted rows are kept
   // only so a draft or unprocessed page at a folder's URL still claims it.
-  const rows = await prisma.$queryRaw<
+  const allRows = await prisma.$queryRaw<
     {
       path: string;
       app_path: string | null;
@@ -87,8 +89,17 @@ export async function GET(
     WHERE "site_id" = ${site.id}
       AND ("path" LIKE '%.md' OR "path" LIKE '%.mdx'
         -- converted Word documents (unconverted ones have no page URL)
-        OR ("path" ILIKE '%.docx' AND "app_path" IS NOT NULL))
+        OR ("path" ILIKE '%.docx' AND "app_path" IS NOT NULL)
+        -- PDF file pages (a PDF beside a same-named page has no page URL)
+        OR ("path" ILIKE '%.pdf' AND "app_path" IS NOT NULL))
   `;
+  // A file page yields its URL to a folder, `/tags` or a changelog (as the
+  // page route does): it is not served there, so neither listed nor claiming.
+  const pagePaths = allRows.map((r) => r.path);
+  const rows = allRows.filter(
+    (r) =>
+      !(isFilePagePath(r.path) && filePageYieldsTo(r.app_path!, pagePaths)),
+  );
   const listedRows = rows.filter((r) => r.listed);
   const xmlItems = listedRows.map((blob) => {
     if (blob.app_path === '/') return '';

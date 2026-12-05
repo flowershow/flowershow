@@ -1,6 +1,7 @@
 import {
   frontmatterTags,
   isConvertiblePath,
+  isFilePagePath,
   isMarkdownLikePage,
   isSiteChromeFile,
   normalizeAuthors,
@@ -17,6 +18,7 @@ import PageAnnotations from '@/components/public/annotations/page-annotations';
 import CanvasEnhancer from '@/components/public/canvas-enhancer';
 import { PageScripts } from '@/components/public/page-scripts';
 import Comments from '@/components/public/comments';
+import { PdfFilePage } from '@/components/public/file-page';
 import Hero from '@/components/public/hero';
 import { PageActions } from '@/components/public/page-actions';
 import { PageChromeMarker } from '@/components/public/page-chrome-marker';
@@ -107,6 +109,7 @@ import {
   resolvePostRoute,
 } from '@/lib/post/route';
 import { resolveConfigRedirect } from '@/lib/config-redirect';
+import { resolveContentLink } from '@/lib/resolve-link';
 import { buildPageTitle, resolveSiteName } from '@/lib/site-config';
 import { ensureLeadingSlash, frontmatterText } from '@/lib/utils';
 import type { PageMetadata } from '@/server/api/types';
@@ -215,11 +218,14 @@ export async function generateMetadata(props: {
     (bodyPromise ??= blob
       ? api.site.getBlobContent.query({ id: blob.id }).catch(() => null)
       : Promise.resolve(null));
-  const listingCandidate = mayBeListingRoute({
-    slug: decodedSlug,
-    blobPath: blob?.path ?? null,
-    metadata: (metadata as Record<string, unknown> | null) ?? null,
-  });
+  // A file page (PDF) has no Markdown body: never a listing, never loaded.
+  const listingCandidate =
+    !(blob && isFilePagePath(blob.path)) &&
+    mayBeListingRoute({
+      slug: decodedSlug,
+      blobPath: blob?.path ?? null,
+      metadata: (metadata as Record<string, unknown> | null) ?? null,
+    });
   const siteFilePaths = listingCandidate
     ? ((await api.site.getAllBlobPaths
         .query({ siteId: site.id })
@@ -584,22 +590,28 @@ export default async function SitePage(props: {
         )
       : Promise.resolve(null);
 
+  // A file page (PDF): the file is the page, shown in a viewer. It has no
+  // Markdown body, so none is loaded or rendered (no ToC, listing, raw link).
+  const isFilePage = isFilePagePath(blob.path);
+
   // getBlob is cached, so it can still return a page whose Blob row was just
   // deleted (unpublished or deleted in the last minute: the publish can
   // revalidate before the worker drops the row). That page is gone: render
   // 404, not the error page.
-  const pageContent = await api.site.getBlobContent
-    .query({ id: blob.id })
-    .catch((error: Error) => {
-      // The RSC link wraps the procedure's TRPCError as the client error's cause
-      if (
-        error.cause instanceof TRPCError &&
-        error.cause.code === 'NOT_FOUND'
-      ) {
-        notFound();
-      }
-      throw error;
-    });
+  const pageContent = isFilePage
+    ? null
+    : await api.site.getBlobContent
+        .query({ id: blob.id })
+        .catch((error: Error) => {
+          // The RSC link wraps the procedure's TRPCError as the client error's cause
+          if (
+            error.cause instanceof TRPCError &&
+            error.cause.code === 'NOT_FOUND'
+          ) {
+            notFound();
+          }
+          throw error;
+        });
 
   const metadata = blob.metadata as PageMetadata | null; // TODO types
   // Display-safe title: an unfilled `title: {{title}}` is a YAML map, not text
@@ -652,15 +664,17 @@ export default async function SitePage(props: {
 
   // Page-level listings (layout: list, zero-config) render outside the page's
   // MDX tree through the .md pipeline, so they are server-rendered (tech M6).
-  const listingRoute = resolveListingRoute({
-    slug: decodedSlug,
-    blob: { path: blob.path },
-    metadata: (metadata as Record<string, unknown> | null) ?? null,
-    content: pageContent ?? '',
-    siteFilePaths,
-    changelogKind: changelog?.kind ?? null,
-    renderMode,
-  });
+  const listingRoute: ListingRoute = isFilePage
+    ? { kind: 'none' }
+    : resolveListingRoute({
+        slug: decodedSlug,
+        blob: { path: blob.path },
+        metadata: (metadata as Record<string, unknown> | null) ?? null,
+        content: pageContent ?? '',
+        siteFilePaths,
+        changelogKind: changelog?.kind ?? null,
+        renderMode,
+      });
   const pageLevelRoute =
     listingRoute.kind === 'page' && !changelog ? listingRoute : null;
   const listingPublicUrl = ensureLeadingSlash(
@@ -673,27 +687,30 @@ export default async function SitePage(props: {
   const onPaginate = (info: { page: number; pageCount: number }) => {
     paginated = info;
   };
-  const compiledContent = await renderPageContent({
-    blob,
-    site,
-    content: pageContent,
-    renderMode,
-    siteHostname,
-    siteFilePaths,
-    permalinksMapping,
-    imageDimensions,
-    changelog: changelog?.kind === 'file' ? { title: pageTitle } : undefined,
-    showTags,
-    scripts: pageScripts,
-    listing: {
-      page: listingPageNumber,
-      publicUrl: listingPublicUrl,
-      locale,
-      paginationClaimed: pageLevelRoute?.pageSize != null,
-      // A changelog index's `?page=` is the timeline's: its intro's blocks are fixed
-      ...(changelog?.kind === 'index' ? { static: true } : { onPaginate }),
-    },
-  });
+  const compiledContent = isFilePage
+    ? null
+    : await renderPageContent({
+        blob,
+        site,
+        content: pageContent,
+        renderMode,
+        siteHostname,
+        siteFilePaths,
+        permalinksMapping,
+        imageDimensions,
+        changelog:
+          changelog?.kind === 'file' ? { title: pageTitle } : undefined,
+        showTags,
+        scripts: pageScripts,
+        listing: {
+          page: listingPageNumber,
+          publicUrl: listingPublicUrl,
+          locale,
+          paginationClaimed: pageLevelRoute?.pageSize != null,
+          // A changelog index's `?page=` is the timeline's: its intro's blocks are fixed
+          ...(changelog?.kind === 'index' ? { static: true } : { onPaginate }),
+        },
+      });
   const pageListing = pageLevelRoute
     ? await renderPageListing({
         site,
@@ -711,7 +728,9 @@ export default async function SitePage(props: {
     : null;
   if (isPastLastPage(paginated)) notFound();
 
-  const scopedCss = await generateScopedCss(pageContent ?? '', '#mdxpage');
+  const scopedCss = isFilePage
+    ? { css: '' }
+    : await generateScopedCss(pageContent ?? '', '#mdxpage');
 
   // Standalone canvas pages get a dedicated full-width layout: the site header
   // and footer (from the parent layout) stay, but the sidebar, ToC, and prose
@@ -786,15 +805,18 @@ export default async function SitePage(props: {
       })
     : undefined;
 
-  // GitHub cannot edit a Word document in the browser: no edit link for it.
+  // GitHub cannot edit a Word document or a PDF in the browser: no edit link.
   const showEditLink =
     !isConvertiblePath(blob.path) &&
+    !isFilePage &&
     (metadata?.showEditLink ?? siteConfig?.showEditLink);
   const pageReadingTime =
+    !isFilePage &&
     (metadata?.showReadingTime ?? siteConfig?.showReadingTime) === true
       ? readingTime(pageContent ?? '')
       : undefined;
-  const showRawLink = siteConfig?.showRawLink;
+  // A file page has its own Download link instead
+  const showRawLink = !isFilePage && siteConfig?.showRawLink;
   const normalizedRootDir = site?.rootDir
     ? `${site.rootDir.replace(/^(.?\/)+|\/+$/g, '')}/`
     : '';
@@ -831,6 +853,7 @@ export default async function SitePage(props: {
   const emptyListingToc =
     (pageLevelRoute != null || isPost) && !hasTocHeadings(pageContent ?? '');
   const showToc =
+    !isFilePage &&
     !isChangelogTimeline &&
     !emptyListingToc &&
     (metadata?.showToc ?? siteConfig?.showToc);
@@ -872,7 +895,8 @@ export default async function SitePage(props: {
     },
     siteConfig,
   );
-  const showHero = heroConfig.showHero && !changelog;
+  // A file page always has the plain page header (its title over the file)
+  const showHero = heroConfig.showHero && !changelog && !isFilePage;
 
   const showBreadcrumbs =
     (metadata?.showBreadcrumbs ?? siteConfig?.showBreadcrumbs) !== false;
@@ -940,11 +964,12 @@ export default async function SitePage(props: {
 
   const pageHeaderProps = {
     title: pageTitle ?? '',
-    description: displayDescription(metadata) ?? '',
+    // A file page's description is the file's opening text: <head> only
+    description: isFilePage ? '' : (displayDescription(metadata) ?? ''),
     date: metadata?.date,
     readingTime: pageReadingTime,
     breadcrumbs,
-    showHero: heroConfig.showHero,
+    showHero: heroConfig.showHero && !isFilePage,
     authors,
     tags: showTags
       ? frontmatterTags(metadata as Record<string, unknown> | null)
@@ -1127,11 +1152,27 @@ export default async function SitePage(props: {
               </ListingPage>
             ) : (
               <BlogLayout {...pageHeaderProps} actions={pageActions}>
-                {showToc && <TocInline tocStyle={resolved.inlineTocStyle} />}
-                <div className="rendered-mdx" id="mdxpage">
-                  {compiledContent}
-                </div>
-                <CanvasEnhancer />
+                {isFilePage ? (
+                  <PdfFilePage
+                    title={pageTitle ?? ''}
+                    size={blob.size}
+                    // The file's own URL, as `![[x.pdf]]` embeds use it
+                    src={resolveContentLink({
+                      target: blob.path,
+                      siteHostname,
+                    })}
+                  />
+                ) : (
+                  <>
+                    {showToc && (
+                      <TocInline tocStyle={resolved.inlineTocStyle} />
+                    )}
+                    <div className="rendered-mdx" id="mdxpage">
+                      {compiledContent}
+                    </div>
+                    <CanvasEnhancer />
+                  </>
+                )}
               </BlogLayout>
             )}
           </main>

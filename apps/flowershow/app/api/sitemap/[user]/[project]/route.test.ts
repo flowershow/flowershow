@@ -227,3 +227,51 @@ describe('GET /api/sitemap — generated listing pages', () => {
     expect(body).not.toContain('<loc>http://site.test/drafts/blog</loc>');
   });
 });
+
+describe('GET /api/sitemap — PDF file pages', () => {
+  const publicSite = { ...passwordSite, privacyMode: 'PUBLIC' };
+
+  it('lists a PDF page at its slug and selects only PDFs with a page URL', async () => {
+    findFirst.mockResolvedValue(publicSite);
+    queryRaw.mockResolvedValue([
+      row('Docs/Q3 Report.pdf', '/Docs/Q3+Report'),
+      row('docs/a.md', '/docs/a'),
+    ]);
+
+    const body = await (await GET(makeReq(), makeParams())).text();
+
+    expect(body).toContain('<loc>http://site.test/Docs/Q3+Report</loc>');
+    const [strings, ...values] = queryRaw.mock.calls[0]!;
+    const { sql } = Prisma.sql(strings as TemplateStringsArray, ...values);
+    expect(sql).toContain(`"path" ILIKE '%.pdf' AND "app_path" IS NOT NULL`);
+  });
+
+  it('skips a PDF whose URL a folder or /tags owns', async () => {
+    findFirst.mockResolvedValue(publicSite);
+    queryRaw.mockResolvedValue([
+      row('guide.pdf', '/guide'),
+      row('guide/intro.md', '/guide/intro'),
+      row('tags.pdf', '/tags'),
+    ]);
+
+    const body = await (await GET(makeReq(), makeParams())).text();
+
+    expect(body).not.toContain('<loc>http://site.test/guide</loc>');
+    expect(body).not.toContain('<loc>http://site.test/tags</loc>');
+    expect(body).toContain('<loc>http://site.test/guide/intro</loc>');
+  });
+
+  it('keeps the generated listing of a blog/ folder beside blog.pdf', async () => {
+    findFirst.mockResolvedValue(publicSite);
+    queryRaw.mockResolvedValue([
+      row('blog.pdf', '/blog'),
+      row('blog/a.md', '/blog/a'),
+    ]);
+
+    const body = await (await GET(makeReq(), makeParams())).text();
+
+    expect(body.match(/<loc>http:\/\/site\.test\/blog<\/loc>/g)).toHaveLength(
+      1,
+    );
+  });
+});
