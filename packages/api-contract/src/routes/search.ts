@@ -19,7 +19,7 @@ export function registerSearchRoutes(registry: OpenAPIRegistry) {
     operationId: 'searchSite',
     summary: 'Search a site',
     description:
-      "Full-text search over one site, proxied to Typesense. Access is by the site's visitor-password cookie (or the site owner); non-protected sites are open. On a site host this route is reached as `POST /_search/multi_search`. `user` is `_domain` and `project` the hostname for custom domains. Only `q`, `page` and `per_page` of each search are used; the collection, fields and filters are fixed server-side.",
+      "Full-text search over one site, proxied to Typesense. Access is by the site's visitor-password cookie; non-protected sites are open. On a site host this route is reached as `POST /_search/multi_search`. `user` is `_domain` and `project` the hostname for custom domains. Only `q`, `page` and `per_page` of each search are used; the collection, fields and filters are fixed server-side.",
     tags: ['Site Access'],
     security: [{ siteOwnerCookie: [] }, {}],
     request: {

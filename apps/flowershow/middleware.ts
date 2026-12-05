@@ -426,8 +426,8 @@ export function siteFileRoute(
  * gate; the route re-checks access itself. `sitePath` as for siteFileRoute.
  */
 export function searchRoute(pathname: string, sitePath: string): string | null {
-  if (!pathname.startsWith('/_search/')) return null;
-  return `/api/search/${sitePath}/${pathname.slice('/_search/'.length)}`;
+  if (pathname !== '/_search/multi_search') return null;
+  return `/api/search/${sitePath}/multi_search`;
 }
 
 /**

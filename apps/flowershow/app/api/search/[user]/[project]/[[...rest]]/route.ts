@@ -76,8 +76,13 @@ export async function POST(
   if (!built) return json({ error: 'bad_request' }, 400);
 
   // Nothing from the request (query string, headers) reaches Typesense.
-  const result = await typesenseSearch.multiSearch.perform(built, {});
-  return NextResponse.json(result, { headers: NO_STORE });
+  try {
+    const result = await typesenseSearch.multiSearch.perform(built, {});
+    return NextResponse.json(result, { headers: NO_STORE });
+  } catch (err) {
+    console.error('search proxy upstream error', { siteId: site.id, err });
+    return json({ error: 'upstream_error' }, 502);
+  }
 }
 
 export function GET() {

@@ -63,8 +63,11 @@ beforeEach(() => {
 describe('POST /api/search/[user]/[project]/multi_search', () => {
   it('401 without access and never calls Typesense or the builder', async () => {
     access.mockResolvedValue(false);
-    const res = await POST(req(), params());
+    const request = req();
+    const jsonSpy = vi.spyOn(request, 'json');
+    const res = await POST(request, params());
     expect(res.status).toBe(401);
+    expect(jsonSpy).not.toHaveBeenCalled();
     expect(await res.json()).toEqual({ error: 'unauthorized' });
     expect(perform).not.toHaveBeenCalled();
     expect(build).not.toHaveBeenCalled();
@@ -89,12 +92,17 @@ describe('POST /api/search/[user]/[project]/multi_search', () => {
   });
 
   it('forwards only the built request, with no query string or headers', async () => {
-    await POST(
-      req({ searches: [{ q: 'hi', collection: 'other', filter_by: 'x' }] }),
-      params(),
-    );
+    const payload = {
+      searches: [{ q: 'hi', collection: 'other', filter_by: 'x' }],
+    };
+    await POST(req(payload), params());
     expect(perform).toHaveBeenCalledTimes(1);
     const [arg, common] = perform.mock.calls[0]!;
+    const { buildMultiSearch: realBuild } =
+      await vi.importActual<typeof import('@/lib/search-proxy')>(
+        '@/lib/search-proxy',
+      );
+    expect(arg).toEqual(realBuild('site-1', payload));
     expect(arg.searches).toHaveLength(1);
     expect(arg.searches[0].collection).toBe('site-1');
     expect(arg.searches[0].q).toBe('hi');
@@ -137,6 +145,20 @@ describe('POST /api/search/[user]/[project]/multi_search', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await res.json()).toEqual(result);
+  });
+
+  it('502 with no-store when Typesense fails', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    perform.mockRejectedValue(new Error('down'));
+    const res = await POST(req(), params());
+    expect(res.status).toBe(502);
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await res.json()).toEqual({ error: 'upstream_error' });
+    expect(spy).toHaveBeenCalledWith(
+      'search proxy upstream error',
+      expect.objectContaining({ siteId: 'site-1' }),
+    );
+    spy.mockRestore();
   });
 
   it('GET returns 405', async () => {

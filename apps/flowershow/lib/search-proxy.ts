@@ -43,7 +43,7 @@ export function buildMultiSearch(
         query_by: SEARCH_QUERY_BY,
         page: clampInt(page, 1, 1, SEARCH_MAX_PAGE),
         per_page: clampInt(per_page, 10, 1, SEARCH_MAX_PER_PAGE),
-        highlight_full_fields: 'title,description',
+        highlight_full_fields: SEARCH_QUERY_BY,
         snippet_threshold: 30,
       },
     ],

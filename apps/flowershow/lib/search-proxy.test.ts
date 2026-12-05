@@ -25,7 +25,7 @@ describe('buildMultiSearch', () => {
           query_by: 'title,description,content',
           page: 2,
           per_page: 5,
-          highlight_full_fields: 'title,description',
+          highlight_full_fields: 'title,description,content',
           snippet_threshold: 30,
         },
       ],
