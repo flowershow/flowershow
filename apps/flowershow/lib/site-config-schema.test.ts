@@ -558,3 +558,24 @@ describe('sanitizeSiteConfig — toc', () => {
     expect(sanitizeSiteConfig({ toc: { style: 5 } })).toEqual({});
   });
 });
+
+describe('giscus.repo (gh-1148)', () => {
+  it('accepts an owner/repo name and clearing it', () => {
+    expect(() =>
+      validateConfigPatch({ giscus: { repo: 'me/my-site.comments' } }),
+    ).not.toThrow();
+    expect(() => validateConfigPatch({ giscus: { repo: null } })).not.toThrow();
+  });
+
+  it('rejects anything that is not owner/repo', () => {
+    for (const repo of ['me', 'me/repo/extra', 'me/re po', 42]) {
+      expect(() => validateConfigPatch({ giscus: { repo } })).toThrow();
+    }
+  });
+
+  it('keeps other giscus props', () => {
+    expect(() =>
+      validateConfigPatch({ giscus: { repo: 'a/b', theme: 'dark' } }),
+    ).not.toThrow();
+  });
+});

@@ -45,8 +45,16 @@ const redirectSchema = z.object({
   permanent: z.boolean().optional(),
 });
 const ctaItemSchema = z.object({ href: z.string(), label: z.string() });
-// giscus is Partial<GiscusProps> — many props, so accept any plain object.
-const giscusSchema = z.record(z.string(), z.unknown());
+// giscus is Partial<GiscusProps> — many props, so accept any plain object,
+// but `repo` must be an owner/repo name (the dashboard writes it directly).
+const giscusSchema = z
+  .object({
+    repo: z
+      .string()
+      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+      .optional(),
+  })
+  .catchall(z.unknown());
 
 type Mode = 'strict' | 'loose';
 
