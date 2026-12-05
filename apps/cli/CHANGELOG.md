@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Symlinks are now followed when publishing a folder: a symlink to a directory publishes that directory's files (instead of aborting with "is a directory"), and a symlink to a file publishes the file. Symlink loops and broken symlinks are skipped with a warning.
+
 ## 2.11.0
 
 - Sites shared with you: `fl list` now also shows sites other people have shared with you (you are an editor), under "Shared with you", as `owner/name`. Publish to one with `fl --name owner/name <folder>`; `--overwrite` is required unless the folder is already linked to that site, as publishing replaces the site's content. Sharing needs the site owner to be on Premium; if it lapses, `fl` says so and publishes nothing.
