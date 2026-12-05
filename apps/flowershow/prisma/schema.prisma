@@ -163,7 +163,8 @@ model Site {
   ownerCodes              SiteOwnerCode[]
   members                 SiteMember[]
   invites                 SiteInvite[]
-  tree                    Json?         @db.JsonB // GitHub tree data
+  /// Deprecated and unused: cleared in 20261205120000_clear_legacy_site_tree, to be dropped (flowershow-9pyw). Never select it.
+  tree                    Json?         @db.JsonB
   privacyMode             PrivacyMode   @default(PUBLIC) @map("privacy_mode")
   accessPasswordHash      String?       @map("access_password_hash")
   accessPasswordUpdatedAt DateTime?     @map("access_password_updated_at")
