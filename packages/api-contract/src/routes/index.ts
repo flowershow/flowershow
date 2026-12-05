@@ -6,3 +6,4 @@ export { registerSiteOwnerRoutes } from './site-owner.js';
 export { registerSitesRoutes } from './sites.js';
 export { registerUserRoutes } from './user.js';
 export { registerWebhooksRoutes } from './webhooks.js';
+export { registerSearchRoutes } from './search.js';

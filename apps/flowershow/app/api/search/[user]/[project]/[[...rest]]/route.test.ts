@@ -1,0 +1,147 @@
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/server/db', () => ({
+  default: { site: { findFirst: vi.fn() } },
+}));
+
+vi.mock('@/lib/site-access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/site-access')>()),
+  hasSiteAccess: vi.fn(),
+}));
+
+vi.mock('@/lib/typesense', () => ({
+  typesenseSearch: { multiSearch: { perform: vi.fn() } },
+}));
+
+vi.mock('@/lib/search-proxy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/search-proxy')>();
+  return { ...actual, buildMultiSearch: vi.fn(actual.buildMultiSearch) };
+});
+
+import { buildMultiSearch } from '@/lib/search-proxy';
+import { hasSiteAccess } from '@/lib/site-access';
+import { typesenseSearch } from '@/lib/typesense';
+import prisma from '@/server/db';
+import { GET, POST } from './route';
+
+const findFirst = prisma.site.findFirst as ReturnType<typeof vi.fn>;
+const access = hasSiteAccess as ReturnType<typeof vi.fn>;
+const perform = typesenseSearch.multiSearch.perform as ReturnType<typeof vi.fn>;
+const build = buildMultiSearch as ReturnType<typeof vi.fn>;
+
+const site = {
+  id: 'site-1',
+  privacyMode: 'PASSWORD',
+  tokenVersion: 1,
+  userId: 'u1',
+};
+const body = { searches: [{ q: 'hello', page: 1, per_page: 5 }] };
+
+function req(payload: unknown = body) {
+  return new NextRequest(
+    'http://localhost/api/search/alice/blog/multi_search?x-typesense-api-key=evil',
+    {
+      method: 'POST',
+      body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+      headers: { cookie: 'a=b', 'x-typesense-api-key': 'evil' },
+    },
+  );
+}
+
+function params(rest: string[] = ['multi_search']) {
+  return { params: Promise.resolve({ user: 'alice', project: 'blog', rest }) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  findFirst.mockResolvedValue(site);
+  access.mockResolvedValue(true);
+  perform.mockResolvedValue({ results: [{ hits: [] }] });
+});
+
+describe('POST /api/search/[user]/[project]/multi_search', () => {
+  it('401 without access and never calls Typesense or the builder', async () => {
+    access.mockResolvedValue(false);
+    const res = await POST(req(), params());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'unauthorized' });
+    expect(perform).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('checks access before building the request', async () => {
+    const order: string[] = [];
+    access.mockImplementation(async () => {
+      order.push('access');
+      return true;
+    });
+    build.mockImplementationOnce(() => {
+      order.push('build');
+      return { searches: [] };
+    });
+    await POST(req(), params());
+    expect(order).toEqual(['access', 'build']);
+    expect(access).toHaveBeenCalledWith(site, 'site-1', {
+      session: null,
+      headers: expect.any(Headers),
+    });
+  });
+
+  it('forwards only the built request, with no query string or headers', async () => {
+    await POST(
+      req({ searches: [{ q: 'hi', collection: 'other', filter_by: 'x' }] }),
+      params(),
+    );
+    expect(perform).toHaveBeenCalledTimes(1);
+    const [arg, common] = perform.mock.calls[0]!;
+    expect(arg.searches).toHaveLength(1);
+    expect(arg.searches[0].collection).toBe('site-1');
+    expect(arg.searches[0].q).toBe('hi');
+    expect(JSON.stringify(arg)).not.toContain('filter_by');
+    expect(common).toEqual({});
+    expect(perform.mock.calls[0]).toHaveLength(2);
+  });
+
+  it('404 for an unknown site', async () => {
+    findFirst.mockResolvedValue(null);
+    const res = await POST(req(), params());
+    expect(res.status).toBe(404);
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  it('404 for a path other than multi_search', async () => {
+    const res = await POST(req(), params(['collections']));
+    expect(res.status).toBe(404);
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  it('400 for a body with no searches', async () => {
+    const res = await POST(req({}), params());
+    expect(res.status).toBe(400);
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  it('400 for invalid JSON', async () => {
+    const res = await POST(req('{nope'), params());
+    expect(res.status).toBe(400);
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  it('passes the Typesense response through with no-store', async () => {
+    const result = {
+      results: [{ hits: [{ document: { title: 'T' } }], found: 1 }],
+    };
+    perform.mockResolvedValue(result);
+    const res = await POST(req(), params());
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await res.json()).toEqual(result);
+  });
+
+  it('GET returns 405', async () => {
+    const res = await GET();
+    expect(res.status).toBe(405);
+    expect(perform).not.toHaveBeenCalled();
+  });
+});

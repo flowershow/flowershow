@@ -14,6 +14,25 @@ export const typesense = new Client({
   connectionTimeoutSeconds: 2,
 });
 
+if (!env.TYPESENSE_SEARCH_API_KEY) {
+  console.warn(
+    'TYPESENSE_SEARCH_API_KEY is not set; the search proxy is using the admin key',
+  );
+}
+
+// Server-side client for the search proxy only (documents:search key).
+export const typesenseSearch = new Client({
+  nodes: [
+    {
+      host: env.NEXT_PUBLIC_TYPESENSE_HOST,
+      port: parseInt(env.NEXT_PUBLIC_TYPESENSE_PORT),
+      protocol: env.NEXT_PUBLIC_TYPESENSE_PROTOCOL,
+    },
+  ],
+  apiKey: env.TYPESENSE_SEARCH_API_KEY ?? env.TYPESENSE_ADMIN_API_KEY,
+  connectionTimeoutSeconds: 2,
+});
+
 type TypesenseField = {
   name: string;
   type: 'string' | 'string[]' | 'int64';

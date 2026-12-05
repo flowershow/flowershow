@@ -275,6 +275,9 @@ export default async function middleware(req: NextRequest) {
     if (guard) return guard;
 
     // Per-site sitemap.xml, rss.xml and llms.txt
+    const searchPath = searchRoute(pathname, `${username}/${projectname}`);
+    if (searchPath) return rewrite(searchPath, req, phBootstrap);
+
     const siteFile = siteFileRoute(pathname, `${username}/${projectname}`);
     if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
@@ -342,6 +345,9 @@ export default async function middleware(req: NextRequest) {
 
   // Per-site sitemap.xml, rss.xml and llms.txt. For custom domains:
   // username "_domain", project = hostname
+  const searchPath = searchRoute(pathname, `_domain/${hostname}`);
+  if (searchPath) return rewrite(searchPath, req, phBootstrap);
+
   const siteFile = siteFileRoute(pathname, `_domain/${hostname}`);
   if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
@@ -413,6 +419,15 @@ export function siteFileRoute(
     default:
       return null;
   }
+}
+
+/**
+ * `/_search/<rest>` on a site host is the search proxy. Runs after the password
+ * gate; the route re-checks access itself. `sitePath` as for siteFileRoute.
+ */
+export function searchRoute(pathname: string, sitePath: string): string | null {
+  if (!pathname.startsWith('/_search/')) return null;
+  return `/api/search/${sitePath}/${pathname.slice('/_search/'.length)}`;
 }
 
 /**

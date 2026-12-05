@@ -740,3 +740,23 @@ export const SiteOwnerStatusSchema = z.object({
   isOwner: z.boolean(),
 });
 export type SiteOwnerStatus = z.infer<typeof SiteOwnerStatusSchema>;
+
+// POST /api/search/:user/:project/multi_search (same-origin proxy, `/_search/multi_search` on site hosts)
+export const SearchProxyParamsSchema = z.object({
+  user: z.string(),
+  project: z.string(),
+});
+export const SearchProxyBodySchema = z.object({
+  searches: z
+    .array(
+      z
+        .object({
+          q: z.string(),
+          page: z.number().optional(),
+          per_page: z.number().optional(),
+        })
+        .passthrough(),
+    )
+    .min(1),
+});
+export type SearchProxyBody = z.infer<typeof SearchProxyBodySchema>;
