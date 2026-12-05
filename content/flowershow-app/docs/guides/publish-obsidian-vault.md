@@ -1,7 +1,7 @@
 ---
 title: Publishing Your Obsidian Vault
 date: 2025-03-11
-updated: 2026-01-31
+updated: 2026-12-05
 authors:
   - rufuspollock
   - olayway
@@ -45,6 +45,17 @@ Before we start, below is my sample Obsidian Vault that I want to publish and th
 3. Click the Flowershow button in the sidebar and **select the notes to publish** — and that's it!
 
 You can also use the Flowershow commands in the command palette to publish.
+
+## If your site already syncs from GitHub
+
+A site has one source of content. If the site is connected to a GitHub repository in the dashboard, the repository is the source. Each push to the repository replaces the site's files with the repository's files, so notes you published from the Obsidian plugin are overwritten, and notes that are not in the repository are removed. The plugin does not write to GitHub.
+
+Pick one of these two ways to publish the site:
+
+- **Keep GitHub as the source.** Edit your notes in Obsidian and push them to the repository with a plugin that commits to GitHub, such as [Obsidian Git](https://github.com/Vinzent03/obsidian-git) or [Enveloppe](/docs/guides/publish-vault-with-enveloppe). Don't use the Flowershow plugin for this site.
+- **Publish from Obsidian only.** In the dashboard, open the site's **Settings** and click **Disconnect** under **GitHub Integration**. Your published files stay on the site. Copy any `config.json`, `custom.css` or other files that exist only in the repository into your vault, because the plugin's **Publish all** unpublishes files that aren't in the vault.
+
+From version 4.3, the Flowershow plugin asks you to confirm before it publishes to a site that syncs from GitHub.
 
 ## Conclusion
 
