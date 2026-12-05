@@ -253,6 +253,72 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 	return files, nil
 }
 
+// commonFileRoot returns the deepest directory that contains every individual
+// file given on the command line (directories are published relative to
+// themselves, so they don't take part). It is "" when there are no files or
+// the paths can't be resolved.
+func commonFileRoot(inputPaths []string) string {
+	var root string
+	count := 0
+	for _, p := range inputPaths {
+		info, err := os.Stat(p)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		count++
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return ""
+		}
+		dir := filepath.Dir(abs)
+		if root == "" {
+			root = dir
+			continue
+		}
+		for {
+			rel, err := filepath.Rel(root, dir)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				break
+			}
+			parent := filepath.Dir(root)
+			if parent == root {
+				return ""
+			}
+			root = parent
+		}
+	}
+	// Only keep folders when every file sits at or below the current folder.
+	// Otherwise (e.g. `../README.md`, or unrelated trees) the common root would
+	// leak local folder names into the site, so fall back to file names.
+	if count < 2 {
+		return ""
+	}
+	if cwd, err := os.Getwd(); err == nil && root != "" {
+		rel, err := filepath.Rel(cwd, root)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return ""
+		}
+		// A root below cwd is fine only if it is cwd or an ancestor-free subfolder:
+		// use cwd so `fl css/a.css css/b.css` keeps `css/`.
+		return cwd
+	}
+	return root
+}
+
+// filePublishPath is the site path for an individual file: relative to the
+// common root of all given files, so `fl index.html css/style.css` keeps
+// css/style.css. It falls back to the file name.
+func filePublishPath(inputPath, root string) string {
+	if root != "" {
+		if abs, err := filepath.Abs(inputPath); err == nil {
+			if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				return normalizePath(rel)
+			}
+		}
+	}
+	return normalizePath(filepath.Base(inputPath))
+}
+
 // DiscoverFiles discovers files from one or more paths (files or directories).
 func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 	if len(inputPaths) == 0 {
@@ -261,6 +327,7 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 
 	var allFiles []FileInfo
 	var projectName string
+	fileRoot := commonFileRoot(inputPaths)
 
 	for i, inputPath := range inputPaths {
 		info, err := os.Stat(inputPath)
@@ -282,7 +349,7 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 			}
 			allFiles = append(allFiles, FileInfo{
 				OriginalPath: inputPath,
-				Path:         normalizePath(base),
+				Path:         filePublishPath(inputPath, fileRoot),
 				Size:         info.Size(),
 				SHA:          sha1Hex(content),
 				Extension:    ext,

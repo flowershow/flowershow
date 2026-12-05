@@ -92,6 +92,59 @@ func TestDuplicateLinksWalkedOnce(t *testing.T) {
 	}
 }
 
+func TestMultipleFilesKeepPathsRelativeToCommonRoot(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "index.html"), "<p>")
+	write(t, filepath.Join(root, "css", "style.css"), "p{}")
+	cwd, _ := os.Getwd()
+	defer os.Chdir(cwd)
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DiscoverFiles([]string{"index.html", "css/style.css"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, f := range got {
+		paths = append(paths, f.Path)
+	}
+	if want := []string{"index.html", "css/style.css"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("got %v want %v", paths, want)
+	}
+}
+
+func TestFilesOutsideCwdUseBaseNames(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "site", "index.html"), "<p>")
+	write(t, filepath.Join(root, "README.md"), "r")
+	cwd, _ := os.Getwd()
+	defer os.Chdir(cwd)
+	if err := os.Chdir(filepath.Join(root, "site")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DiscoverFiles([]string{"index.html", "../README.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, f := range got {
+		paths = append(paths, f.Path)
+	}
+	if want := []string{"index.html", "README.md"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("got %v want %v", paths, want)
+	}
+}
+
+func TestSingleFileUsesBaseName(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "sub", "a.md"), "a")
+	got, err := DiscoverFiles([]string{filepath.Join(root, "sub", "a.md")})
+	if err != nil || len(got) != 1 || got[0].Path != "a.md" {
+		t.Fatalf("got %v err %v", got, err)
+	}
+}
+
 func TestBrokenSymlinkIsSkipped(t *testing.T) {
 	root := t.TempDir()
 	site := filepath.Join(root, "site")
