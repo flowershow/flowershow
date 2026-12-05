@@ -61,7 +61,7 @@ Then enable comments in the dashboard (**Settings → Features → Comments**) a
 ```
 
 > [!note]
-> If you disconnect GitHub from your site (for example, to publish from Obsidian instead), Flowershow keeps pointing comments at the repository you were connected to, so existing comments stay in place.
+> If you disconnect GitHub from your site (for example, to publish from Obsidian instead), Flowershow keeps pointing comments at the repository you were connected to, so existing comments stay in place. It is saved as **Giscus Repository**; if you later connect a different repository and want comments to move with it, change or clear that field.
 
 ## Controlling comments per page
 

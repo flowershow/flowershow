@@ -2160,6 +2160,7 @@ export const siteRouter = createTRPCRouter({
       }
 
       revalidateTag(`${site.id}`);
+      revalidateTag(`${site.id}-config`);
       return fresh;
     }),
   reconnectSiteToGitHubApp: protectedProcedure
