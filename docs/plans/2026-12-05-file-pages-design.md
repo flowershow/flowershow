@@ -85,7 +85,7 @@ A file page renders in the normal page layout (navbar, sidebar, footer; no table
 
 - **PDF viewer:** the existing react-pdf component, improved for both the page and `![[x.pdf]]` embeds: pages fit the container width (phones too), render only when scrolled near (a 300-page PDF does not draw 300 canvases), text layer on (select and copy). The pdf.js worker is **self-hosted** from the app bundle (`new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url)`), not unpkg. Page count comes from the viewer, size from `Blob.size`.
 - **CSV viewer:** the existing flat-ui Grid (sort, filter, column types), sized to the content area and scrolling inside its box on phones, reading the file by Range request. Files over 5 MB show the rows from the first 5 MB with a note: "Showing the first 52,000 rows. Download the file for all of them." TSV parses with a tab delimiter.
-- **File URL:** today `/report.pdf` answers with a redirect to R2 (public, or presigned on password-protected sites), which pdf.js would follow on every Range request. Instead the server resolves the storage URL once while rendering the page (the public URL with `?v=sha`, or a presigned URL behind the site's password gate) and hands it to the viewer. R2 CORS must allow every site origin, custom domains included, and expose `Content-Range` and `Accept-Ranges`: checked and fixed as the first build step.
+- **File URL:** today `/report.pdf` answers with a redirect to R2 (public, or presigned on password-protected sites), Checked 2026-12-06: R2 CORS allows any origin and the `Range` header but exposes only `Content-Length`, `Content-Type` and `ETag`, so pdf.js cannot use Range requests and streams the whole file once, following the redirect once. That is how `![[x.pdf]]` embeds already work, password-protected sites included, so v1 keeps the viewer on `/report.pdf` (no change to the URL, no production config change). Exposing `Content-Range` and `Accept-Ranges` for faster first pages of large PDFs is a follow-up.
 - `<head>`: title and description from `metadata`; canonical `/report`; the usual site social card.
 - Wiring: `page.tsx` branches on `isFilePagePath(blob.path)`; `getBlobContent` is never called for file pages; the "view source" link is replaced by the download button.
 
@@ -123,7 +123,7 @@ and delete those Blobs' Typesense documents.
 
 ## Order of work
 
-1. **PDF** (`flowershow-eiz.14`): R2 CORS check, core helpers, worker (inline page, demotion, text workflow), app (file page, viewer improvements, self-hosted worker, storage URL), search/sitemap/sidebar, upload checks, e2e, docs page and changelog with screenshot. One PR.
+1. **PDF** (`flowershow-eiz.14`): core helpers, worker (inline page, demotion, text workflow), app (file page, viewer improvements, self-hosted worker), search/sitemap/sidebar, upload checks, e2e, docs page and changelog with screenshot. One PR.
 2. **CSV/TSV** (`flowershow-eiz.11`): inline worker step, CSV file page, e2e, docs and changelog (extend the PDF entry if within a few days). One PR.
 3. **fl CLI** (`flowershow-eiz.8`): count .docx/.pdf/.csv/.tsv as content (no "no markdown files" warning). Small PR alongside 1.
 
