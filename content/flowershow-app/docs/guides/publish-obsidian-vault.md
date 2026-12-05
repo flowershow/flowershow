@@ -53,7 +53,7 @@ A site has one source of content. If the site is connected to a GitHub repositor
 Pick one of these two ways to publish the site:
 
 - **Keep GitHub as the source.** Edit your notes in Obsidian and push them to the repository with a plugin that commits to GitHub, such as [Obsidian Git](https://github.com/Vinzent03/obsidian-git) or [Enveloppe](/docs/guides/publish-vault-with-enveloppe). Don't use the Flowershow plugin for this site.
-- **Publish from Obsidian only.** In the dashboard, open the site's **Settings** and click **Disconnect** under **GitHub Integration**. First copy any `config.json`, `custom.css` or other files that exist only in the repository into your vault, then publish the whole vault from the plugin.
+- **Publish from Obsidian only.** In the dashboard, open the site's **Settings** and click **Disconnect** under **GitHub Integration**. Your published files stay on the site. Copy any `config.json`, `custom.css` or other files that exist only in the repository into your vault, because the plugin's **Publish all** unpublishes files that aren't in the vault.
 
 The latest version of the plugin asks you to confirm before it publishes to a site that syncs from GitHub.
 
