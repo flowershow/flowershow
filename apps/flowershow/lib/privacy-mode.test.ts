@@ -40,28 +40,41 @@ function sourceFiles(roots: string[]): string[] {
 
 // Every "is this site not public?" check must go through isRestricted, so a
 // third mode (MEMBERS, PR 2) cannot be forgotten at one of them. The password
-// itself is checked in exactly these files.
-const PASSWORD_LITERAL_ALLOWED = [
-  'app/api/sites/id/[siteId]/login/route.ts',
-  'server/api/routers/site.ts',
-  'components/dashboard/form/site-password-form.tsx',
-  'lib/site-access.ts',
-  'app/(public)/site/[user]/[project]/layout.tsx', // logout button only
-  'lib/privacy-mode.ts',
-];
+// itself is checked in exactly these files, and only this many times each.
+const PASSWORD_LITERAL_ALLOWED: Record<string, number> = {
+  'app/api/sites/id/[siteId]/login/route.ts': 1,
+  'server/api/routers/site.ts': 0, // sets privacyMode, no comparison today
+  'components/dashboard/form/site-password-form.tsx': 5,
+  'lib/site-access.ts': 1,
+  'app/(public)/site/[user]/[project]/layout.tsx': 1, // logout button only
+  'lib/privacy-mode.ts': 0,
+};
+// Literal on either side of a comparison, `case 'PASSWORD'`, `includes('PASSWORD')`.
+const PASSWORD_LITERAL =
+  /[!=]==?\s*['"]PASSWORD['"]|['"]PASSWORD['"]\s*[!=]==?|case\s+['"]PASSWORD['"]|includes\(\s*['"]PASSWORD['"]/g;
+
 describe('privacyMode literals', () => {
-  it("no 'PASSWORD' comparison outside the password-specific files", () => {
-    const offenders = sourceFiles([
+  it("'PASSWORD' comparisons appear only in the password-specific files, at the expected counts", () => {
+    const actual: Record<string, number> = {};
+    for (const f of sourceFiles([
       'app',
       'lib',
       'components',
       'server',
+      'trpc',
+      'providers',
+      'emails',
+      'scripts',
       'middleware.ts',
-    ])
-      .filter((f) => !PASSWORD_LITERAL_ALLOWED.some((a) => f.endsWith(a)))
-      .filter((f) => !/\.test\.tsx?$/.test(f))
-      .filter((f) => /[!=]==?\s*['"]PASSWORD['"]/.test(readFileSync(f, 'utf8')))
-      .map((f) => f.slice(APP_ROOT.length + 1));
-    expect(offenders).toEqual([]);
+    ])) {
+      if (/\.test\.tsx?$/.test(f)) continue;
+      const rel = f.slice(APP_ROOT.length + 1);
+      const n = (readFileSync(f, 'utf8').match(PASSWORD_LITERAL) ?? []).length;
+      if (n > 0 || rel in PASSWORD_LITERAL_ALLOWED) actual[rel] = n;
+    }
+    // Any file not on the allowlist is expected to have zero matches.
+    const expected: Record<string, number> = { ...PASSWORD_LITERAL_ALLOWED };
+    for (const rel of Object.keys(actual)) expected[rel] ??= 0;
+    expect(actual).toEqual(expected);
   });
 });
