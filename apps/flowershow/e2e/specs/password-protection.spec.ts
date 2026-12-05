@@ -84,8 +84,9 @@ test.describe('Password-protected site', () => {
       await page.goto('/_login?returnTo=https%3A%2F%2Fexample.com%2F');
       await page.getByLabel('Visitor password').fill(PASSWORD_SITE_PASSWORD);
       await page.getByRole('button', { name: 'Login' }).click();
-      await page.waitForURL(
-        (u) => u.host === new URL(PASSWORD_SITE_BASE_URL).host,
+      await expect(page).not.toHaveURL(/\/_login/);
+      expect(new URL(page.url()).host).toBe(
+        new URL(PASSWORD_SITE_BASE_URL).host,
       );
     });
 

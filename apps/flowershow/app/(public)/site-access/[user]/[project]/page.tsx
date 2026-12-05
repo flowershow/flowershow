@@ -17,6 +17,7 @@ import { internalGetSiteById } from '@/lib/db/internal';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { isEmoji } from '@/lib/is-emoji';
+import { resolveSiteName } from '@/lib/site-config';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { siteKeyBytes } from '@/lib/site-hmac-key';
 import {
@@ -110,7 +111,9 @@ export default async function LoginPage(props: {
     })
     .catch(() => null);
   const logo = siteBranding?.logo ?? config.logo;
-  const siteName = siteBranding?.title ?? site.projectName;
+  // Same resolution as the metadata (DB config only): siteName ?? title ?? projectName.
+  const { dbConfig } = await loadProtectedCardSource(site.id);
+  const siteName = String(resolveSiteName(dbConfig, site.projectName));
 
   return (
     <div
