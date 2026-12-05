@@ -4,6 +4,7 @@ import {
   ErrorSchema,
   GitHubAppCallbackQuerySchema,
   GitHubAppCallbackSuccessQuerySchema,
+  GitHubAppInstallQuerySchema,
 } from '../schemas.js';
 
 export function registerGitHubAppRoutes(registry: OpenAPIRegistry) {
@@ -11,6 +12,25 @@ export function registerGitHubAppRoutes(registry: OpenAPIRegistry) {
     'Error',
     ErrorSchema.openapi('Error'),
   );
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/github-app/install',
+    operationId: 'githubAppInstall',
+    summary: 'Start a GitHub App installation',
+    description:
+      'Mints a signed, single-use state for the signed-in user, stores its nonce in a host-only cookie and redirects to the GitHub App installation page. Redirects to /login when signed out.',
+    tags: ['GitHub App'],
+    security: [{ sessionCookie: [] }],
+    request: {
+      query: GitHubAppInstallQuerySchema,
+    },
+    responses: {
+      '307': {
+        description: 'Redirect to GitHub (or to /login when signed out)',
+      },
+    },
+  });
 
   registry.registerPath({
     method: 'get',

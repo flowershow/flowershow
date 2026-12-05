@@ -181,8 +181,16 @@ const errorNotices: Record<GitHubAppCallbackError, Notice> = {
     title: 'Could not connect',
     icon: '&#9888;',
     paragraphs: [
-      'This GitHub connection was started in a different browser or from a different Flowershow account, has already been used, or you are no longer signed in.',
+      'This GitHub connection was started from a different Flowershow account, or you are no longer signed in.',
       'Sign in to Flowershow with the account you want to connect, then start again from Flowershow.',
+    ],
+  },
+  state_expired: {
+    title: 'Could not connect',
+    icon: '&#9888;',
+    paragraphs: [
+      'This GitHub connection link has expired, was already used, or was started in another browser or tab.',
+      'Go back to Flowershow and start connecting GitHub again.',
     ],
   },
 };

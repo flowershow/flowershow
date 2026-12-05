@@ -148,10 +148,8 @@ async function linkInstallation({
       installation_id: installationId,
       reason: verifiedState.reason,
     });
-    if (verifiedState.reason === 'invalid_state') {
-      return NextResponse.redirect(`${cloudOrigin}?error=invalid_state`);
-    }
-    return callbackErrorRedirect('session_mismatch');
+    // Expired, forged, already used, or started in another browser or tab.
+    return callbackErrorRedirect('state_expired');
   }
   const { userId } = verifiedState;
 
@@ -169,10 +167,13 @@ async function linkInstallation({
   //    string is attacker-controlled and the app JWT can read *any*
   //    installation of our app, so nothing here proves the user's access.
   const installation = await fetchInstallation(installationId);
-  const installationToken = await getInstallationTokenByGitHubId(
-    String(installation.id),
-  );
-  const repositories = await fetchInstallationRepositories(installationToken);
+  let repositoriesPromise: Promise<GitHubRepository[]> | undefined;
+  const loadRepositories = () => {
+    repositoriesPromise ??= getInstallationTokenByGitHubId(
+      String(installation.id),
+    ).then(fetchInstallationRepositories);
+    return repositoriesPromise;
+  };
 
   // 4. Prove this Flowershow user may link it. The same installation can be
   //    linked to multiple Flowershow users.
@@ -188,7 +189,7 @@ async function linkInstallation({
   });
   const verifiedBy = await verifyInstallationAccess({
     installation,
-    repositories,
+    loadRepositories,
     userId,
     code,
     alreadyLinked: Boolean(existing),
@@ -202,6 +203,7 @@ async function linkInstallation({
     });
     return callbackErrorRedirect('unverified_installation');
   }
+  const repositories = await loadRepositories();
 
   // 5. Link. Upsert (not find-then-create): the `installation.created`
   //    webhook races this callback on fresh installs and upserts the same
@@ -353,19 +355,21 @@ type VerifiedBy = 'personal_account' | 'existing_link' | 'user_token';
  * 3. `code` (sent by GitHub when the app has "Request user authorization
  *    (OAuth) during installation" on): exchange it for a user-to-server token.
  *    GitHub must list the installation under GET /user/installations, and the
- *    user must be able to read *every* repository in it. GitHub lists an
- *    installation if the user can reach any one of its repos, and the link
- *    grants all of them, so membership alone is not enough.
+ *    user must be able to read *every private* repository in it. GitHub lists
+ *    an installation if the user can reach any one of its repos, and the link
+ *    grants all of them, so membership alone is not enough. Public repos are
+ *    readable by anyone (and GitHub omits them from the user's list unless the
+ *    user has explicit permission), so they are not checked.
  */
 async function verifyInstallationAccess({
   installation,
-  repositories,
+  loadRepositories,
   userId,
   code,
   alreadyLinked,
 }: {
   installation: GitHubInstallation;
-  repositories: GitHubRepository[];
+  loadRepositories: () => Promise<GitHubRepository[]>;
   userId: string;
   code: string | undefined;
   alreadyLinked: boolean;
@@ -393,7 +397,11 @@ async function verifyInstallationAccess({
       return null;
     }
     const readable = await listUserRepositoryIds(userToken, installation.id);
-    if (readable && repositories.every((r) => readable.has(r.id))) {
+    const repositories = await loadRepositories();
+    if (
+      readable &&
+      repositories.filter((r) => r.private).every((r) => readable.has(r.id))
+    ) {
       return 'user_token';
     }
   }

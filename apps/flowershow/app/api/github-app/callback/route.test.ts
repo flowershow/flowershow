@@ -41,6 +41,7 @@ vi.mock('@/lib/server-posthog', () => ({
 }));
 
 import { getServerSession } from 'next-auth';
+import { getInstallationTokenByGitHubId } from '@/lib/github';
 import { createInstallState } from '@/lib/github-install-state';
 import prisma from '@/server/db';
 import { GET } from './route';
@@ -83,6 +84,9 @@ function json(body: unknown, status = 200) {
 
 type Account = { id: number; login: string; type: 'User' | 'Organization' };
 
+/** Fake repos with ids at or above this are public. */
+const PUBLIC_REPO_IDS_FROM = 1000;
+
 /**
  * Fake GitHub. `installation` is what GET /app/installations/:id returns and
  * `repos` the repo ids in it. A valid `code` exchanges for a token whose user
@@ -106,7 +110,7 @@ function fakeGitHub({
     id,
     name: `r${id}`,
     full_name: `x/r${id}`,
-    private: true,
+    private: id < PUBLIC_REPO_IDS_FROM,
   });
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input.toString());
@@ -219,7 +223,7 @@ describe('GET /api/github-app/callback', () => {
       installation_id: '123',
       state: 'not-a-jwt',
     });
-    expect(location(res).searchParams.get('error')).toBe('invalid_state');
+    expect(location(res).searchParams.get('error')).toBe('state_expired');
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(upsert).not.toHaveBeenCalled();
   });
@@ -244,9 +248,10 @@ describe('GET /api/github-app/callback', () => {
       expect(createMany).not.toHaveBeenCalled();
     });
 
-    it("rejects a forged org installation id when there's no code", async () => {
+    it("rejects a forged org installation id when there's no code, without minting an installation token", async () => {
       vi.stubGlobal('fetch', fakeGitHub({ installation: orgInstall(556) }));
       const res = await install({ installation_id: '556' });
+      expect(getInstallationTokenByGitHubId).not.toHaveBeenCalled();
       expect(location(res).searchParams.get('error')).toBe(
         'unverified_installation',
       );
@@ -321,7 +326,22 @@ describe('GET /api/github-app/callback', () => {
       expect(upsert).not.toHaveBeenCalled();
     });
 
-    it('rejects an org installation when the user can read only some of its repos', async () => {
+    it('does not require explicit access to public repos in the installation', async () => {
+      vi.stubGlobal(
+        'fetch',
+        fakeGitHub({
+          installation: orgInstall(888),
+          repos: [9, 1000],
+          userInstallations: [[888]],
+          userRepos: [9],
+        }),
+      );
+      const res = await install({ installation_id: '888', code: 'good-code' });
+      expect(location(res).searchParams.get('error')).toBeNull();
+      expect(upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an org installation when the user can read only some of its private repos', async () => {
       vi.stubGlobal(
         'fetch',
         fakeGitHub({
@@ -394,9 +414,7 @@ describe('GET /api/github-app/callback', () => {
           },
           nonce,
         );
-        expect(location(res).searchParams.get('error')).toBe(
-          'session_mismatch',
-        );
+        expect(location(res).searchParams.get('error')).toBe('state_expired');
       }
       expect(fake).not.toHaveBeenCalled();
       expect(upsert).not.toHaveBeenCalled();
@@ -443,7 +461,7 @@ describe('GET /api/github-app/callback', () => {
         { setup_action: 'install', installation_id: '777', state },
         'n',
       );
-      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expect(location(res).searchParams.get('error')).toBe('state_expired');
       expect(upsert).not.toHaveBeenCalled();
     });
 
@@ -463,7 +481,7 @@ describe('GET /api/github-app/callback', () => {
           { setup_action: 'install', installation_id: '777', state },
           'n',
         );
-        expect(location(res).searchParams.get('error')).toBe('invalid_state');
+        expect(location(res).searchParams.get('error')).toBe('state_expired');
       }
       expect(upsert).not.toHaveBeenCalled();
     });
@@ -478,7 +496,7 @@ describe('GET /api/github-app/callback', () => {
         { setup_action: 'install', installation_id: '777', state },
         'n',
       );
-      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expect(location(res).searchParams.get('error')).toBe('state_expired');
     });
   });
 });

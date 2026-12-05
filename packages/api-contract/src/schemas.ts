@@ -522,10 +522,20 @@ export type GitHubAppCallbackQuery = z.infer<
   typeof GitHubAppCallbackQuerySchema
 >;
 
+// GET /api/github-app/install
+export const GitHubAppInstallQuerySchema = z.object({
+  suggested_target_id: z
+    .string()
+    .regex(/^\d{1,20}$/)
+    .optional(),
+});
+export type GitHubAppInstallQuery = z.infer<typeof GitHubAppInstallQuerySchema>;
+
 // Why the callback refused to link an installation.
 export const GitHubAppCallbackErrorSchema = z.enum([
   'unverified_installation',
   'session_mismatch',
+  'state_expired',
 ]);
 export type GitHubAppCallbackError = z.infer<
   typeof GitHubAppCallbackErrorSchema

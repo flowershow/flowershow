@@ -1,13 +1,7 @@
 import { TRPCError } from '@trpc/server';
-import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { env } from '@/env.mjs';
 import { getInstallationToken } from '@/lib/github';
-import {
-  createInstallState,
-  installStateCookieAttributes,
-  installStateCookieName,
-} from '@/lib/github-install-state';
 import { createTRPCRouter, protectedProcedure } from '@/server/api/trpc';
 
 /**
@@ -306,38 +300,24 @@ export const githubRouter = createTRPCRouter({
         suggestedTargetId: z.string().optional(),
       }),
     )
-    .mutation(async ({ ctx, input }) => {
-      // Signed, short-lived state naming the user, bound to this browser by a
-      // one-time nonce cookie that the callback checks and clears.
-      const { state, nonce } = await createInstallState(ctx.session.user.id);
-      (await cookies()).set(
-        installStateCookieName(),
-        nonce,
-        installStateCookieAttributes(),
-      );
-
-      // Build GitHub App installation URL
+    .mutation(async ({ input }) => {
+      // Points at our own /api/github-app/install route, which mints the
+      // single-use state and sets its nonce cookie on the cloud host before
+      // redirecting to GitHub. (A cookie set from this tRPC mutation would be
+      // lost: the client uses the streaming batch link.)
+      const secure =
+        env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
+        env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
       const installUrl = new URL(
-        `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`,
+        '/api/github-app/install',
+        `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`,
       );
-
-      installUrl.searchParams.set('state', state);
-
-      const logAttributes: Record<string, string> = {
-        user_id: ctx.session.user.id,
-      };
-
       if (input.suggestedTargetId) {
         installUrl.searchParams.set(
           'suggested_target_id',
           input.suggestedTargetId,
         );
-        logAttributes.suggested_target_id = input.suggestedTargetId;
       }
-
-      return {
-        url: installUrl.toString(),
-        state,
-      };
+      return { url: installUrl.toString() };
     }),
 });
