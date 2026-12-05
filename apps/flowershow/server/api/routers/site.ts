@@ -741,10 +741,7 @@ export const siteRouter = createTRPCRouter({
         .replace('svg+xml', 'svg');
       // A new key per upload: the public URL changes, so the image optimizer
       // and CDN can't keep serving the image this one replaces.
-      const key = `${input.siteId}/assets/${input.field}-${randomUUID().slice(
-        0,
-        8,
-      )}.${ext}`;
+      const key = `${input.siteId}/assets/${input.field}-${randomUUID().slice(0, 8)}.${ext}`;
       const uploadUrl = await generatePresignedUploadUrl(
         key,
         3600,

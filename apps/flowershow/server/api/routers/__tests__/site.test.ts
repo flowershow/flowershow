@@ -2548,11 +2548,18 @@ describe('public read paths select only narrow Site fields', () => {
       ...db.blob.findMany.mock.calls,
     ].map(([args]) => args);
 
+    // Guard against a vacuous pass: the procedure must have reached the db.
+    expect(siteArgs.length + blobArgs.length).toBeGreaterThan(0);
+
     for (const args of siteArgs) {
       expect(args.include).toBeUndefined();
       expect(args.select).toBeDefined();
       for (const col of HEAVY_SITE_COLUMNS) {
         expect(args.select[col]).toBeUndefined();
+      }
+      // A related User must be narrowed too, never `user: true`.
+      if (args.select.user !== undefined) {
+        expect(args.select.user.select).toBeDefined();
       }
     }
     for (const args of blobArgs) {

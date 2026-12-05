@@ -25,7 +25,7 @@ The app reads whole `Site` rows on every public page view, and each row can carr
 | 5 | 60 s `unstable_cache` TTL on site-wide blob scans (`getSiteTree` reads every page's frontmatter) | per active site per minute; small next to 1–3 | not changed (see follow-ups) |
 | 6 | Middleware `fetchSite` per request | small row, ~0.5 KB | not changed |
 
-The `tree` sizes are an estimate. The read-only checks below will confirm or rule them out.
+The `tree` sizes are a hypothesis, not a measurement. The per-view figure is hard to square with a 0.75 GB database unless a few big, busy sites hold most of the tree data. The read-only checks below will confirm it or rule it out. If they rule it out, the next suspect is culprit 5: the blob scans that `unstable_cache` re-runs every 60 s, multiplied across Vercel regions and instances.
 
 ## Fix (PR on branch `claude/fix-neon-egress-99dcc1`)
 
@@ -37,7 +37,7 @@ The `tree` sizes are an estimate. The read-only checks below will confirm or rul
 
 ## How to check the result
 
-1. **Before merging (read-only, needs Rufus's OK on prod):**
+1. **Before merging:** take a Neon branch or snapshot, because clearing `tree` cannot be undone. Then run this read-only query (needs Rufus's OK on prod):
    ```sql
    SELECT count(*) FILTER (WHERE tree IS NOT NULL)            AS sites_with_tree,
           pg_size_pretty(sum(octet_length(tree::text)))         AS tree_total,
@@ -49,6 +49,6 @@ The `tree` sizes are an estimate. The read-only checks below will confirm or rul
 
 ## Follow-ups (beads)
 
-- Drop the `Site.tree` column once this deploy has been live for a while (two-phase, so old instances don't break).
-- Have the worker revalidate a site's cache tags after it processes a sync. Then the 60 s `unstable_cache` TTLs can rise to hours, cutting the per-minute blob rescans (culprit 5).
-- Narrow the remaining one-row full reads in the RSS, per-site sitemap and OG routes. These are cheap once `tree` is null.
+- `flowershow-9s1f`: drop the `Site.tree` column once this deploy has been live for a while (two-phase, so old instances don't break).
+- `flowershow-7spw`: have the worker revalidate a site's cache tags after it processes a sync. Then the 60 s `unstable_cache` TTLs can rise to hours, cutting the per-minute blob rescans (culprit 5).
+- Narrow the remaining full-row reads in the OG image route (`include: { user: true }`, hit per crawler per page), the per-site RSS, sitemap and llms routes, and the uncached `getConfig` read (up to 4 per render). These are cheap once `tree` is null.
