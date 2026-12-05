@@ -55,19 +55,24 @@ async function s3Get(storage, key) {
 
 /**
  * The whole stored file. Throws an error with `code: 'NOT_FOUND'` when it is
- * missing and `code: 'TOO_LARGE'` when it is over MAX_BUFFERED_BYTES.
+ * missing and `code: 'TOO_LARGE'` when it is over `maxBytes` (default
+ * MAX_BUFFERED_BYTES).
  */
-export async function readFileBytes(storage, key) {
+export async function readFileBytes(
+  storage,
+  key,
+  { maxBytes = MAX_BUFFERED_BYTES } = {},
+) {
   if (storage.type === 's3') {
     const resp = await s3Get(storage, key);
     const length = resp.ContentLength;
-    if (length > MAX_BUFFERED_BYTES)
+    if (length > maxBytes)
       throw storageError('TOO_LARGE', `File too large: ${length}`);
     return new Uint8Array(await resp.Body.transformToByteArray());
   }
   const obj = await storage.client.get(key);
   if (!obj) throw storageError('NOT_FOUND', `Object not found: ${key}`);
-  if (obj.size > MAX_BUFFERED_BYTES)
+  if (obj.size > maxBytes)
     throw storageError('TOO_LARGE', `File too large: ${obj.size}`);
   return new Uint8Array(await obj.arrayBuffer());
 }

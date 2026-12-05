@@ -963,7 +963,7 @@ export async function removeFromTypesense({
  * Typesense rejects the document itself (400, e.g. a frontmatter field of the
  * wrong type), which only the author can fix; null otherwise.
  */
-async function indexInTypesense({
+export async function indexInTypesense({
   typesense,
   env,
   siteId,
