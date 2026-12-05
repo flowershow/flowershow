@@ -117,6 +117,7 @@ export function buildSiteTree(
   }
 
   moveFolderNotesInPlace(root);
+  labelDirsFromIndexPagesInPlace(root);
   sortTreeInPlace(root, { orderBy, group, caseInsensitive, numeric });
 
   return root;
@@ -134,6 +135,30 @@ function moveFolderNotesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
     return !dir;
   });
   for (const dir of dirs) moveFolderNotesInPlace(dir);
+}
+
+/**
+ * A folder with its own page (README/index, or a folder note) takes that
+ * page's title as its label, so `0-intro/` with `title: Intro` shows "Intro".
+ * A title that is only the file name (no frontmatter title or heading) is
+ * ignored and the folder keeps its name.
+ */
+function labelDirsFromIndexPagesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
+  for (const dir of parent.children.filter(isDir)) {
+    const page = dir.children.find(
+      (c): c is FileNode<M> => isFile(c) && c.urlPath === dir.urlPath,
+    );
+    const title = (page?.metadata as { title?: unknown } | null)?.title;
+    if (
+      page &&
+      typeof title === 'string' &&
+      title.trim() &&
+      title !== page.name.replace(/\.(mdx|md)$/, '')
+    ) {
+      dir.label = title;
+    }
+    labelDirsFromIndexPagesInPlace(dir);
+  }
 }
 
 function sortTreeInPlace<M>(
@@ -174,9 +199,9 @@ function compareNodes<M>(
     return kaStr.localeCompare(kbStr, undefined, opts);
   }
   if (isDir(a) && isDir(b)) {
-    const aLabelStr = String(a.label ?? '');
-    const bLabelStr = String(b.label ?? '');
-    return aLabelStr.localeCompare(bLabelStr, undefined, opts);
+    const ka = orderBy === 'title' ? a.label : a.name;
+    const kb = orderBy === 'title' ? b.label : b.name;
+    return String(ka ?? '').localeCompare(String(kb ?? ''), undefined, opts);
   }
 
   // fallback (should be unreachable because of grouping)

@@ -33,7 +33,7 @@ Go to **Settings → Content → Sidebar Order** and choose how items are sorted
 
 ## Folder pages
 
-A folder links to its own page when it has one: a `README.md` or `index.md` inside it, or an Obsidian folder note beside it (`projects.md` next to `projects/`). Click the folder name to open the page, or the arrow to expand the folder. The folder's page is not listed again among its children.
+A folder links to its own page when it has one: a `README.md` or `index.md` inside it, or an Obsidian folder note beside it (`projects.md` next to `projects/`). Click the folder name to open the page, or the arrow to expand the folder. The folder's page is not listed again among its children. The folder is labelled with that page's title (its frontmatter `title`, or its first heading), so a folder `0-intro/` whose README has `title: Intro and motivation` shows as "Intro and motivation". A folder with no page, or whose page has no title, shows its folder name.
 
 ## Showing the sidebar only on specific routes
 

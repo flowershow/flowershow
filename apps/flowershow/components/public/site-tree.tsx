@@ -26,7 +26,7 @@ function TreeView({ items, level = 0 }: { items: Node[]; level?: number }) {
   return (
     <ul className={clsx(level ? 'site-tree-item-children' : 'site-tree')}>
       {items.map((item) => (
-        <li key={item.label} className="site-tree-item">
+        <li key={item.path} className="site-tree-item">
           {isDir(item) ? (
             <Disclosure defaultOpen={isCurrentParent(item.urlPath)}>
               {({ open }) => (
