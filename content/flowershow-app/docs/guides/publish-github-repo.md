@@ -54,6 +54,9 @@ Before we start, you'll need:
 > [!info] About Auto-Sync
 > By default, auto-sync is enabled for your website. This means when you push new changes to your GitHub repository, your website will automatically update to reflect those changes.
 
+> [!info] Repository in a GitHub organization?
+> Only an organization owner can install the Flowershow GitHub App on an organization. If you are a member but not an owner, GitHub sends your owner a request and Flowershow shows "Request sent". For now, members can't use an installation an owner made, so either the owner connects the repository from their own Flowershow account and [[collaborators|invites you as an editor]], or you publish it with the [[cli|Flowershow CLI]].
+
 > [!warning] Getting a 404 Error?
 > If you visit your site after it has finished syncing and see a 404 error, this usually means you don't have a top-level `README.md` or `index.md` file in your repository. You can learn more about fixing this issue in our [debugging guide](https://flowershow.app/blog/how-to-debug-404-pages).
 

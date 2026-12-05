@@ -40,22 +40,40 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const parsedQuery = GitHubAppCallbackQuerySchema.safeParse({
-      installation_id: searchParams.get('installation_id'),
+      installation_id: searchParams.get('installation_id') ?? undefined,
       setup_action: searchParams.get('setup_action') ?? undefined,
-      state: searchParams.get('state'),
+      state: searchParams.get('state') ?? undefined,
     });
 
-    if (!parsedQuery.success) {
+    // An org member who is not an owner can only *request* the app. GitHub
+    // then redirects here with setup_action=request and no installation_id.
+    // Nothing is installed yet, so store nothing and call nothing: just tell
+    // the user an owner has to approve it.
+    if (parsedQuery.success && parsedQuery.data.setup_action === 'request') {
+      log('GET /api/github-app/callback', SeverityNumber.INFO, {
+        setup_action: 'request',
+      });
+      const requestUrl = new URL(
+        '/api/github-app/callback-success',
+        `${protocol}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`,
+      );
+      requestUrl.searchParams.set('setup_action', 'request');
+      return NextResponse.redirect(requestUrl.toString());
+    }
+
+    if (
+      !parsedQuery.success ||
+      !parsedQuery.data.installation_id ||
+      !parsedQuery.data.state
+    ) {
       return NextResponse.redirect(
         `${protocol}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}?error=missing_installation_id`,
       );
     }
 
-    const {
-      installation_id: installationId,
-      setup_action: setupAction,
-      state,
-    } = parsedQuery.data;
+    const { setup_action: setupAction } = parsedQuery.data;
+    const installationId: string = parsedQuery.data.installation_id;
+    const state: string = parsedQuery.data.state;
 
     // Verify the JWT token from state parameter to get user ID
     let userId: string;

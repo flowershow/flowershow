@@ -18,7 +18,7 @@ export function registerGitHubAppRoutes(registry: OpenAPIRegistry) {
     operationId: 'githubAppCallback',
     summary: 'GitHub App OAuth callback',
     description:
-      'Handles the OAuth callback after a user installs or updates the GitHub App.',
+      'Handles the redirect after a user installs or updates the GitHub App. When an org member who is not an owner requests an install, GitHub sends setup_action=request with no installation_id; the user is sent to a "request sent" page and nothing is stored.',
     tags: ['GitHub App'],
     security: [],
     request: {
@@ -32,7 +32,8 @@ export function registerGitHubAppRoutes(registry: OpenAPIRegistry) {
         description: 'Redirect to success page or error page',
       },
       '400': {
-        description: 'Missing installation_id or state parameter',
+        description:
+          'Missing installation_id or state parameter (install/update only)',
       },
     },
   });
