@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publishing several files keeps their folders: `fl index.html css/style.css` now publishes `css/style.css` (relative to the files' common folder) instead of flattening it to `/style.css`, so relative links keep working.
+
 - Symlinks are now followed when publishing a folder: a symlink to a directory publishes that directory's files (instead of aborting with "is a directory"), and a symlink to a file publishes the file. Symlink loops and broken symlinks are skipped with a warning.
 
 ## 2.11.0
