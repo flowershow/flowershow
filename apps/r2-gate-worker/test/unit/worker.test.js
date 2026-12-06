@@ -1,5 +1,6 @@
 import { env, SELF } from 'cloudflare:test';
 import worker from '../../src/worker.js';
+import { verdicts } from '../../src/gate.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const get = (path, init) => SELF.fetch(`https://r2.flowershow.app${path}`, init);
@@ -13,7 +14,7 @@ beforeAll(async () => {
   await env.BUCKET.put('priv/assets/logo.png', 'png', {
     httpMetadata: { contentType: 'image/png' },
   });
-  await env.RESTRICTED_SITES.put('priv', '1');
+  await env.BUCKET.put('_restricted/priv', '');
 });
 
 describe('r2 gate worker', () => {
@@ -99,26 +100,48 @@ describe('r2 gate worker', () => {
       if (!hit) await new Promise((r) => setTimeout(r, 25));
     }
     expect(hit).toBeTruthy();
-    await env.RESTRICTED_SITES.put('pub2', '1');
+    await env.BUCKET.put('_restricted/pub2', '');
+    verdicts.clear(); // the verdict is cached for a minute; skip the wait
     const r = await get('/pub2/main/raw/a.md');
     expect(r.status).toBe(404);
     expect(r.headers.get('cache-control')).toBe('no-store');
   });
-  it('503 when KV throws', async () => {
-    const orig = env.RESTRICTED_SITES.get;
-    env.RESTRICTED_SITES.get = async () => {
-      throw new Error('kv down');
+  it('503 when the marker lookup throws', async () => {
+    const fakeEnv = {
+      BUCKET: {
+        head: async () => {
+          throw new Error('r2 down');
+        },
+      },
     };
-    try {
-      const r = await worker.fetch(new Request('https://r2.flowershow.app/pub/main/raw/a.md'), env, ctx());
-      expect(r.status).toBe(503);
-      expect(r.headers.get('cache-control')).toBe('no-store');
-    } finally {
-      env.RESTRICTED_SITES.get = orig;
-    }
+    const r = await worker.fetch(new Request('https://r2.flowershow.app/down/main/raw/a.md'), fakeEnv, ctx());
+    expect(r.status).toBe(503);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+  it('never serves the _restricted/ markers', async () => {
+    await env.BUCKET.put('_restricted/x/y', '');
+    expect((await get('/_restricted/priv')).status).toBe(404);
+    expect((await get('/_restricted/x/y')).status).toBe(404);
+    expect((await get('/%5Frestricted/priv')).status).toBe(404);
+  });
+  it('caches the verdict for a minute', async () => {
+    let heads = 0;
+    const fakeEnv = {
+      BUCKET: {
+        head: async () => {
+          heads++;
+          return null;
+        },
+        get: async () => null,
+      },
+    };
+    const req = () => new Request('https://r2.flowershow.app/cached/main/raw/a.md');
+    await worker.fetch(req(), fakeEnv, ctx());
+    await worker.fetch(req(), fakeEnv, ctx());
+    expect(heads).toBe(1);
   });
   it('416 when R2 throws on a Range request, 500 otherwise', async () => {
-    const fakeEnv = { RESTRICTED_SITES: env.RESTRICTED_SITES, BUCKET: { get: async () => { throw new Error('boom'); } } };
+    const fakeEnv = { BUCKET: { get: async () => { throw new Error('boom'); } } };
     const ranged = await worker.fetch(
       new Request('https://r2.flowershow.app/pub/assets/x', { headers: { Range: 'bytes=99-' } }),
       fakeEnv,

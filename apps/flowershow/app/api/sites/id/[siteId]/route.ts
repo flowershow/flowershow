@@ -14,6 +14,7 @@ import {
 } from '@/lib/cli-auth';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
 import { deleteProject } from '@/lib/content-store';
+import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
 import PostHogClient from '@/lib/server-posthog';
 import { deleteSiteCollection } from '@/lib/typesense';
@@ -220,6 +221,13 @@ export async function DELETE(
     await prisma.site.delete({
       where: { id: siteId },
     });
+
+    // Best effort: a leftover marker only 404s files of a site that no longer exists.
+    try {
+      await setSiteRestricted(siteId, false);
+    } catch (markerError) {
+      console.error('Error deleting restricted-site marker:', markerError);
+    }
 
     if (site.customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
       try {

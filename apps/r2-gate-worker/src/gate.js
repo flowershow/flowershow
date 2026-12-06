@@ -1,3 +1,5 @@
+export const RESTRICTED_PREFIX = '_restricted';
+
 export const SANDBOX_CSP =
   "sandbox; default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'";
 
@@ -16,6 +18,8 @@ export function parseObjectPath(pathname) {
   const segments = decoded.split('/');
   if (segments.length < 2) return null;
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
+  // `_restricted/<siteId>` marker objects are never served.
+  if (segments[0] === RESTRICTED_PREFIX) return null;
   return { key: segments.join('/'), siteId: segments[0], gated: segments[1] !== 'assets' };
 }
 
@@ -41,4 +45,27 @@ export function responseHeaders(object) {
 /** 412 when If-Match / If-Unmodified-Since was sent (evaluated first, RFC 9110), else 304. */
 export function failedPreconditionStatus(h) {
   return h.has('If-Match') || h.has('If-Unmodified-Since') ? 412 : 304;
+}
+
+/** How long a site's restricted/public verdict is reused; bounds how stale a protection change can be. */
+export const VERDICT_TTL_MS = 60_000;
+const VERDICT_MAX_ENTRIES = 1000;
+
+/** Per-isolate cache of `siteId -> { restricted, expires }`. */
+export const verdicts = new Map();
+
+/**
+ * True when the `_restricted/<siteId>` marker object exists in the bucket. Cached for
+ * VERDICT_TTL_MS per isolate. Throws if R2 does (the caller fails closed).
+ */
+export async function isRestricted(bucket, siteId, now = Date.now()) {
+  const hit = verdicts.get(siteId);
+  if (hit && hit.expires > now) return hit.restricted;
+  const restricted = (await bucket.head(`${RESTRICTED_PREFIX}/${siteId}`)) !== null;
+  if (verdicts.size >= VERDICT_MAX_ENTRIES) {
+    for (const [k, v] of verdicts) if (v.expires <= now) verdicts.delete(k);
+    if (verdicts.size >= VERDICT_MAX_ENTRIES) verdicts.clear();
+  }
+  verdicts.set(siteId, { restricted, expires: now + VERDICT_TTL_MS });
+  return restricted;
 }

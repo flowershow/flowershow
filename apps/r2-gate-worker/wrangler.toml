@@ -6,33 +6,21 @@ account_id = "83025b28472d6aa2bf5ae59f3724aa78"
 [observability]
 enabled = true
 
-# Top level: used by the tests (miniflare ignores the KV id).
+# Top level: used by the tests.
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "flowershow-cloud-dev"
-
-[[kv_namespaces]]
-binding = "RESTRICTED_SITES"
-id = "00000000000000000000000000000000"
 
 [env.dev]
 [[env.dev.r2_buckets]]
 binding = "BUCKET"
 bucket_name = "flowershow-cloud-dev"
 
-[[env.dev.kv_namespaces]]
-binding = "RESTRICTED_SITES"
-id = "00000000000000000000000000000000"
-
 # Staging has no bucket hostname yet, so no route.
 [env.staging]
 [[env.staging.r2_buckets]]
 binding = "BUCKET"
 bucket_name = "flowershow-cloud-staging"
-
-[[env.staging.kv_namespaces]]
-binding = "RESTRICTED_SITES"
-id = "REPLACE_AFTER_wrangler_kv_namespace_create"
 
 [env.production]
 routes = [{ pattern = "r2.flowershow.app/*", zone_name = "flowershow.app" }]
@@ -41,6 +29,3 @@ routes = [{ pattern = "r2.flowershow.app/*", zone_name = "flowershow.app" }]
 binding = "BUCKET"
 bucket_name = "flowershow-cloud"
 
-[[env.production.kv_namespaces]]
-binding = "RESTRICTED_SITES"
-id = "REPLACE_AFTER_wrangler_kv_namespace_create"

@@ -22,7 +22,7 @@ import {
   siteCreateAllowed,
 } from '@/lib/site-create-limit';
 import { isRestricted } from '@/lib/privacy-mode';
-import { setSiteRestricted } from '@/lib/restricted-sites-kv';
+import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSiteTree } from '@/lib/build-site-tree';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
@@ -592,12 +592,12 @@ export const siteRouter = createTRPCRouter({
           });
         } else {
           const hash = await bcrypt.hash(input.password, 12);
-          // Gate first: if KV fails nothing was written, and if the DB update
+          // Gate first: if the marker write fails nothing was written, and if the DB update
           // then fails the files are just restricted early (fails closed).
           try {
             await setSiteRestricted(input.id, isRestricted('PASSWORD'));
           } catch (e) {
-            console.error('Restricted-sites KV write failed', e);
+            console.error('Restricted-site marker write failed', e);
             throw new TRPCError({
               code: 'INTERNAL_SERVER_ERROR',
               message: "Couldn't update file protection. Please try again.",
@@ -614,10 +614,10 @@ export const siteRouter = createTRPCRouter({
               },
             });
           } catch (err) {
-            // No compensating KV delete: on an already-protected site that would open the files.
+            // No compensating marker delete: on an already-protected site that would open the files.
             if (!isRestricted(site.privacyMode)) {
               console.error(
-                `DB/KV drift for site ${input.id}: run scripts/sync-restricted-sites-kv.ts`,
+                `DB/marker drift for site ${input.id}: run scripts/sync-restricted-site-markers.ts`,
                 err,
               );
             }
@@ -644,7 +644,7 @@ export const siteRouter = createTRPCRouter({
         try {
           await setSiteRestricted(input.id, isRestricted('PUBLIC'));
         } catch (e) {
-          console.error('Restricted-sites KV write failed', e);
+          console.error('Restricted-site marker write failed', e);
           try {
             await ctx.db.site.update({
               where: { id: input.id },
@@ -657,7 +657,7 @@ export const siteRouter = createTRPCRouter({
             });
           } catch (err) {
             console.error(
-              `DB/KV drift for site ${input.id}: run scripts/sync-restricted-sites-kv.ts`,
+              `DB/marker drift for site ${input.id}: run scripts/sync-restricted-site-markers.ts`,
               err,
             );
           }
@@ -836,6 +836,13 @@ export const siteRouter = createTRPCRouter({
 
       await deleteProject(site.id);
       await deleteSiteCollection(site.id);
+
+      // Best effort: a leftover marker only 404s files of a site that no longer exists.
+      try {
+        await setSiteRestricted(site.id, false);
+      } catch (e) {
+        console.error(`Failed to delete restricted-site marker for ${site.id}`, e);
+      }
 
       const posthog = PostHogClient();
       posthog.capture({

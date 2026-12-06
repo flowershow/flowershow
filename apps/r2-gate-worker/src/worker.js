@@ -1,4 +1,4 @@
-import { failedPreconditionStatus, parseObjectPath, responseHeaders } from './gate.js';
+import { failedPreconditionStatus, isRestricted, parseObjectPath, responseHeaders } from './gate.js';
 
 const text = (body, status, cacheControl, extra = {}) =>
   new Response(body, {
@@ -14,7 +14,7 @@ const text = (body, status, cacheControl, extra = {}) =>
 export default {
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
-      // CORS preflight reveals nothing, so no KV check.
+      // CORS preflight reveals nothing, so no marker check.
       return new Response(null, {
         status: 204,
         headers: {
@@ -35,7 +35,7 @@ export default {
     if (parsed.gated) {
       let restricted;
       try {
-        restricted = (await env.RESTRICTED_SITES.get(parsed.siteId)) !== null;
+        restricted = await isRestricted(env.BUCKET, parsed.siteId);
       } catch {
         return text('Service unavailable', 503, 'no-store');
       }

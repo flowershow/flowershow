@@ -23,6 +23,8 @@ describe('parseObjectPath', () => {
     expect(parseObjectPath('/site1/main/../x')).toBeNull();
     expect(parseObjectPath('/site1/main/%2e%2e/x')).toBeNull();
     expect(parseObjectPath('/site1/main/./x')).toBeNull();
+    expect(parseObjectPath('/_restricted/site1')).toBeNull();
+    expect(parseObjectPath('/%5Frestricted/site1')).toBeNull();
     expect(parseObjectPath('/%E0%A4%A')).toBeNull();
   });
   it('root and single segment are not keys', () => {

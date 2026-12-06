@@ -14,7 +14,7 @@ vi.mock('@/lib/typesense', () => ({
   deleteSiteCollection: vi.fn(),
 }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
-vi.mock('@/lib/restricted-sites-kv', () => ({
+vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/server-posthog', () => {

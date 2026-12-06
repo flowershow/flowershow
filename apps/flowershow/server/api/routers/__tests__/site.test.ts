@@ -33,7 +33,7 @@ vi.mock('@/lib/site-create-limit', async (orig) => ({
   siteCreateAllowed: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
-vi.mock('@/lib/restricted-sites-kv', () => ({
+vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/server-posthog', () => {
@@ -68,7 +68,7 @@ import { isDraft, tagIdentity } from '@flowershow/core';
 import { Prisma } from '@prisma/client';
 import { revalidateTag } from 'next/cache';
 import { fetchFile } from '@/lib/content-store';
-import { setSiteRestricted } from '@/lib/restricted-sites-kv';
+import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { customCssVersion } from '@/lib/custom-css';
 import { appRouter } from '@/server/api/root';
@@ -2574,7 +2574,7 @@ describe('public read paths select only narrow Site fields', () => {
   });
 });
 
-describe('site.setPasswordProtection KV', () => {
+describe('site.setPasswordProtection marker', () => {
   const protectedSite = () =>
     makeSite({
       plan: 'PREMIUM',
@@ -2588,11 +2588,11 @@ describe('site.setPasswordProtection KV', () => {
     vi.mocked(setSiteRestricted).mockReset().mockResolvedValue(undefined);
   });
 
-  it('enable writes KV before the DB update; disable writes KV after it', async () => {
+  it('enable writes the marker before the DB update; disable deletes it after', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
     (db.site as any).update = vi.fn(async () => makeSite());
     const c = createCallerAs(db, 'user-1');
-    const kvOrder = () =>
+    const markerOrder = () =>
       vi.mocked(setSiteRestricted).mock.invocationCallOrder.at(-1)!;
     const updateOrder = () =>
       (db.site as any).update.mock.invocationCallOrder.at(-1)!;
@@ -2602,10 +2602,10 @@ describe('site.setPasswordProtection KV', () => {
       password: 'correct horse',
     });
     expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', true);
-    expect(kvOrder()).toBeLessThan(updateOrder());
+    expect(markerOrder()).toBeLessThan(updateOrder());
     await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
     expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', false);
-    expect(updateOrder()).toBeLessThan(kvOrder());
+    expect(updateOrder()).toBeLessThan(markerOrder());
   });
 
   it('revalidates the site and branding cache tags on enable and disable', async () => {
@@ -2626,11 +2626,11 @@ describe('site.setPasswordProtection KV', () => {
     expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
   });
 
-  it('KV failure on enable leaves the DB untouched', async () => {
+  it('marker failure on enable leaves the DB untouched', async () => {
     const prev = makeSite({ plan: 'PREMIUM' });
     const db = createMockDb({ site: prev });
     (db.site as any).update = vi.fn(async () => prev);
-    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
     const c = createCallerAs(db, 'user-1');
     await expect(
       c.site.setPasswordProtection({
@@ -2645,7 +2645,7 @@ describe('site.setPasswordProtection KV', () => {
     expect((db.site as any).update).not.toHaveBeenCalled();
   });
 
-  it('enable: a DB failure after the KV write logs drift, hides the error and does not delete the key', async () => {
+  it('enable: a DB failure after the marker write logs drift, hides the error and does not delete the key', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
     (db.site as any).update = vi
       .fn()
@@ -2663,7 +2663,7 @@ describe('site.setPasswordProtection KV', () => {
       message: "Couldn't update file protection. Please try again.",
     });
     expect(errSpy).toHaveBeenCalledWith(
-      'DB/KV drift for site site-1: run scripts/sync-restricted-sites-kv.ts',
+      'DB/marker drift for site site-1: run scripts/sync-restricted-site-markers.ts',
       expect.any(Error),
     );
     expect(setSiteRestricted).toHaveBeenCalledTimes(1);
@@ -2671,11 +2671,11 @@ describe('site.setPasswordProtection KV', () => {
     errSpy.mockRestore();
   });
 
-  it('reverts the DB when the KV write fails on disable', async () => {
+  it('reverts the DB when the marker delete fails on disable', async () => {
     const prev = protectedSite();
     const db = createMockDb({ site: prev });
     (db.site as any).update = vi.fn(async () => prev);
-    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
     const c = createCallerAs(db, 'user-1');
     await expect(
       c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
@@ -2698,7 +2698,7 @@ describe('site.setPasswordProtection KV', () => {
       .fn()
       .mockResolvedValueOnce(prev)
       .mockRejectedValueOnce(new Error('prisma: secret detail'));
-    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const c = createCallerAs(db, 'user-1');
     await expect(
@@ -2708,7 +2708,7 @@ describe('site.setPasswordProtection KV', () => {
       message: "Couldn't update file protection. Please try again.",
     });
     expect(errSpy).toHaveBeenCalledWith(
-      'DB/KV drift for site site-1: run scripts/sync-restricted-sites-kv.ts',
+      'DB/marker drift for site site-1: run scripts/sync-restricted-site-markers.ts',
       expect.any(Error),
     );
     errSpy.mockRestore();

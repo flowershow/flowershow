@@ -1,12 +1,13 @@
 /**
- * Reconcile the r2.flowershow.app gate's Workers KV with the database
+ * Reconcile the r2.flowershow.app gate's restricted-site markers with the database
  *
  * The gate Worker (apps/r2-gate-worker) 404s `<siteId>/main/*` for every site id
- * that is a key in the RESTRICTED_SITES KV namespace. The app writes that key
- * when password protection changes; this script makes KV match the database:
- * every site whose privacyMode is not PUBLIC gets a key, and every key of a
- * site that is public (or deleted) is removed. Run it once to seed KV before
- * the Worker goes live, and any time KV may have drifted.
+ * that has a marker object `_restricted/<siteId>` in the bucket. The app writes
+ * that marker when password protection changes; this script makes the markers
+ * match the database: every site whose privacyMode is not PUBLIC gets a marker,
+ * and every marker of a site that is public (or deleted) is removed. Run it once
+ * to seed the markers before the Worker goes live, and any time they may have
+ * drifted.
  *
  * Prefer a quiet period: sites toggled while it runs can be added or removed
  * from a stale snapshot. Before each delete the script re-reads that site and
@@ -14,42 +15,34 @@
  *
  * USAGE:
  *
- *   npx tsx scripts/sync-restricted-sites-kv.ts [--dry-run]
+ *   npx tsx scripts/sync-restricted-site-markers.ts [--dry-run]
  *
  * REQUIREMENTS:
  *   - Run from the flowershow directory, with the same .env as the other
- *     scripts: database (POSTGRES_PRISMA_URL, POSTGRES_URL_NON_POOLING) and
- *     CLOUDFLARE_API_TOKEN (Workers KV Storage: Edit). The namespace id is set in
- *     lib/restricted-sites-kv-config.ts. Exits non-zero if KV is not configured.
+ *     scripts: database (POSTGRES_PRISMA_URL, POSTGRES_URL_NON_POOLING) and the
+ *     S3 settings the app already uses (S3_ENDPOINT, S3_ACCESS_KEY_ID,
+ *     S3_SECRET_ACCESS_KEY, S3_BUCKET_NAME, S3_REGION).
  */
 
 import { PrismaClient } from '@prisma/client';
 import {
   listRestrictedSiteIds,
-  RESTRICTED_SITES_KV_NAMESPACE_ID,
   setSiteRestricted,
-} from '../lib/restricted-sites-kv';
+} from '../lib/restricted-site-markers';
 
 const dryRun = process.argv.includes('--dry-run');
 const prisma = new PrismaClient();
 
 async function main() {
-  if (!RESTRICTED_SITES_KV_NAMESPACE_ID || !process.env.CLOUDFLARE_API_TOKEN) {
-    console.error(
-      'Restricted-sites KV is not configured: set CLOUDFLARE_API_TOKEN and RESTRICTED_SITES_KV_NAMESPACE_ID (lib/restricted-sites-kv-config.ts).',
-    );
-    process.exit(1);
-  }
-
   const sites = await prisma.site.findMany({
     where: { privacyMode: { not: 'PUBLIC' } },
     select: { id: true },
   });
   const restricted = new Set(sites.map((s) => s.id));
-  const inKv = new Set(await listRestrictedSiteIds());
+  const marked = new Set(await listRestrictedSiteIds());
 
-  const toAdd = [...restricted].filter((id) => !inKv.has(id));
-  const toRemove = [...inKv].filter((id) => !restricted.has(id));
+  const toAdd = [...restricted].filter((id) => !marked.has(id));
+  const toRemove = [...marked].filter((id) => !restricted.has(id));
 
   let skipped = 0;
   for (const id of toAdd) {
@@ -74,7 +67,7 @@ async function main() {
   }
 
   console.log(
-    `restricted in db: ${restricted.size}, in kv: ${inKv.size}, added: ${toAdd.length}, removed: ${toRemove.length - skipped}${dryRun ? ' (dry run)' : ''}`,
+    `restricted in db: ${restricted.size}, marked: ${marked.size}, added: ${toAdd.length}, removed: ${toRemove.length - skipped}${dryRun ? ' (dry run)' : ''}`,
   );
 }
 
