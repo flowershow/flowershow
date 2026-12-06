@@ -333,7 +333,10 @@ model SiteOwnerCode {
 }
 
 enum SiteMemberRole {
+  VIEWER
+  COMMENTER
   EDITOR
+  ADMIN
 }
 
 /// An editor on a site. The owner is Site.userId and is never a row here.

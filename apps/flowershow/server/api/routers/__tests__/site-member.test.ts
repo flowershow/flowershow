@@ -171,6 +171,15 @@ beforeEach(() => {
 });
 
 describe('siteMember.invite', () => {
+  it('invite writes role ADMIN explicitly', async () => {
+    const db = makeDb({ site: premium });
+    await createCallerAs(db, 'owner-1').siteMember.invite({
+      siteId: 'site-1',
+      email: 'ada@example.com',
+    });
+    expect(db.siteInvite.create.mock.calls[0][0].data.role).toBe('ADMIN');
+  });
+
   it("normalises the email and refuses the owner's address in any case", async () => {
     const db = makeDb({ site: premium });
     await createCallerAs(db, 'owner-1').siteMember.invite({
@@ -557,6 +566,12 @@ const ada = {
 };
 
 describe('siteMember.accept', () => {
+  it('accept writes role ADMIN', async () => {
+    const db = makeDb({ site: premium, invites: [invite()], me: ada });
+    await createCallerAs(db, 'ada-1').siteMember.accept({ token });
+    expect(db.siteMember.create.mock.calls[0][0].data.role).toBe('ADMIN');
+  });
+
   it('accept matches emails case-insensitively and creates the member in one transaction', async () => {
     const db = makeDb({ site: premium, invites: [invite()], me: ada });
     await expect(
@@ -567,7 +582,7 @@ describe('siteMember.accept', () => {
       data: {
         siteId: 'site-1',
         userId: 'ada-1',
-        role: 'EDITOR',
+        role: 'ADMIN',
         invitedBy: 'owner-1',
       },
     });
