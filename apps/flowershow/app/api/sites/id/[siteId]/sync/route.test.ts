@@ -853,6 +853,55 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
     });
   });
 
+  describe('site that syncs from GitHub', () => {
+    const githubSite = {
+      ...ownedSite,
+      ghRepository: 'alice/notes',
+      installationRepositoryId: null,
+      installationRepository: null,
+    };
+    const body = { files: [{ path: 'index.md', size: 10, sha: 'abc' }] };
+
+    it('refuses a publish with 409 github_sync_conflict', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const res = await POST(makeRequest(body), makeParams(SITE_ID));
+      expect(res.status).toBe(409);
+      const json = await res.json();
+      expect(json.error).toBe('github_sync_conflict');
+      expect(json.message).toContain('alice/notes');
+      expect(prisma.publish.create).not.toHaveBeenCalled();
+      expect(deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('publishes when the client opts in', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const res = await POST(
+        makeRequest(body, {
+          headers: { 'X-Flowershow-Allow-GitHub-Sync-Overwrite': 'true' },
+        }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(200);
+      expect(prisma.publish.create).toHaveBeenCalled();
+    });
+
+    it('still answers dry runs (status checks change nothing)', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const res = await POST(
+        makeRequest(body, { searchParams: 'dryRun=true' }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(200);
+    });
+
+    it('refuses MCP (in-process) publishes too', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const req = markMcpInternal(makeRequest(body), { userId: USER_ID });
+      const res = await POST(req, makeParams(SITE_ID));
+      expect(res.status).toBe(409);
+    });
+  });
+
   describe('dryRun mode', () => {
     it('passes dryRun to the storage over-limit note', async () => {
       vi.mocked(prisma.blob.findMany).mockResolvedValueOnce([]);

@@ -24,6 +24,7 @@ import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
 import { createSiteCollection, deleteSiteCollection } from '@/lib/typesense';
 import { validateSiteName } from '@/lib/validate-site-name';
 import prisma from '@/server/db';
+import { githubSyncConflict } from '@/lib/github-sync-guard';
 
 /**
  * POST /api/sites
@@ -71,6 +72,9 @@ export async function POST(request: NextRequest) {
         userId: auth.userId,
         projectName: siteName,
       },
+      include: {
+        installationRepository: { select: { repositoryFullName: true } },
+      },
     });
 
     if (existingSite && !overwrite) {
@@ -81,6 +85,17 @@ export async function POST(request: NextRequest) {
         },
         { status: 409 },
       );
+    }
+
+    // Overwriting empties the site, and the publish that follows would be
+    // undone by the next GitHub sync (see github-sync-guard).
+    if (existingSite && overwrite) {
+      const conflict = githubSyncConflict(request, {
+        ghRepository: existingSite.ghRepository ?? null,
+        installationRepositoryId: existingSite.installationRepositoryId ?? null,
+        installationRepository: existingSite.installationRepository ?? null,
+      });
+      if (conflict) return conflict;
     }
 
     // Get user info for URL generation and email

@@ -214,8 +214,9 @@ export default function GitHubConnectionForm({
         </p>
         <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
           Each sync replaces the site&apos;s files with the repository&apos;s
-          files. Anything you publish to this site from the Obsidian plugin, the
-          CLI or a chat is overwritten or removed on the next push.{' '}
+          files. Anything published to this site from the Obsidian plugin, the
+          CLI or a chat would be overwritten or removed on the next push, so
+          Flowershow refuses those publishes unless you confirm.{' '}
           <a
             href="https://flowershow.app/docs/guides/publish-obsidian-vault#if-your-site-already-syncs-from-github"
             target="_blank"

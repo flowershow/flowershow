@@ -1,8 +1,9 @@
-import type {
-  AnonCreateSiteResponse,
-  FileMetadata,
-  SyncMode,
-  SyncResponse,
+import {
+  type AnonCreateSiteResponse,
+  type FileMetadata,
+  GITHUB_SYNC_CONFLICT,
+  type SyncMode,
+  type SyncResponse,
 } from '@flowershow/api-contract';
 import { PREMIUM_REQUIRED } from '@/lib/site-authz';
 import { validateSiteName } from '@/lib/validate-site-name';
@@ -47,6 +48,12 @@ export type PublishInput = {
    * against wiping a site by accident.
    */
   confirmDeleteCount?: number;
+  /**
+   * Publish to a site that syncs from GitHub even though the next GitHub sync
+   * will overwrite it. Set only after the user confirms (a first call without
+   * it is refused and says so).
+   */
+  overwriteGithubSync?: boolean;
 };
 
 /** How many paths to list when asking the model to confirm a replace. */
@@ -77,7 +84,13 @@ export interface PublishDeps {
     siteId: string,
     files: FileMetadata[],
     credential: PublishCredential,
-    options: { mode: SyncMode; delete: string[]; dryRun?: boolean },
+    options: {
+      mode: SyncMode;
+      delete: string[];
+      dryRun?: boolean;
+      /** Send the opt-in to publish to a site that syncs from GitHub. */
+      overwriteGithubSync?: boolean;
+    },
   ): Promise<SyncResponse>;
   upload(
     url: string,
@@ -113,6 +126,8 @@ export class ApiError extends Error {
     public status: number,
     public code: string | undefined,
     message: string,
+    /** The rest of the error body, e.g. `repository` for github_sync_conflict. */
+    public data: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -201,6 +216,7 @@ function explain(
   if (err instanceof PublishError) return err.message;
   if (!(err instanceof ApiError)) throw err;
   if (mode.kind === 'user' && err.code === PREMIUM_REQUIRED) return err.message;
+  if (err.code === GITHUB_SYNC_CONFLICT) return githubSyncConflictMessage(err);
   if (mode.kind === 'user' && (err.status === 403 || err.status === 404)) {
     // Same answer for "not yours" and "doesn't exist": don't reveal other
     // accounts' site ids.
@@ -224,6 +240,18 @@ function explain(
     default:
       return err.message;
   }
+}
+
+/** Ask the model to check with the user before overwriting a GitHub-synced site. */
+function githubSyncConflictMessage(err: ApiError): string {
+  const repo =
+    typeof err.data.repository === 'string'
+      ? err.data.repository
+      : 'a GitHub repository';
+  return [
+    `Nothing was published. This site syncs from GitHub (${repo}): every push to that repository replaces the site's files with the repository's, so the next sync would overwrite or remove what you publish here.`,
+    `Tell the user this and ask whether to publish anyway. Alternatives: commit the changes to ${repo} instead, or disconnect GitHub in the site's settings on Flowershow and publish only from here. Only if the user confirms, call publish again with the same arguments and overwriteGithubSync: true.`,
+  ].join('\n\n');
 }
 
 /** Validate and normalise the `delete` list (same path rules as files). */
@@ -389,6 +417,7 @@ export async function publish(
     const plan = await deps.sync(target.siteId, manifest, credential, {
       mode: syncMode,
       delete: toDelete,
+      ...(input.overwriteGithubSync && { overwriteGithubSync: true }),
     });
     deleted = plan.deleted;
     deleteFailed = plan.deleteFailed ?? [];

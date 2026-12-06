@@ -183,6 +183,36 @@ export const ErrorSchema = z.object({
 export type Error = z.infer<typeof ErrorSchema>;
 
 // ---------------------------------------------------------------------------
+// Publishing to a site that syncs from GitHub
+// POST /api/sites/id/{siteId}/sync (not dry runs), POST and DELETE /api/sites/id/{siteId}/files
+// ---------------------------------------------------------------------------
+
+/**
+ * Request header a client sends, after the user confirms, to publish directly
+ * to a site that syncs from GitHub (the next GitHub sync overwrites it).
+ */
+export const GITHUB_SYNC_OVERWRITE_HEADER =
+  'X-Flowershow-Allow-GitHub-Sync-Overwrite';
+
+/**
+ * `error` of the 409 returned for a direct publish to a site that syncs from
+ * GitHub, sent without GITHUB_SYNC_OVERWRITE_HEADER: true. `message` explains
+ * it to the user.
+ */
+export const GITHUB_SYNC_CONFLICT = 'github_sync_conflict';
+
+/** Body of the 409 `github_sync_conflict` response. */
+export const GitHubSyncConflictErrorSchema = ErrorSchema.extend({
+  error: z.literal(GITHUB_SYNC_CONFLICT),
+  message: z.string(),
+  /** The repository the site syncs from, "owner/repo". */
+  repository: z.string(),
+});
+export type GitHubSyncConflictError = z.infer<
+  typeof GitHubSyncConflictErrorSchema
+>;
+
+// ---------------------------------------------------------------------------
 // CLI Auth Schemas
 // POST /api/cli/device/authorize
 // POST /api/cli/device/token

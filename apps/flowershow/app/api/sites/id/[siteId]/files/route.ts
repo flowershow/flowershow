@@ -19,6 +19,7 @@ import {
   generatePresignedUploadUrl,
   getContentType,
 } from '@/lib/content-store';
+import { githubSyncConflict, githubSyncSelect } from '@/lib/github-sync-guard';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
 import {
   clientTypeToPublishSource,
@@ -71,6 +72,7 @@ export async function POST(
         ...siteAuthzSelect(userId),
         storageAllowanceBytes: true,
         projectName: true,
+        ...githubSyncSelect,
       },
     });
 
@@ -83,6 +85,10 @@ export async function POST(
 
     const denied = siteAccessDenied(siteRole(userId, site));
     if (denied) return denied;
+
+    // The next GitHub sync would overwrite this publish (see github-sync-guard)
+    const conflict = githubSyncConflict(request, site);
+    if (conflict) return conflict;
 
     const parsedBody = PublishFilesRequestSchema.safeParse(
       await request.json(),
@@ -271,7 +277,11 @@ export async function DELETE(
 
     const site = await prisma.site.findUnique({
       where: { id: siteId },
-      select: { id: true, ...siteAuthzSelect(auth.userId) },
+      select: {
+        id: true,
+        ...siteAuthzSelect(auth.userId),
+        ...githubSyncSelect,
+      },
     });
 
     if (!site) {
@@ -283,6 +293,10 @@ export async function DELETE(
 
     const deniedDelete = siteAccessDenied(siteRole(auth.userId, site));
     if (deniedDelete) return deniedDelete;
+
+    // The next GitHub sync would undo this (see github-sync-guard)
+    const conflict = githubSyncConflict(request, site);
+    if (conflict) return conflict;
 
     const parsedBody = DeleteFilesRequestSchema.safeParse(await request.json());
     if (!parsedBody.success) {

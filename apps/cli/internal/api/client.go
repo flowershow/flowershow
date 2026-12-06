@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -230,10 +231,30 @@ func SetTokenOverride(token string) {
 }
 
 // HTTPError is a non-2xx API response. Its message is the server's `message`
-// field, or "HTTP <status>" if there is none.
+// field, or "HTTP <status>" if there is none; Code is its `error` field.
 type HTTPError struct {
 	StatusCode int
+	Code       string
 	Message    string
+}
+
+// GitHubSyncConflict is the `error` of the 409 the server returns for a
+// publish to a site that syncs from GitHub, unless the user opted in.
+const GitHubSyncConflict = "github_sync_conflict"
+
+// GitHubSyncOverwriteHeader tells the server the user chose to publish to a
+// site that syncs from GitHub, knowing the next sync overwrites it.
+const GitHubSyncOverwriteHeader = "X-Flowershow-Allow-GitHub-Sync-Overwrite"
+
+// gitHubSyncHint is added to the server's github_sync_conflict message.
+const gitHubSyncHint = "To publish anyway, run again with --overwrite-github-sync."
+
+var allowGitHubSyncOverwrite bool
+
+// SetAllowGitHubSyncOverwrite makes every request send
+// GitHubSyncOverwriteHeader (--overwrite-github-sync).
+func SetAllowGitHubSyncOverwrite(allow bool) {
+	allowGitHubSyncOverwrite = allow
 }
 
 func (e *HTTPError) Error() string { return e.Message }
@@ -261,6 +282,9 @@ func doRequest(method, endpoint string, body interface{}, authenticated bool) (*
 	}
 
 	req.Header.Set("X-Flowershow-CLI-Version", config.Version)
+	if allowGitHubSyncOverwrite {
+		req.Header.Set(GitHubSyncOverwriteHeader, "true")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -287,10 +311,11 @@ func apiError(resp *http.Response) error {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	var errResp struct {
+		Error   string `json:"error"`
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(body, &errResp) == nil && errResp.Message != "" {
-		return &HTTPError{StatusCode: resp.StatusCode, Message: errResp.Message}
+		return &HTTPError{StatusCode: resp.StatusCode, Code: errResp.Error, Message: errResp.Message}
 	}
 	return &HTTPError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("HTTP %s", resp.Status)}
 }
@@ -455,7 +480,14 @@ func SyncFiles(siteID string, files []FileMetadata, dryRun bool) (*SyncFilesResp
 	}
 	defer resp.Body.Close()
 	if !isOK(resp) {
-		return nil, fmt.Errorf("failed to sync files: %w", apiError(resp))
+		err := apiError(resp)
+		var he *HTTPError
+		if errors.As(err, &he) && he.Code == GitHubSyncConflict {
+			// Already a full explanation: show it as is, plus how to opt in.
+			he.Message += "\n" + gitHubSyncHint
+			return nil, he
+		}
+		return nil, fmt.Errorf("failed to sync files: %w", err)
 	}
 	var result SyncFilesResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {

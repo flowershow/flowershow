@@ -55,7 +55,13 @@ Pick one of these two ways to publish the site:
 - **Keep GitHub as the source.** Edit your notes in Obsidian and push them to the repository with a plugin that commits to GitHub, such as [Obsidian Git](https://github.com/Vinzent03/obsidian-git) or [Enveloppe](/docs/guides/publish-vault-with-enveloppe). Don't use the Flowershow plugin for this site.
 - **Publish from Obsidian only.** In the dashboard, open the site's **Settings** and click **Disconnect** under **GitHub Integration**. Your published files stay on the site. Copy any `config.json`, `custom.css` or other files that exist only in the repository into your vault, because the plugin's **Publish all** unpublishes files that aren't in the vault.
 
-From version 4.3, the Flowershow plugin asks you to confirm before it publishes to a site that syncs from GitHub.
+Flowershow refuses to publish to a site that syncs from GitHub unless you confirm, so changes aren't lost without warning:
+
+- **Obsidian plugin:** from version 4.3, the plugin asks you to confirm (**Publish anyway**) before it publishes to such a site. Older versions show an error that names the repository; update the plugin to get the confirm option.
+- **Flowershow CLI:** `fl` shows the same error. Run it again with `--overwrite-github-sync` to publish anyway (see [[cli#sites-that-sync-from-github|the CLI docs]]).
+- **Claude, ChatGPT and other AI chats:** your AI tells you the site syncs from GitHub and publishes only if you say yes.
+
+Publishing anyway is fine for a quick fix you'll also commit to the repository, but the next push still replaces it.
 
 ## Conclusion
 

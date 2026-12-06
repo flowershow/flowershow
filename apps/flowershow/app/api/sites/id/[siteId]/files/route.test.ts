@@ -69,7 +69,10 @@ const SITE_ID = 'site-1';
 const USER_ID = 'user-1';
 const PUBLISH_ID = 'publish-1';
 
-function makePostRequest(body: unknown): NextRequest {
+function makePostRequest(
+  body: unknown,
+  headers: Record<string, string> = {},
+): NextRequest {
   return new NextRequest(`http://localhost/api/sites/id/${SITE_ID}/files`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -77,11 +80,15 @@ function makePostRequest(body: unknown): NextRequest {
       'Content-Type': 'application/json',
       Authorization: 'Bearer fs_cli_test',
       'X-Flowershow-CLI-Version': '2.1.0',
+      ...headers,
     },
   });
 }
 
-function makeDeleteRequest(body: unknown): NextRequest {
+function makeDeleteRequest(
+  body: unknown,
+  headers: Record<string, string> = {},
+): NextRequest {
   return new NextRequest(`http://localhost/api/sites/id/${SITE_ID}/files`, {
     method: 'DELETE',
     body: JSON.stringify(body),
@@ -89,9 +96,19 @@ function makeDeleteRequest(body: unknown): NextRequest {
       'Content-Type': 'application/json',
       Authorization: 'Bearer fs_cli_test',
       'X-Flowershow-CLI-Version': '2.1.0',
+      ...headers,
     },
   });
 }
+
+const githubSite = {
+  id: SITE_ID,
+  userId: USER_ID,
+  ghRepository: 'alice/notes',
+  installationRepositoryId: null,
+  installationRepository: null,
+};
+const OPT_IN = { 'X-Flowershow-Allow-GitHub-Sync-Overwrite': 'true' };
 
 function makeParams(siteId: string) {
   return { params: Promise.resolve({ siteId }) };
@@ -173,6 +190,45 @@ describe('POST /api/sites/id/[siteId]/files', () => {
 
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('forbidden');
+    });
+  });
+
+  describe('site that syncs from GitHub', () => {
+    it('refuses with 409 github_sync_conflict', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const res = await POST(
+        makePostRequest({ files: [aFile] }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(409);
+      const json = await res.json();
+      expect(json.error).toBe('github_sync_conflict');
+      expect(json.message).toContain('alice/notes');
+      expect(prisma.publish.create).not.toHaveBeenCalled();
+    });
+
+    it("answers 403, not the repo name, to someone who can't manage the site", async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue({
+        ...githubSite,
+        userId: 'someone-else',
+        plan: 'FREE',
+        members: [],
+      } as any);
+      const res = await POST(
+        makePostRequest({ files: [aFile] }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(await res.json())).not.toContain('alice/notes');
+    });
+
+    it('publishes when the client opts in', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const res = await POST(
+        makePostRequest({ files: [aFile] }, OPT_IN),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(200);
     });
   });
 
@@ -460,6 +516,31 @@ describe('DELETE /api/sites/id/[siteId]/files', () => {
       );
 
       expect(res.status).toBe(403);
+    });
+  });
+
+  describe('site that syncs from GitHub', () => {
+    it('refuses with 409 github_sync_conflict', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      const res = await DELETE(
+        makeDeleteRequest({ paths: ['notes.md'] }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe('github_sync_conflict');
+      expect(deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('deletes when the client opts in', async () => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue(githubSite as any);
+      vi.mocked(prisma.blob.findMany).mockResolvedValue([
+        { path: 'notes.md' },
+      ] as any);
+      const res = await DELETE(
+        makeDeleteRequest({ paths: ['notes.md'] }, OPT_IN),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(200);
     });
   });
 

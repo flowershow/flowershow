@@ -124,6 +124,35 @@ describe('POST /api/sites rate limit', () => {
   });
 });
 
+describe('POST /api/sites overwrite of a site that syncs from GitHub', () => {
+  const ghRow = {
+    ...row,
+    ghRepository: 'alice/notes',
+    installationRepositoryId: null,
+  };
+
+  it('refuses with 409 github_sync_conflict and deletes nothing', async () => {
+    findFirst.mockResolvedValue(ghRow);
+    const res = await POST(req({ projectName: 'docs', overwrite: true }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('github_sync_conflict');
+    expect(prisma.blob.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('overwrites when the client opts in', async () => {
+    findFirst.mockResolvedValue(ghRow);
+    const res = await POST(
+      new NextRequest('http://localhost/api/sites', {
+        method: 'POST',
+        body: JSON.stringify({ projectName: 'docs', overwrite: true }),
+        headers: { 'X-Flowershow-Allow-GitHub-Sync-Overwrite': 'true' },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(prisma.blob.deleteMany).toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/sites', () => {
   it('lists only owned sites by default', async () => {
     const d = new Date(0);
