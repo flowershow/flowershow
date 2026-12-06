@@ -13,12 +13,21 @@ Paths are decoded once and rejected if they contain empty segments, `.`/`..` or 
 
 ## One-time setup
 
+The app fails closed in production: `setPasswordProtection` refuses to change a site's protection unless the KV namespace id and `CLOUDFLARE_API_TOKEN` are set. So do the "Before merge" steps first.
+
+### Before merge to production (Rufus or Ola)
+
 1. `cd apps/r2-gate-worker && pnpm exec wrangler kv namespace create RESTRICTED_SITES --env production`
-2. Paste the returned id into `wrangler.toml` (`[[env.production.kv_namespaces]]`) and into `RESTRICTED_SITES_KV_NAMESPACE_ID` in `apps/flowershow/lib/restricted-sites-kv.ts`.
+2. Paste the returned id into `wrangler.toml` (`[[env.production.kv_namespaces]]`) and into `RESTRICTED_SITES_KV_NAMESPACE_ID` in `apps/flowershow/lib/restricted-sites-kv-config.ts`, and commit both.
 3. Create a Cloudflare API token with `Workers KV Storage: Edit` scoped to the account and set `CLOUDFLARE_API_TOKEN` in Vercel.
+
+### After merge
+
 4. `pnpm deploy:production`. Because the route is `r2.flowershow.app/*` on zone `flowershow.app`, the Worker takes over from the bucket's custom domain.
-5. Run the reconciliation script from the restricted-sites KV task so every existing restricted site is in the namespace.
-6. Switch off the bucket's `r2.dev` public URL, otherwise it bypasses the Worker.
+5. Run the reconciliation script (`apps/flowershow/scripts/sync-restricted-sites-kv.ts`) so every existing restricted site is in the namespace.
+6. Verify with the `curl` checks below.
+7. Create a Typesense search-only key (`documents:search` on the site collection) and set `TYPESENSE_SEARCH_API_KEY` in Vercel. Then delete the old public search key.
+8. Switch off the bucket's `r2.dev` public URL, otherwise it bypasses the Worker.
 
 The Transform Rules from ADR 0013 can stay (the Worker overwrites them with identical values) or be removed once the Worker's headers are verified.
 
