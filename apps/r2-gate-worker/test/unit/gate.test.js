@@ -74,7 +74,7 @@ describe('cappedCacheControl', () => {
   it('keeps an upload max-age of an hour or less', () => {
     expect(cappedCacheControl('max-age=0, must-revalidate')).toBe('max-age=0, must-revalidate');
     expect(cappedCacheControl('max-age=300, must-revalidate')).toBe('max-age=300, must-revalidate');
-    expect(cappedCacheControl('max-age=3600')).toBe('max-age=3600');
+    expect(cappedCacheControl('max-age=3600, must-revalidate')).toBe('max-age=3600, must-revalidate');
   });
   it('caps longer, immutable or missing values at an hour', () => {
     expect(cappedCacheControl('max-age=31536000, immutable')).toBe('public, max-age=3600');
@@ -82,6 +82,12 @@ describe('cappedCacheControl', () => {
     expect(cappedCacheControl('max-age=60, immutable')).toBe('public, max-age=3600');
     expect(cappedCacheControl('s-maxage=10')).toBe('public, max-age=3600');
     expect(cappedCacheControl(null)).toBe('public, max-age=3600');
+  });
+  it('rejects client-chosen extra directives', () => {
+    expect(cappedCacheControl('max-age=300, s-maxage=99999')).toBe('public, max-age=3600');
+    expect(cappedCacheControl('max-age=0, stale-while-revalidate=99999')).toBe('public, max-age=3600');
+    expect(cappedCacheControl('max-age=0, max-age=99999')).toBe('public, max-age=3600');
+    expect(cappedCacheControl('max-age=300, must-revalidate, s-maxage=9')).toBe('public, max-age=3600');
   });
 });
 
