@@ -1,3 +1,4 @@
+import { SiteAccessSchema } from '@flowershow/api-contract';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { SCOPE_SITES_WRITE } from '@/lib/oauth/config';
@@ -35,6 +36,8 @@ export type SiteSummary = {
   lastPublishedAt: string | null;
   /** `editor` for a site shared with the caller; `owner` for their own. */
   role: 'owner' | 'editor';
+  /** The caller's full role on the site. */
+  access: 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer';
   /** Username of the site's owner. */
   owner: string;
 };
@@ -306,7 +309,7 @@ export function createFlowershowMcpServer(
       'list-sites',
       {
         title: 'List my Flowershow sites',
-        description: `List the sites in the signed-in Flowershow account and sites shared with it (role editor), with their siteId (use it with list-files to see what a site has, and with publish to update it), URL and when each was last published.${signInNote}`,
+        description: `List the sites in the signed-in Flowershow account and sites shared with it (access admin or editor), with their siteId (use it with list-files to see what a site has, and with publish to update it), URL and when each was last published.${signInNote}`,
         outputSchema: {
           sites: z.array(
             z.object({
@@ -315,6 +318,7 @@ export function createFlowershowMcpServer(
               url: z.string(),
               lastPublishedAt: z.string().nullable(),
               role: z.enum(['owner', 'editor']),
+              access: z.enum(SiteAccessSchema.options),
               owner: z.string(),
             }),
           ),
@@ -340,7 +344,7 @@ export function createFlowershowMcpServer(
                 ? sites
                     .map(
                       (s) =>
-                        `${s.role === 'editor' ? `${s.owner}/` : ''}${s.name} (${s.siteId}): ${s.url}${s.role === 'editor' ? ' (editor)' : ''}${s.lastPublishedAt ? ` — last published ${s.lastPublishedAt}` : ''}`,
+                        `${s.access === 'owner' ? '' : `${s.owner}/`}${s.name} (${s.siteId}): ${s.url}${s.access === 'owner' ? '' : ` (${s.access})`}${s.lastPublishedAt ? ` — last published ${s.lastPublishedAt}` : ''}`,
                     )
                     .join('\n')
                 : 'No sites yet.',

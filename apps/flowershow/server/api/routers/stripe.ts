@@ -1,4 +1,8 @@
-import { canManageSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
+import {
+  canAdminSite,
+  isSiteOwner,
+  siteAuthzSelect,
+} from '@/lib/site-authz';
 import type { AccountPlan } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -593,21 +597,22 @@ export const stripeRouter = createTRPCRouter({
       return { url: portalSession.url };
     }),
 
-  // What the site settings billing panel needs. Billing is owner-only: anyone
-  // else who can manage the site gets null (never an error, so the settings
-  // page's Promise.all stays safe). No Stripe calls.
+  // What the site settings billing panel needs. Settings are for admins, so
+  // anyone below admin is FORBIDDEN. Billing is owner-only: an admin gets null
+  // (never an error, so the settings page's Promise.all stays safe). No Stripe
+  // calls.
   getSiteBillingStatus: protectedProcedure
     .input(z.object({ siteId: z.string() }))
     .query(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        select: { planSource: true, ...siteAuthzSelect(userId) },
+        select: siteAuthzSelect(userId),
       });
       if (!site) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
       }
-      if (!canManageSite(userId, site)) {
+      if (!canAdminSite(userId, site)) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized' });
       }
       if (!isSiteOwner(userId, site)) return null;

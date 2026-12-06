@@ -1,8 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { dashboardSitePath } from '@/lib/site-authz';
 import { getSession } from '@/server/auth';
 import { api } from '@/trpc/server';
-import { ACCEPT_FAILED_MESSAGE, inviteMessage } from './invite-copy';
+import {
+  ACCEPT_FAILED_MESSAGE,
+  inviteMessage,
+  inviteTitle,
+} from './invite-copy';
 import SignInAs from './sign-in-as';
 
 export default async function InvitePage(props: {
@@ -22,15 +27,16 @@ export default async function InvitePage(props: {
 
   async function accept() {
     'use server';
-    let siteId: string;
+    let landing: string;
     try {
-      ({ siteId } = await api.siteMember.accept.mutate({ token }));
+      const { siteId, access } = await api.siteMember.accept.mutate({ token });
+      landing = dashboardSitePath(siteId, access);
     } catch {
       // e.g. the site lapsed between page load and click: re-render with the
       // current state and a generic error.
       redirect(`${invitePath}?failed=1`);
     }
-    redirect(`/site/${siteId}/settings`);
+    redirect(landing);
   }
 
   const message = inviteMessage(view, session.user?.email);
@@ -45,7 +51,7 @@ export default async function InvitePage(props: {
       {view.state === 'ok' && (
         <form action={accept} className="space-y-4">
           <h1 className="font-dashboard-heading text-2xl">
-            {view.ownerUsername} invited you to edit {view.projectName}
+            {inviteTitle(view)}
           </h1>
           <button
             type="submit"
@@ -57,8 +63,9 @@ export default async function InvitePage(props: {
       )}
       {view.state === 'already_member' && (
         <p>
-          You are already an editor of{' '}
-          <Link className="underline" href={`/site/${view.siteId}/settings`}>
+          You are already a member of{' '}
+          {/* History is open to every publishing member; settings is admin-only. */}
+          <Link className="underline" href={`/site/${view.siteId}/history`}>
             {view.projectName}
           </Link>
           .

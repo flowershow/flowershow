@@ -5,5 +5,5 @@ export default function SiteAnnotationsLayout(props: {
   params: Promise<{ id: string }>;
   children: ReactNode;
 }) {
-  return <SiteTabsLayout {...props} />;
+  return <SiteTabsLayout {...props} need="publish" />;
 }

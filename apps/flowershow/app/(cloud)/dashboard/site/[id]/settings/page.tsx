@@ -14,6 +14,7 @@ import { validDomainRegex } from '@/lib/domains';
 import { Feature, isFeatureEnabled } from '@/lib/feature-flags';
 import { getRepoFullName } from '@/lib/get-repo-full-name';
 import { ownerSectionVisibility } from '@/lib/settings-sections';
+import { roleAllows } from '@/lib/site-authz';
 import { BANNER_TEXT_MAX_LENGTH } from '@/lib/site-config-schema';
 import { PLANS } from '@/lib/stripe-plans';
 import { OFFICIAL_THEMES } from '@/lib/themes';
@@ -30,10 +31,12 @@ export default async function SiteSettingsPage(props: {
   const site = await api.site.getById.query({ id: siteId });
   if (!site) notFound();
 
-  // Rendering only; the server enforces ownership on every owner-only call.
-  const membership = await api.siteMember.list.query({ siteId: site.id });
-  const isOwner = membership.role === 'owner';
-  const showOwnerSections = ownerSectionVisibility(membership.role);
+  // Rendering only; the server enforces the role on every call. The layout
+  // already 404s for non-admins; this keeps the page safe on its own.
+  const { role } = await api.siteMember.myRole.query({ siteId: site.id });
+  if (!roleAllows(role, 'admin')) notFound();
+  const isOwner = role === 'owner';
+  const showOwnerSections = ownerSectionVisibility(role);
 
   const plansEnabled = accountPlansEnabled();
   const [siteConfig, subscription, bundleInfo, billingStatus] =

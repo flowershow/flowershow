@@ -1,8 +1,11 @@
+import type { SiteMemberRole } from '@prisma/client';
+
 export type InviteState =
   | 'ok'
   | 'not_found'
   | 'expired'
   | 'lapsed'
+  | 'inviter_lost_access'
   | 'owner'
   | 'email_mismatch'
   | 'email_untrusted'
@@ -13,8 +16,22 @@ export type InviteView = {
   siteId?: string;
   projectName?: string;
   ownerUsername?: string;
+  role?: SiteMemberRole;
   invitedEmail?: string;
 };
+
+/**
+ * "bob invited you to edit notes" (editor) or "... to help run notes" (admin).
+ * Used by the invite page and the dashboard banner.
+ */
+export function inviteTitle(invite: {
+  ownerUsername?: string;
+  projectName?: string;
+  role?: SiteMemberRole;
+}): string {
+  const verb = invite.role === 'ADMIN' ? 'help run' : 'edit';
+  return `${invite.ownerUsername} invited you to ${verb} ${invite.projectName}`;
+}
 
 /**
  * The message for each non-actionable invite state. `ok` has no message (it
@@ -36,6 +53,8 @@ export function inviteMessage(
       return `This invite has expired. Ask ${view.ownerUsername} to invite you again.`;
     case 'lapsed':
       return "This site is no longer on Premium, so the invite can't be used. Ask the owner.";
+    case 'inviter_lost_access':
+      return 'This invite is no longer valid. Ask for a new invite.';
     case 'owner':
       return 'You own this site.';
     case 'not_found':

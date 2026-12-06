@@ -1,27 +1,48 @@
 import { Button, Heading, Markdown, Text } from '@react-email/components';
 import { EmailLayout } from './components/email-layout';
 
+/** The roles an invite email can name (PR 1's invitable roles). */
+export type SiteInviteRole = 'EDITOR' | 'ADMIN';
+
+/** What the invite lets someone do: "edit" for an editor, "help run" for an admin. */
+export function siteInviteVerb(role: SiteInviteRole): string {
+  return role === 'ADMIN' ? 'help run' : 'edit';
+}
+
+/** The subject and preview line, shared with the router. */
+export function siteInviteSubject(
+  inviterName: string,
+  projectName: string,
+  role: SiteInviteRole,
+): string {
+  return `${inviterName} invited you to ${siteInviteVerb(role)} ${projectName} on Flowershow`;
+}
+
 interface SiteInviteEmailProps {
   inviterName: string;
   projectName: string;
+  role: SiteInviteRole;
   acceptUrl: string;
 }
 
 export function SiteInviteEmail({
   inviterName = 'Someone',
   projectName = 'my-site',
+  role = 'EDITOR',
   acceptUrl = 'https://flowershow.app/invite/token',
 }: SiteInviteEmailProps) {
+  const verb = siteInviteVerb(role);
   return (
     <EmailLayout
-      previewText={`${inviterName} invited you to edit ${projectName} on Flowershow`}
+      previewText={siteInviteSubject(inviterName, projectName, role)}
     >
       <Heading className="text-2xl font-bold text-[#1a1a1a] m-0 mb-4">
-        You&apos;re invited to edit a site
+        {`You're invited to ${verb} a site`}
       </Heading>
       {/* User-controlled values are JSX text (escaped), never Markdown. */}
       <Text className="text-base leading-[26px] text-[#484848]">
-        <strong>{inviterName}</strong> invited you to edit{' '}
+        <strong>{inviterName}</strong>
+        {` invited you to ${verb} `}
         <strong>{projectName}</strong> on Flowershow.
       </Text>
       <Button

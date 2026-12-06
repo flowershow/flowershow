@@ -17,21 +17,29 @@ import prisma from '@/server/db';
 
 type Props = { params: Promise<{ siteId: string }> };
 
-async function ownedSite(request: NextRequest, props: Props) {
+async function ownedSite(
+  request: NextRequest,
+  props: Props,
+  need: 'publish' | 'admin',
+) {
   const versionError = checkCliVersion(request);
   if (versionError) return { site: undefined, response: versionError };
   const { siteId } = await props.params;
-  const owner = await authorizeSiteManager(request, siteId, (uid) =>
-    prisma.site.findUnique({
-      where: { id: siteId },
-      select: {
-        id: true,
-        configJson: true,
-        isTemporary: true,
-        anonymousOwnerId: true,
-        ...siteAuthzSelect(uid),
-      },
-    }),
+  const owner = await authorizeSiteManager(
+    request,
+    siteId,
+    (uid) =>
+      prisma.site.findUnique({
+        where: { id: siteId },
+        select: {
+          id: true,
+          configJson: true,
+          isTemporary: true,
+          anonymousOwnerId: true,
+          ...siteAuthzSelect(uid),
+        },
+      }),
+    need,
   );
   return 'response' in owner
     ? { site: undefined, response: owner.response }
@@ -40,7 +48,7 @@ async function ownedSite(request: NextRequest, props: Props) {
 
 /** GET /api/sites/id/:siteId/annotations/settings */
 export async function GET(request: NextRequest, props: Props) {
-  const { site, response } = await ownedSite(request, props);
+  const { site, response } = await ownedSite(request, props, 'publish');
   if (!site) return response;
   return NextResponse.json(
     (await annotationSettingsFor(prisma, site)) satisfies AnnotationSettings,
@@ -49,7 +57,7 @@ export async function GET(request: NextRequest, props: Props) {
 
 /** PATCH /api/sites/id/:siteId/annotations/settings { annotations } */
 export async function PATCH(request: NextRequest, props: Props) {
-  const { site, response } = await ownedSite(request, props);
+  const { site, response } = await ownedSite(request, props, 'admin');
   if (!site) return response;
   const parsed = UpdateAnnotationSettingsRequestSchema.safeParse(
     await request.json().catch(() => null),

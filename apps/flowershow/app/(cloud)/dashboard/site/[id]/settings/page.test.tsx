@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { enabled, q } = vi.hoisted(() => ({
   enabled: vi.fn(),
   q: {
+    myRole: vi.fn(),
     getById: vi.fn(),
     getDbConfig: vi.fn(),
     getSiteSubscription: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock('@/trpc/server', () => ({
       getSiteBillingStatus: { query: q.getSiteBillingStatus },
     },
     siteMember: {
-      list: { query: vi.fn().mockResolvedValue({ role: 'owner' }) },
+      myRole: { query: q.myRole },
     },
     github: { listInstallations: { query: vi.fn() } },
   },
@@ -85,6 +86,7 @@ const live = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  q.myRole.mockResolvedValue({ role: 'owner' });
   q.getById.mockResolvedValue({ id: 'site-1', plan: 'FREE' });
   q.getDbConfig.mockResolvedValue(null);
   q.getSiteSubscription.mockResolvedValue(null);
@@ -117,5 +119,23 @@ describe('site settings page billing data', () => {
     enabled.mockReturnValue(false);
     await SiteSettingsPage({ params: Promise.resolve({ id: 'site-1' }) });
     expect(q.getSiteBillingStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('site settings page access', () => {
+  it.each(['editor', 'lapsed'])('%s gets notFound', async (role) => {
+    q.myRole.mockResolvedValue({ role });
+    await expect(
+      SiteSettingsPage({ params: Promise.resolve({ id: 'site-1' }) }),
+    ).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(q.getDbConfig).not.toHaveBeenCalled();
+  });
+
+  it('an admin sees settings without owner-only billing calls', async () => {
+    enabled.mockReturnValue(true);
+    q.myRole.mockResolvedValue({ role: 'admin' });
+    await SiteSettingsPage({ params: Promise.resolve({ id: 'site-1' }) });
+    expect(q.getDbConfig).toHaveBeenCalled();
+    expect(q.getSiteSubscription).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { canManageSite, siteAuthzSelect } from '@/lib/site-authz';
+import { roleAllows, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { getUmamiClient } from '@/lib/site-analytics/umami-client';
@@ -8,13 +8,18 @@ import { getSession } from '@/server/auth';
 import prisma from '@/server/db';
 import SiteSettingsHeader from './settings/header';
 
-/** Shared by the Settings, History and Annotations tab layouts: owner check, header, tabs. */
+/**
+ * Shared by the site tab layouts: role check, header, tabs. Settings,
+ * Analytics and Members need admin; History and Annotations need publish.
+ */
 export default async function SiteTabsLayout({
   params,
   children,
+  need,
 }: {
   params: Promise<{ id: string }>;
   children: ReactNode;
+  need: 'publish' | 'admin';
 }) {
   const { id } = await params;
 
@@ -31,7 +36,9 @@ export default async function SiteTabsLayout({
     },
   });
 
-  if (!site || !canManageSite(session.user.id, site)) {
+  // `roleAllows` already refuses `lapsed`; the explicit check narrows the type.
+  const access = siteRole(session.user.id, site);
+  if (!site || !access || access === 'lapsed' || !roleAllows(access, need)) {
     notFound();
   }
 
@@ -44,6 +51,7 @@ export default async function SiteTabsLayout({
       <SiteSettingsHeader site={site} />
       <SiteTabs
         siteId={site.id}
+        access={access}
         openAnnotations={openAnnotations}
         showAnalytics={getUmamiClient() !== null}
       />

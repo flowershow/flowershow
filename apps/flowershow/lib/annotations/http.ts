@@ -1,5 +1,5 @@
 import { ANNOTATION_LIMITS } from '@flowershow/api-contract';
-import { siteRole, type SiteAuthzFields } from '@/lib/site-authz';
+import { roleAllows, siteRole, type SiteAuthzFields } from '@/lib/site-authz';
 import { after, type NextRequest, NextResponse } from 'next/server';
 import { validateAccessToken } from '@/lib/cli-auth';
 import { siteAccessDenied } from '@/lib/site-auth';
@@ -83,8 +83,8 @@ export async function isSiteManager(
 }
 
 /**
- * Authenticate someone who may manage the site (owner, or editor while the
- * site is Premium): a CLI/PAT bearer token, or (in the browser, on the site's
+ * Authenticate someone who may work on the site (owner, or admin or editor
+ * while the site is Premium; `need: 'admin'` leaves out editors): a CLI/PAT bearer token, or (in the browser, on the site's
  * own host) the site-scoped owner cookie from the owner sign-in handshake.
  * Order is credential, site, role: a bad token never learns whether a site
  * exists. `loadSite` is only called once a credential is valid, with that
@@ -96,12 +96,13 @@ export async function authorizeSiteManager<
   request: NextRequest,
   siteId: string,
   loadSite: (userId: string) => Promise<Site | null>,
+  need: 'publish' | 'admin' = 'publish',
 ): Promise<{ site: Site; userId: string } | { response: NextResponse }> {
   if (
     !request.headers.has('authorization') &&
     readOwnerCookie(request.headers)
   ) {
-    return authorizeSiteManagerCookie(request, siteId, loadSite);
+    return authorizeSiteManagerCookie(request, siteId, loadSite, need);
   }
   const auth = await validateAccessToken(request);
   if (!auth?.userId) {
@@ -112,7 +113,7 @@ export async function authorizeSiteManager<
   const site = await loadSite(auth.userId);
   if (!site)
     return { response: errorResponse(404, 'not_found', 'Site not found') };
-  const denied = siteAccessDenied(siteRole(auth.userId, site));
+  const denied = siteAccessDenied(siteRole(auth.userId, site), need);
   if (denied) return { response: denied };
   return { site, userId: auth.userId };
 }
@@ -123,6 +124,7 @@ async function authorizeSiteManagerCookie<
   request: NextRequest,
   siteId: string,
   loadSite: (userId: string) => Promise<Site | null>,
+  need: 'publish' | 'admin',
 ): Promise<{ site: Site; userId: string } | { response: NextResponse }> {
   // Cookies ride along on requests from sibling *.flowershow.me sites (same
   // site, so SameSite=Lax doesn't help): writes must come from this origin.
@@ -136,12 +138,28 @@ async function authorizeSiteManagerCookie<
     };
   }
   // Capture the site the loader returns, so we can hand it back to the caller.
-  const loaded: { site: Site | null } = { site: null };
+  const loaded: { site: Site | null; uid: string | null } = {
+    site: null,
+    uid: null,
+  };
   const userId = await getSiteManagerFromRequest(
     request,
     siteId,
-    async (uid) => (loaded.site = await loadSite(uid)),
+    async (uid) => {
+      loaded.uid = uid;
+      return (loaded.site = await loadSite(uid));
+    },
+    need,
   );
+  // A valid cookie from someone who may publish but not admin is told so;
+  // everyone else (removed, lapsed, never a member) stays 401.
+  if (!userId && loaded.site && loaded.uid) {
+    const role = siteRole(loaded.uid, loaded.site);
+    if (roleAllows(role, 'publish')) {
+      const denied = siteAccessDenied(role, need);
+      if (denied) return { response: denied };
+    }
+  }
   if (!loaded.site || !userId) {
     return {
       response: errorResponse(401, 'unauthorized', 'Not authenticated'),

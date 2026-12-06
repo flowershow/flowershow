@@ -12,7 +12,7 @@ import {
   type SiteAnalytics,
 } from '@/lib/site-analytics/site-analytics';
 import { getUmamiClient } from '@/lib/site-analytics/umami-client';
-import { canManageSite, siteAuthzSelect } from '@/lib/site-authz';
+import { canAdminSite, siteAuthzSelect } from '@/lib/site-authz';
 import { getSession } from '@/server/auth';
 import prisma from '@/server/db';
 
@@ -46,7 +46,7 @@ export default async function SiteAnalyticsPage(props: {
       ...siteAuthzSelect(session.user.id),
     },
   });
-  if (!site || !canManageSite(session.user.id, site)) notFound();
+  if (!site || !canAdminSite(session.user.id, site)) notFound();
   if (getUmamiClient() === null) notFound();
 
   const range = parseRange(query.range);

@@ -19,7 +19,13 @@ import {
   pageSlugFromPath,
   tagIdentity,
 } from '@flowershow/core';
-import { LinkType, Plan, PrismaClient } from '@prisma/client';
+import {
+  LinkType,
+  Plan,
+  PrismaClient,
+  SiteMemberRole,
+  TokenType,
+} from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { filePathToSlug } from './file-path-to-slug';
 import { extractImageDimensions, parseMarkdown } from './processing-utils';
@@ -94,6 +100,85 @@ export const LISTINGS_SITE = {
 };
 export const LISTINGS_SITE_SUBDOMAIN = `${LISTINGS_SITE.projectName}-${TEST_USER.username}`;
 export const LISTINGS_SITE_BASE_URL = `http://${LISTINGS_SITE_SUBDOMAIN}.${process.env.NEXT_PUBLIC_SITE_DOMAIN || 'localhost:3000'}`;
+
+// Site roles (e2e/specs/site-roles.spec.ts): a Premium site owned by TEST_USER
+// with two admins and an editor. No content is uploaded; only the dashboard
+// and the members/settings APIs are exercised.
+export const ROLES_SITE = {
+  id: 'e2e-roles-site-id',
+  projectName: 'e2e-roles-site',
+};
+
+export const ROLES_ADMIN = {
+  id: 'e2e-roles-admin-id',
+  username: 'e2e-roles-admin',
+  email: 'e2e-roles-admin@flowershow.app',
+  name: 'E2E Roles Admin',
+};
+
+export const ROLES_ADMIN_2 = {
+  id: 'e2e-roles-admin-2-id',
+  username: 'e2e-roles-admin-2',
+  email: 'e2e-roles-admin-2@flowershow.app',
+  name: 'E2E Roles Admin 2',
+};
+
+export const ROLES_EDITOR = {
+  id: 'e2e-roles-editor-id',
+  username: 'e2e-roles-editor',
+  email: 'e2e-roles-editor@flowershow.app',
+  name: 'E2E Roles Editor',
+};
+
+const ROLES_MEMBERS: ReadonlyArray<{
+  user: typeof ROLES_ADMIN;
+  role: SiteMemberRole;
+}> = [
+  { user: ROLES_ADMIN, role: SiteMemberRole.ADMIN },
+  { user: ROLES_ADMIN_2, role: SiteMemberRole.ADMIN },
+  { user: ROLES_EDITOR, role: SiteMemberRole.EDITOR },
+];
+
+// Personal access tokens (plaintext; only the SHA-256 hash is stored, as
+// lib/cli-auth.ts hashToken does) for REST calls as the roles site's editor and
+// first admin. Annotation settings over REST accept a bearer token or the
+// site-scoped owner cookie, never the dashboard session. Test database only.
+export const ROLES_EDITOR_PAT = 'fs_pat_e2e_roles_editor_token';
+export const ROLES_ADMIN_PAT = 'fs_pat_e2e_roles_admin_token';
+
+const ROLES_PATS = [
+  {
+    id: 'e2e-roles-editor-pat-id',
+    userId: ROLES_EDITOR.id,
+    token: ROLES_EDITOR_PAT,
+  },
+  {
+    id: 'e2e-roles-admin-pat-id',
+    userId: ROLES_ADMIN.id,
+    token: ROLES_ADMIN_PAT,
+  },
+];
+
+/**
+ * Put the roles site back as seeded: the three members with their roles, no
+ * pending invites, no custom domain, annotations on. Run before each
+ * site-roles test.
+ */
+export async function resetRolesSiteMembers(): Promise<void> {
+  const db = getPrisma();
+  for (const { user, role } of ROLES_MEMBERS) {
+    await db.siteMember.upsert({
+      where: { siteId_userId: { siteId: ROLES_SITE.id, userId: user.id } },
+      create: { siteId: ROLES_SITE.id, userId: user.id, role },
+      update: { role },
+    });
+  }
+  await db.siteInvite.deleteMany({ where: { siteId: ROLES_SITE.id } });
+  await db.site.update({
+    where: { id: ROLES_SITE.id },
+    data: { customDomain: null, configJson: { annotations: true } },
+  });
+}
 
 // --- Prisma ---
 
@@ -624,6 +709,54 @@ export async function seed(): Promise<void> {
     },
   });
 
+  // 5c. Roles site: owner TEST_USER, two admins and an editor (no content)
+  for (const { user } of ROLES_MEMBERS) {
+    await db.user
+      .deleteMany({
+        where: { OR: [{ id: user.id }, { username: user.username }] },
+      })
+      .catch(() => {});
+    await db.user.create({
+      data: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        name: user.name,
+      },
+    });
+  }
+  await db.site.upsert({
+    where: { id: ROLES_SITE.id },
+    create: {
+      id: ROLES_SITE.id,
+      projectName: ROLES_SITE.projectName,
+      subdomain: `${ROLES_SITE.projectName}-${TEST_USER.username}`,
+      userId: TEST_USER.id,
+      plan: Plan.PREMIUM,
+      configJson: { annotations: true },
+    },
+    update: {
+      projectName: ROLES_SITE.projectName,
+      subdomain: `${ROLES_SITE.projectName}-${TEST_USER.username}`,
+      plan: Plan.PREMIUM,
+      customDomain: null,
+      configJson: { annotations: true },
+    },
+  });
+  for (const { id, userId, token } of ROLES_PATS) {
+    await db.accessToken.deleteMany({ where: { id } });
+    await db.accessToken.create({
+      data: {
+        id,
+        userId,
+        type: TokenType.PAT,
+        name: 'e2e site roles',
+        token: crypto.createHash('sha256').update(token).digest('hex'),
+      },
+    });
+  }
+  await resetRolesSiteMembers();
+
   // 6. Upload fixtures to MinIO and create Blob records for all sites
   await uploadFixturesForSite(FREE_SITE.id, db, s3);
   await uploadFixturesForSite(PREMIUM_SITE.id, db, s3);
@@ -648,6 +781,12 @@ export async function teardown(): Promise<void> {
   const db = getPrisma();
   // Deleting the user cascades to sites and blobs
   await db.user.delete({ where: { id: TEST_USER.id } }).catch(() => {});
+  await db.accessToken
+    .deleteMany({ where: { id: { in: ROLES_PATS.map((t) => t.id) } } })
+    .catch(() => {});
+  for (const { user } of ROLES_MEMBERS) {
+    await db.user.delete({ where: { id: user.id } }).catch(() => {});
+  }
   await db.$disconnect();
 }
 

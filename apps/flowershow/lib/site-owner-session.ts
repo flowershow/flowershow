@@ -1,4 +1,4 @@
-import { canManageSite, type SiteAuthzFields } from '@/lib/site-authz';
+import { roleAllows, siteRole, type SiteAuthzFields } from '@/lib/site-authz';
 import { jwtVerify, SignJWT } from 'jose';
 import { env } from '@/env.mjs';
 import { normalizeHost } from '@/lib/site-host';
@@ -120,16 +120,19 @@ export function readOwnerCookie(headers: Headers): string | null {
 
 /**
  * The user id in the request's owner cookie if it is valid for this site and
- * host and that user may manage the site right now (owner, or editor while the
- * site is Premium). The cookie is verified first; only then is `loadSite`
- * called with the cookie's user id, so it can filter `members` to that user
- * (`siteAuthzSelect`). Transferring the site, removing an editor or a lapsed
- * plan therefore revokes old cookies on the next request.
+ * host and that user's role allows `need` right now: `'publish'` (the default:
+ * owner, admin or editor, e.g. annotation moderation) or `'admin'` (owner or
+ * admin, e.g. site settings). A lapsed plan allows nothing. The cookie is
+ * verified first; only then is `loadSite` called with the cookie's user id, so
+ * it can filter `members` to that user (`siteAuthzSelect`). Transferring the
+ * site, removing a member, demoting them or a lapsed plan therefore revokes old
+ * cookies on the next request.
  */
 export async function getSiteManagerFromRequest(
   request: Request,
   siteId: string,
   loadSite: (userId: string) => Promise<SiteAuthzFields | null>,
+  need: 'publish' | 'admin' = 'publish',
 ): Promise<string | null> {
   const token = readOwnerCookie(request.headers);
   if (!token) return null;
@@ -139,7 +142,7 @@ export async function getSiteManagerFromRequest(
   });
   if (!userId) return null;
   const site = await loadSite(userId);
-  return canManageSite(userId, site) ? userId : null;
+  return roleAllows(siteRole(userId, site), need) ? userId : null;
 }
 
 /**

@@ -54,3 +54,26 @@ describe('SiteCard people line', () => {
     expect(screen.queryByText('No readers yet')).toBeNull();
   });
 });
+
+describe('SiteCard shared roles', () => {
+  const shared = (role: string) =>
+    ({ ...(site as object), role, ownerUsername: 'bob' }) as never;
+
+  it('shared admin card links to settings with an Admin badge', () => {
+    render(<SiteCard data={shared('admin')} people={3} />);
+    expect(screen.getByText('Admin')).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'notes' }).closest('a'),
+    ).toHaveAttribute('href', '/site/abc/settings');
+    expect(screen.getByText('3 people in the last 30 days')).toBeTruthy();
+  });
+
+  it('shared editor card links to history with an Editor badge and no people line', () => {
+    render(<SiteCard data={shared('editor')} people={3} />);
+    expect(screen.getByText('Editor')).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'notes' }).closest('a'),
+    ).toHaveAttribute('href', '/site/abc/history');
+    expect(screen.queryByText(/people in the last/)).toBeNull();
+  });
+});

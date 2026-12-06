@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { type InviteView, inviteMessage } from './invite-copy';
+import { type InviteView, inviteMessage, inviteTitle } from './invite-copy';
 
 const base = { siteId: 's1', projectName: 'notes', ownerUsername: 'bob' };
+
+describe('inviteTitle', () => {
+  it('says "edit" for an editor invite and "help run" for an admin invite', () => {
+    expect(inviteTitle({ ...base, role: 'EDITOR' })).toBe(
+      'bob invited you to edit notes',
+    );
+    expect(inviteTitle({ ...base, role: 'ADMIN' })).toBe(
+      'bob invited you to help run notes',
+    );
+  });
+
+  it('defaults to "edit" when the role is unknown', () => {
+    expect(inviteTitle(base)).toBe('bob invited you to edit notes');
+  });
+});
 
 describe('inviteMessage', () => {
   it('has no message for ok and already_member', () => {
@@ -35,6 +50,10 @@ describe('inviteMessage', () => {
     [
       'lapsed',
       "This site is no longer on Premium, so the invite can't be used. Ask the owner.",
+    ],
+    [
+      'inviter_lost_access',
+      'This invite is no longer valid. Ask for a new invite.',
     ],
     ['owner', 'You own this site.'],
     ['not_found', 'This invite link is not valid. It may have been revoked.'],

@@ -1,4 +1,4 @@
-import { Plan, type PlanSource } from '@prisma/client';
+import type { Plan, PlanSource } from '@prisma/client';
 
 export const MB = 1_048_576;
 export const GB = 1_073_741_824;
@@ -67,8 +67,8 @@ export function getEntitlements(site: {
   plan?: Plan | null;
   planSource?: PlanSource | null;
 }): Entitlements {
-  const plan: Plan = site.plan === Plan.PREMIUM ? Plan.PREMIUM : Plan.FREE;
-  const isPaid = plan === Plan.PREMIUM;
+  const plan: Plan = site.plan === 'PREMIUM' ? 'PREMIUM' : 'FREE';
+  const isPaid = plan === 'PREMIUM';
   return {
     plan,
     isPaid,

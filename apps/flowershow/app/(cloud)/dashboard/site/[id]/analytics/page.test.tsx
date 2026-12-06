@@ -91,4 +91,27 @@ describe('SiteAnalyticsPage', () => {
     await SiteAnalyticsPage(props);
     expect(getSiteAnalytics).toHaveBeenCalledOnce();
   });
+
+  it('editor gets notFound', async () => {
+    findUnique.mockResolvedValueOnce({
+      ...site('someone-else'),
+      plan: 'PREMIUM',
+      members: [{ userId: 'me', role: 'EDITOR' }],
+    });
+    await expect(SiteAnalyticsPage(props)).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  it('a paid admin sees the page', async () => {
+    findUnique.mockResolvedValueOnce({
+      ...site('someone-else'),
+      plan: 'PREMIUM',
+      members: [{ userId: 'me', role: 'ADMIN' }],
+    });
+    vi.mocked(loadSiteCountability).mockResolvedValueOnce({
+      kind: 'counted',
+      hasRawHtml: false,
+    });
+    await SiteAnalyticsPage(props);
+    expect(getSiteAnalytics).toHaveBeenCalledOnce();
+  });
 });

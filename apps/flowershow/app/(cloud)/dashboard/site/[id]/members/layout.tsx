@@ -5,5 +5,5 @@ export default function SiteMembersLayout(props: {
   params: Promise<{ id: string }>;
   children: ReactNode;
 }) {
-  return <SiteTabsLayout {...props} />;
+  return <SiteTabsLayout {...props} need="admin" />;
 }

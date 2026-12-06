@@ -2,9 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { roleAllows, type SiteAccess } from '@/lib/site-authz';
 
 interface SiteTabsProps {
   siteId: string;
+  /** The caller's access; Settings, Analytics and Members are admin-only. */
+  access: SiteAccess;
   /** Open annotations, shown as a count on the Annotations tab. */
   openAnnotations?: number;
   /** Show the Analytics tab (only when analytics is available). */
@@ -13,14 +16,17 @@ interface SiteTabsProps {
 
 export default function SiteTabs({
   siteId,
+  access,
   openAnnotations = 0,
   showAnalytics = false,
 }: SiteTabsProps) {
   const pathname = usePathname();
   const base = `/site/${siteId}`;
+  const isAdmin = roleAllows(access, 'admin');
+  const fallback = isAdmin ? `${base}/settings` : `${base}/history`;
   const tabs = [
-    { href: `${base}/settings`, label: 'Settings' },
-    ...(showAnalytics
+    ...(isAdmin ? [{ href: `${base}/settings`, label: 'Settings' }] : []),
+    ...(isAdmin && showAnalytics
       ? [{ href: `${base}/analytics`, label: 'Analytics' }]
       : []),
     { href: `${base}/history`, label: 'History' },
@@ -31,12 +37,11 @@ export default function SiteTabs({
           ? `Annotations (${openAnnotations})`
           : 'Annotations',
     },
-    { href: `${base}/members`, label: 'Members' },
+    ...(isAdmin ? [{ href: `${base}/members`, label: 'Members' }] : []),
   ];
   const activeHref =
-    tabs.find(
-      (tab) => tab.href !== `${base}/settings` && pathname.startsWith(tab.href),
-    )?.href ?? `${base}/settings`;
+    tabs.find((tab) => tab.href !== fallback && pathname.startsWith(tab.href))
+      ?.href ?? fallback;
 
   return (
     <div className="border-b border-stone-200 dark:border-zinc-700">
