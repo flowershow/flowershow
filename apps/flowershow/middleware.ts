@@ -1,3 +1,4 @@
+import { isRestricted } from './lib/privacy-mode';
 import { CONTENT_TYPE_EXTENSIONS } from '@flowershow/core';
 import { jwtVerify } from 'jose';
 import { type NextRequest, NextResponse } from 'next/server';
@@ -241,25 +242,16 @@ export default async function middleware(req: NextRequest) {
     if (ownerRoute) return ownerRoute;
 
     if (pathname === '/_login') {
-      return rewrite(
+      const res = rewrite(
         `/site-access/${username}/${projectname}`,
         req,
         phBootstrap,
       );
+      res.headers.set('X-Robots-Tag', 'noindex');
+      return res;
     }
 
-    // Images bypass the password gate so the Next.js image optimizer
-    // (which runs server-side without cookies) can still fetch them.
-    // The raw handler issues a short-lived presigned URL for these.
-    const rawImage = rewriteRawIfNeeded(
-      path,
-      `/api/raw/${username}/${projectname}`,
-      req,
-      phBootstrap,
-      IMAGE_FILE_EXTENSIONS,
-    );
-    if (rawImage) return rawImage;
-
+    // Social card images bypass the gate (crawlers have no cookies).
     const socialCard = rewriteSocialCardIfNeeded(
       path,
       `/api/og/${username}/${projectname}`,
@@ -272,11 +264,14 @@ export default async function middleware(req: NextRequest) {
     if (guard) return guard;
 
     // Per-site sitemap.xml, rss.xml and llms.txt
+    const searchPath = searchRoute(pathname, `${username}/${projectname}`);
+    if (searchPath) return rewrite(searchPath, req, phBootstrap);
+
     const siteFile = siteFileRoute(pathname, `${username}/${projectname}`);
     if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
-    // Non-image raw files (e.g. .md, .pdf, .html) are served after the
-    // password gate so password-protected sites redirect to login here.
+    // Raw files (images, .md, .pdf, .html) are served after the password
+    // gate, so restricted sites redirect to login here.
     const raw = rewriteRawIfNeeded(
       path,
       `/api/raw/${username}/${projectname}`,
@@ -309,18 +304,10 @@ export default async function middleware(req: NextRequest) {
 
   // Per-site login page
   if (pathname === '/_login') {
-    return rewrite(`/site-access/_domain/${hostname}`, req, phBootstrap);
+    const res = rewrite(`/site-access/_domain/${hostname}`, req, phBootstrap);
+    res.headers.set('X-Robots-Tag', 'noindex');
+    return res;
   }
-
-  // Images bypass the password gate (same reason as subdomain path above).
-  const rawImage = rewriteRawIfNeeded(
-    path,
-    `/api/raw/_domain/${hostname}`,
-    req,
-    phBootstrap,
-    IMAGE_FILE_EXTENSIONS,
-  );
-  if (rawImage) return rawImage;
 
   // Social card images also bypass the gate (crawlers have no cookies).
   const socialCard = rewriteSocialCardIfNeeded(
@@ -337,10 +324,13 @@ export default async function middleware(req: NextRequest) {
 
   // Per-site sitemap.xml, rss.xml and llms.txt. For custom domains:
   // username "_domain", project = hostname
+  const searchPath = searchRoute(pathname, `_domain/${hostname}`);
+  if (searchPath) return rewrite(searchPath, req, phBootstrap);
+
   const siteFile = siteFileRoute(pathname, `_domain/${hostname}`);
   if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
-  // Non-image raw files served after the password gate.
+  // Raw files (images included) served after the password gate.
   const raw = rewriteRawIfNeeded(
     path,
     `/api/raw/_domain/${hostname}`,
@@ -408,6 +398,15 @@ export function siteFileRoute(
     default:
       return null;
   }
+}
+
+/**
+ * `/_search/<rest>` on a site host is the search proxy. Runs after the password
+ * gate; the route re-checks access itself. `sitePath` as for siteFileRoute.
+ */
+export function searchRoute(pathname: string, sitePath: string): string | null {
+  if (pathname !== '/_search/multi_search') return null;
+  return `/api/search/${sitePath}/multi_search`;
 }
 
 /**
@@ -491,7 +490,7 @@ async function ensureSiteAccess(
   site: InternalSite,
   ph: PHBootstrap,
 ) {
-  if (site.privacyMode !== 'PASSWORD') return null;
+  if (!isRestricted(site.privacyMode)) return null;
 
   const cookie = req.cookies.get(SITE_ACCESS_COOKIE_NAME(site.id));
   if (!cookie) {
@@ -529,15 +528,6 @@ function redirectToSiteLogin(
  * NOTE: Multi-part extensions (e.g., .tar.gz, .d.ts) are not currently supported.
  * Only the last segment after the final dot is checked against this whitelist.
  */
-const IMAGE_FILE_EXTENSIONS = new Set([
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'svg',
-  'webp',
-]);
-
 // Every type in the shared content-type map (so assets HTML sites load, like
 // .mjs or .wasm, are served).
 // Excluded: extensions that are plausible endings of note titles, whose page

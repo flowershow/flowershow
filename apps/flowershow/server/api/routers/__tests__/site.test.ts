@@ -33,6 +33,9 @@ vi.mock('@/lib/site-create-limit', async (orig) => ({
   siteCreateAllowed: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
+vi.mock('@/lib/restricted-site-markers', () => ({
+  setSiteRestricted: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -63,7 +66,9 @@ vi.mock('@/lib/content-store', () => ({
 
 import { isDraft, tagIdentity } from '@flowershow/core';
 import { Prisma } from '@prisma/client';
+import { revalidateTag } from 'next/cache';
 import { fetchFile } from '@/lib/content-store';
+import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { customCssVersion } from '@/lib/custom-css';
 import { appRouter } from '@/server/api/root';
@@ -2566,6 +2571,147 @@ describe('public read paths select only narrow Site fields', () => {
       expect(args?.include?.site).toBeUndefined();
       expect(args?.select?.site === true).toBe(false);
     }
+  });
+});
+
+describe('site.setPasswordProtection marker', () => {
+  const protectedSite = () =>
+    makeSite({
+      plan: 'PREMIUM',
+      privacyMode: 'PASSWORD',
+      accessPasswordHash: 'oldhash',
+      accessPasswordUpdatedAt: new Date(1000),
+      tokenVersion: 4,
+    });
+
+  beforeEach(() => {
+    vi.mocked(setSiteRestricted).mockReset().mockResolvedValue(undefined);
+  });
+
+  it('enable writes the marker before the DB update; disable deletes it after', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    (db.site as any).update = vi.fn(async () => makeSite());
+    const c = createCallerAs(db, 'user-1');
+    const markerOrder = () =>
+      vi.mocked(setSiteRestricted).mock.invocationCallOrder.at(-1)!;
+    const updateOrder = () =>
+      (db.site as any).update.mock.invocationCallOrder.at(-1)!;
+    await c.site.setPasswordProtection({
+      id: 'site-1',
+      enabled: true,
+      password: 'correct horse',
+    });
+    expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', true);
+    expect(markerOrder()).toBeLessThan(updateOrder());
+    await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
+    expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', false);
+    expect(updateOrder()).toBeLessThan(markerOrder());
+  });
+
+  it('revalidates the site and branding cache tags on enable and disable', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    (db.site as any).update = vi.fn(async () => makeSite());
+    const c = createCallerAs(db, 'user-1');
+    vi.mocked(revalidateTag).mockClear();
+    await c.site.setPasswordProtection({
+      id: 'site-1',
+      enabled: true,
+      password: 'correct horse',
+    });
+    expect(revalidateTag).toHaveBeenCalledWith('site-1');
+    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
+    vi.mocked(revalidateTag).mockClear();
+    await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
+    expect(revalidateTag).toHaveBeenCalledWith('site-1');
+    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
+  });
+
+  it('marker failure on enable leaves the DB untouched', async () => {
+    const prev = makeSite({ plan: 'PREMIUM' });
+    const db = createMockDb({ site: prev });
+    (db.site as any).update = vi.fn(async () => prev);
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({
+        id: 'site-1',
+        enabled: true,
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect((db.site as any).update).not.toHaveBeenCalled();
+  });
+
+  it('enable: a DB failure after the marker write logs drift, hides the error and does not delete the key', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    (db.site as any).update = vi
+      .fn()
+      .mockRejectedValue(new Error('prisma: secret detail'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({
+        id: 'site-1',
+        enabled: true,
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      'DB/marker drift for site site-1: run scripts/sync-restricted-site-markers.ts',
+      expect.any(Error),
+    );
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    errSpy.mockRestore();
+  });
+
+  it('reverts the DB when the marker delete fails on disable', async () => {
+    const prev = protectedSite();
+    const db = createMockDb({ site: prev });
+    (db.site as any).update = vi.fn(async () => prev);
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect((db.site as any).update.mock.calls[1][0].data).toMatchObject({
+      privacyMode: 'PASSWORD',
+      accessPasswordHash: 'oldhash',
+      accessPasswordUpdatedAt: new Date(1000),
+      tokenVersion: 4,
+    });
+  });
+
+  it('a failed revert logs drift and still throws the friendly error', async () => {
+    const prev = protectedSite();
+    const db = createMockDb({ site: prev });
+    (db.site as any).update = vi
+      .fn()
+      .mockResolvedValueOnce(prev)
+      .mockRejectedValueOnce(new Error('prisma: secret detail'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      'DB/marker drift for site site-1: run scripts/sync-restricted-site-markers.ts',
+      expect.any(Error),
+    );
+    errSpy.mockRestore();
   });
 });
 

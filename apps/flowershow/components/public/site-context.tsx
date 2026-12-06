@@ -6,6 +6,8 @@ type SiteCtx = {
   project: string;
   prefix: string;
   contentHide?: string[];
+  /** Render images without the Next optimizer (restricted sites: the optimizer has no cookie). */
+  unoptimizedImages: boolean;
 } | null;
 
 const Ctx = createContext<SiteCtx>(null);

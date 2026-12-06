@@ -1,3 +1,4 @@
+import { isRestricted } from './privacy-mode';
 import { createHash } from 'node:crypto';
 import { Plan } from '@prisma/client';
 import type { SiteConfig } from '@/components/types';
@@ -63,7 +64,7 @@ export function toCardInputs(a: {
   const siteName = String(resolveSiteName(a.siteConfig, a.site.projectName));
   const metadata = (a.blob?.metadata ?? null) as Record<string, unknown> | null;
   const hidePage =
-    a.site.privacyMode === 'PASSWORD' ||
+    isRestricted(a.site.privacyMode) ||
     !a.blob ||
     !metadata ||
     metadata.publish === false;
@@ -221,9 +222,8 @@ export function resolveSocialImage(a: {
 }
 
 /**
- * og/twitter title and description. PASSWORD sites expose only the site name
- * and site description (from DB config, as the /_og card does), never page
- * data; the HTML <title> and meta description are not affected.
+ * og/twitter title and description. Restricted sites expose only the site name,
+ * never page data or any description; the HTML <title> and meta description are not affected.
  */
 export function socialText(a: {
   isProtected: boolean;
@@ -235,7 +235,7 @@ export function socialText(a: {
   if (!a.isProtected) return { title: a.title, description: a.description };
   return {
     title: String(resolveSiteName(a.siteConfig, a.projectName)),
-    description: asText(a.siteConfig?.description) ?? undefined,
+    description: undefined,
   };
 }
 
@@ -282,7 +282,7 @@ export function resolvePageSocialImage(a: {
   pageImage: CardImage | null;
   siteImage: CardImage | null;
 }): SocialImage | null {
-  const isProtected = a.site.privacyMode === 'PASSWORD';
+  const isProtected = isRestricted(a.site.privacyMode);
   const meta = (a.blob?.metadata ?? null) as { image?: unknown } | null;
   const cfg = isProtected ? a.dbConfig : a.siteConfig;
   const inputs = toCardInputs({

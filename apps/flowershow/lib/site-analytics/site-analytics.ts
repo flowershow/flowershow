@@ -1,3 +1,4 @@
+import { isRestricted } from '../privacy-mode';
 import { SITE_CHROME_FILES } from '@flowershow/core';
 import { unstable_cache } from 'next/cache';
 import prisma from '@/server/db';
@@ -132,7 +133,7 @@ export function siteCountability(
   files: { pages: number; rawHtml: number },
 ): SiteCountability {
   const hasRawHtml = files.rawHtml > 0;
-  if (site.privacyMode === 'PASSWORD') return { kind: 'password', hasRawHtml };
+  if (isRestricted(site.privacyMode)) return { kind: 'password', hasRawHtml };
   if (files.pages === 0 && hasRawHtml) return { kind: 'html-only', hasRawHtml };
   return { kind: 'counted', hasRawHtml };
 }

@@ -46,7 +46,6 @@ vi.mock('@/env.mjs', () => ({
     NEXT_PUBLIC_DNS_DOMAIN: 'dns.test.com',
     NEXT_PUBLIC_S3_BUCKET_DOMAIN: 's3.test.com',
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'test-site-key',
-    NEXT_PUBLIC_TYPESENSE_CLIENT_API_KEY: 'test-client-key',
     NEXT_PUBLIC_TYPESENSE_HOST: 'localhost',
     NEXT_PUBLIC_TYPESENSE_PORT: '8108',
     NEXT_PUBLIC_TYPESENSE_PROTOCOL: 'http',

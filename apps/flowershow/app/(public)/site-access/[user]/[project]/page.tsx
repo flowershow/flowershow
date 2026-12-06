@@ -2,9 +2,7 @@ import clsx from 'clsx';
 import { jwtVerify } from 'jose';
 import { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import Image from 'next/image';
 import { notFound, redirect } from 'next/navigation';
-import { env } from '@/env.mjs';
 import { getConfig } from '@/lib/app-config';
 import { isSocialCardsEnabled } from '@/lib/feature-flags';
 import {
@@ -19,6 +17,7 @@ import { internalGetSiteById } from '@/lib/db/internal';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { isEmoji } from '@/lib/is-emoji';
+import { resolveSiteName } from '@/lib/site-config';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { siteKeyBytes } from '@/lib/site-hmac-key';
 import {
@@ -39,8 +38,9 @@ interface RouteParams {
 export async function generateMetadata(props: {
   params: Promise<RouteParams>;
 }): Promise<Metadata> {
-  // Cards off: the pre-cards static metadata, no lookups.
-  if (!isSocialCardsEnabled()) return { title: 'Site authentication' };
+  const robots = { index: false, follow: false };
+  // Cards off: just the title, no lookups.
+  if (!isSocialCardsEnabled()) return { title: 'Sign in', robots };
   const params = await props.params;
   const site = await getSite(
     decodeURIComponent(params.user),
@@ -60,13 +60,12 @@ export async function generateMetadata(props: {
     width: 1200,
     height: 630,
   };
+  // Name only: nothing from the site's config description on a sign-in page.
   return {
-    title: 'Site authentication',
+    title: 'Sign in',
+    robots,
     ...buildSocialMetadata({
       title: inputs.siteName,
-      description: dbConfig?.description
-        ? String(dbConfig.description)
-        : undefined,
       url: `${siteUrl}/`,
       image,
     }),
@@ -111,16 +110,10 @@ export default async function LoginPage(props: {
       siteId: site.id,
     })
     .catch(() => null);
-  const siteHostname =
-    site.customDomain ?? `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
-
   const logo = siteBranding?.logo ?? config.logo;
-  // Use the raw API endpoint instead of the site URL so _next/image can fetch the
-  // logo server-side without hitting the password gate on the site domain.
-  const resolvedLogo =
-    logo && !logo.startsWith('http') && !isEmoji(logo)
-      ? `https://${siteHostname}/api/raw/${userName}/${projectName}/${logo.replace(/^\//, '')}`
-      : logo;
+  // Same resolution as the metadata (DB config only): siteName ?? title ?? projectName.
+  const { dbConfig } = await loadProtectedCardSource(site.id);
+  const siteName = String(resolveSiteName(dbConfig, site.projectName));
 
   return (
     <div
@@ -131,22 +124,15 @@ export default async function LoginPage(props: {
         fontBrand.variable,
       )}
     >
-      {logo && isEmoji(logo) ? (
+      {logo && isEmoji(logo) && (
         <span className="text-6xl" aria-label="Logo" role="img">
           {logo}
         </span>
-      ) : (
-        <Image
-          alt="Logo"
-          width={100}
-          height={100}
-          className="relative mx-auto h-12 w-auto"
-          src={resolvedLogo}
-        />
       )}
       <h1 className="mt-6 text-center font-dashboard-heading text-3xl">
-        Authentication required
+        {siteName}
       </h1>
+      <p className="mt-2 text-sm text-stone-600">Authentication required</p>
 
       <div className="mt-8">
         <SiteLoginForm siteId={site.id} />

@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import { GoogleAnalytics } from '@next/third-parties/google';
 import clsx from 'clsx';
 import type { Metadata } from 'next';
@@ -123,7 +124,7 @@ export async function generateMetadata(props: {
   // (tRPC getConfig would throw without the visitor cookie).
   let cardSite = site;
   let siteConfig: SiteConfig | null;
-  if (site.privacyMode === 'PASSWORD') {
+  if (isRestricted(site.privacyMode)) {
     const { plan, dbConfig } = await loadProtectedCardSource(site.id);
     cardSite = { ...site, plan: plan ?? undefined };
     siteConfig = dbConfig;
@@ -350,6 +351,7 @@ export default async function PublicLayout(props: {
                 user: params.user,
                 project: params.project,
                 prefix: sitePrefix,
+                unoptimizedImages: isRestricted(site.privacyMode),
                 contentHide: siteConfig?.contentHide?.map((p) =>
                   p.startsWith('/') ? p : `/${p}`,
                 ),

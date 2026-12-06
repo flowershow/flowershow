@@ -155,6 +155,33 @@ export const fetchFile = async ({
   }
 };
 
+/** Restricted-site files up to this size stream through the app; larger ones redirect to a presigned URL. */
+export const RAW_STREAM_MAX_BYTES = 20 * 1024 * 1024;
+
+/** A file's body as a web stream plus its metadata, by full storage key; null when missing. */
+export const fetchFileStream = async (
+  key: string,
+): Promise<{
+  body: ReadableStream<Uint8Array>;
+  contentType: string | null;
+  contentLength: number | null;
+  etag: string | null;
+} | null> => {
+  try {
+    const response = await fetchS3Object(key);
+    if (!response.Body) return null;
+    return {
+      body: response.Body.transformToWebStream() as ReadableStream<Uint8Array>,
+      contentType: response.ContentType ?? null,
+      contentLength: response.ContentLength ?? null,
+      etag: response.ETag ?? null,
+    };
+  } catch (err) {
+    if (err instanceof NoSuchKey) return null;
+    throw err;
+  }
+};
+
 /** A site file's bytes (e.g. an image for a social card); null when missing or over `maxBytes`. */
 export const fetchFileBytes = async ({
   projectId,

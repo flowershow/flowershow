@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import { LlmsTxtParamsSchema } from '@flowershow/api-contract';
 import { Prisma } from '@prisma/client';
 import type { NextRequest } from 'next/server';
@@ -76,7 +77,7 @@ export async function GET(
     return notFound();
   }
 
-  const isPrivate = site.privacyMode === 'PASSWORD';
+  const isPrivate = isRestricted(site.privacyMode);
   const anonymous = isAnonymousSite(site);
   const headers: Record<string, string> = {
     'Content-Type': 'text/plain; charset=utf-8',

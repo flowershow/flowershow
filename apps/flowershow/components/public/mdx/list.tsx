@@ -5,7 +5,7 @@ import { PageMetadata } from '@/server/api/types';
 import { api } from '@/trpc/react';
 import ListComponentPagination from './list-pagination';
 import 'react-loading-skeleton/dist/skeleton.css';
-import Image from 'next/image';
+import Image from '@/components/public/site-image';
 import { useSearchParams } from 'next/navigation';
 
 type Slot = 'media' | 'eyebrow' | 'headline' | 'summary' | 'footnote';

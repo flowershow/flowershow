@@ -3,7 +3,7 @@ import FocusTrap from 'focus-trap-react';
 import { SearchIcon, XIcon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Highlight,
   Hits,
@@ -14,7 +14,7 @@ import {
   useInstantSearch,
 } from 'react-instantsearch';
 import { searchHitUrl } from '@/lib/resolve-link';
-import { searchClient } from '@/lib/typesense-client';
+import { createSearchClient } from '@/lib/typesense-client';
 import { useSite } from './site-context';
 
 interface SearchModalProps {
@@ -22,6 +22,7 @@ interface SearchModalProps {
 }
 
 export function SearchModal({ indexId }: SearchModalProps) {
+  const searchClient = useMemo(() => createSearchClient(), []);
   const [isMac, setIsMac] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
   const [showHits, setShowHits] = useState(false);

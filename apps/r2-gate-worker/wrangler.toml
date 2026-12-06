@@ -1,0 +1,31 @@
+name = "flowershow-r2-gate"
+main = "src/worker.js"
+compatibility_date = "2024-03-18"
+account_id = "83025b28472d6aa2bf5ae59f3724aa78"
+
+[observability]
+enabled = true
+
+# Top level: used by the tests.
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "flowershow-cloud-dev"
+
+[env.dev]
+[[env.dev.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "flowershow-cloud-dev"
+
+# Staging has no bucket hostname yet, so no route.
+[env.staging]
+[[env.staging.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "flowershow-cloud-staging"
+
+[env.production]
+routes = [{ pattern = "r2.flowershow.app/*", zone_name = "flowershow.app" }]
+
+[[env.production.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "flowershow-cloud"
+

@@ -53,6 +53,26 @@ test.describe('Password-protected site with a custom domain', () => {
     expect(url.pathname).toBe('/_login');
   });
 
+  test('restricted image on the custom domain: anonymous redirected to login', async ({
+    page,
+  }) => {
+    const res = await page.request.get('/assets/image.jpg', {
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(307);
+    expect(res.headers()['location']).toContain('/_login');
+  });
+
+  test('direct API image call on the custom domain returns 401 without the cookie', async ({
+    page,
+    baseURL,
+  }) => {
+    const res = await page.request.get(
+      `${baseURL}/api/raw/_domain/${PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN}/assets/image.jpg`,
+    );
+    expect(res.status()).toBe(401);
+  });
+
   test('custom.css on the custom domain is behind the login', async ({
     page,
   }) => {

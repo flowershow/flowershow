@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import { getContentType, isSiteChromeFile } from '@flowershow/core';
 import { type NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
@@ -7,7 +8,12 @@ import {
   rawHtmlSafetyHeaders,
 } from '@/lib/anon-site-safety';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
-import { fetchFile, generatePresignedGetUrl } from '@/lib/content-store';
+import {
+  RAW_STREAM_MAX_BYTES,
+  fetchFile,
+  fetchFileStream,
+  generatePresignedGetUrl,
+} from '@/lib/content-store';
 import {
   DERIVED_IMAGE_EXTENSIONS,
   derivedAssetR2Key,
@@ -20,6 +26,7 @@ import {
   customCssVersion,
   etagMatches,
 } from '@/lib/custom-css';
+import { restrictedFileHeaders } from '@/lib/raw-response-headers';
 import { hasSiteAccess, siteAccessSelect } from '@/lib/site-access';
 import { isSiteOwnHost, redirectToSiteOwnHost } from '@/lib/site-host';
 import prisma from '@/server/db';
@@ -32,8 +39,6 @@ const rawSiteSelect = {
   customDomain: true,
   customDomainLiveAt: true,
 } as const;
-
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp']);
 
 export async function GET(
   req: NextRequest,
@@ -85,14 +90,14 @@ export async function GET(
   // Images extracted from converted Word documents: `/_derived/...` maps to
   // `{siteId}/main/derived/...` (a reserved folder, never a raw file).
   if (isDerivedRequestPath(path)) {
-    return serveDerivedAsset({ site, path, headers: robotsHeaders });
+    return serveDerivedAsset({ req, site, path, headers: robotsHeaders });
   }
 
   const rawPath = path.join('/');
   const r2Key = `${site.id}/main/raw/${rawPath}`;
 
   const ext = rawPath.slice(rawPath.lastIndexOf('.') + 1).toLowerCase();
-  const isImage = IMAGE_EXTENSIONS.has(ext);
+  const restricted = isRestricted(site.privacyMode);
   const isHtml = getContentType(ext) === 'text/html'; // .html and .htm
 
   const encodedPath = path
@@ -108,9 +113,10 @@ export async function GET(
     return redirectToSiteOwnHost(site, `/${encodedPath}${req.nextUrl.search}`);
   }
 
-  // Non-image files on password-protected sites require a valid access cookie.
-  // Images are exempt so the Next.js image optimizer (server-side, no cookie) still works.
-  if (site.privacyMode === 'PASSWORD' && !isImage) {
+  // Every file on a restricted site (images included) requires a valid access
+  // cookie. Pages on restricted sites render images unoptimized, so the
+  // browser (which has the cookie) fetches them directly.
+  if (restricted) {
     const allowed = await hasSiteAccess(site, site.id, {
       session: null,
       headers: req.headers,
@@ -143,6 +149,7 @@ export async function GET(
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'X-Content-Type-Options': 'nosniff',
+          ...(restricted ? { 'Cache-Control': 'private, max-age=300' } : {}),
           ...robotsHeaders,
           ...rawHtmlSafetyHeaders(site),
         },
@@ -171,16 +178,57 @@ export async function GET(
     });
   }
 
-  // Password-protected sites: short-lived presigned URL.
-  // Images: presigned URL replaces cookie auth for the image optimizer.
-  // Non-images: cookie already verified above; presigned URL still limits URL sharing.
-  if (site.privacyMode === 'PASSWORD') {
-    const signedUrl = await generatePresignedGetUrl(r2Key, 300); // 5 minutes
-    const signedRes = NextResponse.redirect(signedUrl, 302);
-    for (const [k, v] of Object.entries(robotsHeaders)) {
-      signedRes.headers.set(k, v);
+  // Restricted sites: the cookie was verified above, so stream the file with
+  // private caching (a presigned redirect would hand out a shareable URL and
+  // a cross-origin fetch). Files over the size cap keep a short-lived
+  // presigned redirect instead, as do video and audio.
+  if (restricted) {
+    // Video and audio need byte ranges (Safari will not play without them),
+    // which streaming here does not support: use the presigned redirect.
+    const mime = getContentType(ext);
+    if (mime.startsWith('video/') || mime.startsWith('audio/')) {
+      const signedRes = NextResponse.redirect(
+        await generatePresignedGetUrl(r2Key, 300),
+        302,
+      );
+      for (const [k, v] of Object.entries(robotsHeaders)) {
+        signedRes.headers.set(k, v);
+      }
+      return signedRes;
     }
-    return signedRes;
+    const obj = await fetchFileStream(r2Key);
+    if (!obj) {
+      return NextResponse.json(
+        { error: 'Not found' },
+        { status: 404, headers: robotsHeaders },
+      );
+    }
+    if (
+      obj.contentLength !== null &&
+      obj.contentLength > RAW_STREAM_MAX_BYTES
+    ) {
+      void obj.body.cancel().catch(() => {});
+      const signedUrl = await generatePresignedGetUrl(r2Key, 300); // 5 minutes
+      const signedRes = NextResponse.redirect(signedUrl, 302);
+      for (const [k, v] of Object.entries(robotsHeaders)) {
+        signedRes.headers.set(k, v);
+      }
+      return signedRes;
+    }
+    // From the shared map, never the uploader-set object type.
+    const contentType = getContentType(ext);
+    return new NextResponse(obj.body, {
+      status: 200,
+      headers: {
+        'Content-Type': contentType,
+        ...(obj.etag ? { ETag: obj.etag } : {}),
+        ...(obj.contentLength !== null
+          ? { 'Content-Length': String(obj.contentLength) }
+          : {}),
+        ...restrictedFileHeaders(contentType),
+        ...robotsHeaders,
+      },
+    });
   }
 
   // Public sites: redirect to the R2 public domain (CDN-cached at edge).
@@ -211,18 +259,20 @@ export async function GET(
 
 /**
  * A `/_derived/{path}/{sha}/imageN.ext` request. Only extracted image types
- * are served (images skip the password cookie, as raw images do, so the image
- * optimizer works). The key is built from the site this route resolved, never
+ * are served. Restricted sites require the access cookie and stream the image
+ * (like any raw file). The key is built from the site this route resolved, never
  * from anything else in the request. The URL is keyed by the Word file's sha,
  * so its content never changes: no Blob `?v=` lookup, and the public redirect
  * is cached as immutable (not for expiring anonymous sites).
  */
 async function serveDerivedAsset({
+  req,
   site,
   path,
   headers: extraHeaders,
 }: {
-  site: {
+  req: NextRequest;
+  site: Parameters<typeof hasSiteAccess>[0] & {
     id: string;
     userId: string;
     privacyMode: string;
@@ -244,8 +294,39 @@ async function serveDerivedAsset({
   }
 
   let res: NextResponse;
-  if (site.privacyMode === 'PASSWORD') {
-    res = NextResponse.redirect(await generatePresignedGetUrl(key, 300), 302);
+  if (isRestricted(site.privacyMode)) {
+    const allowed = await hasSiteAccess(site, site.id, {
+      session: null,
+      headers: req.headers,
+    });
+    if (!allowed) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401, headers: extraHeaders },
+      );
+    }
+    const obj = await fetchFileStream(key);
+    if (!obj) return notFound();
+    if (
+      obj.contentLength !== null &&
+      obj.contentLength > RAW_STREAM_MAX_BYTES
+    ) {
+      void obj.body.cancel().catch(() => {});
+      res = NextResponse.redirect(await generatePresignedGetUrl(key, 300), 302);
+    } else {
+      const contentType = getContentType(ext);
+      res = new NextResponse(obj.body, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          ...(obj.etag ? { ETag: obj.etag } : {}),
+          ...(obj.contentLength !== null
+            ? { 'Content-Length': String(obj.contentLength) }
+            : {}),
+          ...restrictedFileHeaders(contentType),
+        },
+      });
+    }
   } else {
     const isSecure =
       env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
@@ -311,7 +392,7 @@ async function serveCustomCss({
   const version = customCssVersion(content);
   const versionMatches = req.nextUrl.searchParams.get('v') === version;
   // Password sites: browser cache only, never a shared cache.
-  const isPrivate = site.privacyMode === 'PASSWORD';
+  const isPrivate = isRestricted(site.privacyMode);
   const headers: Record<string, string> = {
     'Cache-Control': customCssCacheControl({
       versionMatches,

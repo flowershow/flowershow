@@ -1,3 +1,4 @@
+import { isRestricted } from '@/lib/privacy-mode';
 import {
   frontmatterTags,
   isConvertiblePath,
@@ -292,13 +293,13 @@ export async function generateMetadata(props: {
   // cards off there is no card to match, so skip the extra DB read.
   const cardsEnabled = isSocialCardsEnabled();
   const protectedSource =
-    cardsEnabled && site.privacyMode === 'PASSWORD'
+    cardsEnabled && isRestricted(site.privacyMode)
       ? await loadProtectedCardSource(site.id)
       : null;
 
   // The card's picture, resolved exactly as the /_og route does (same `v`).
   const cardImages =
-    cardsEnabled && site.privacyMode !== 'PASSWORD'
+    cardsEnabled && !isRestricted(site.privacyMode)
       ? await loadCardImages({ siteId: site.id, siteUrl, blob, siteConfig })
       : { pageImage: null, siteImage: null };
 
@@ -319,11 +320,10 @@ export async function generateMetadata(props: {
     title,
     description,
     icons: faviconUrl ? [{ url: faviconUrl }] : undefined,
-    // PASSWORD sites: og/twitter text is the site name and DB-config site
-    // description only (the HTML title/description above stay as they are).
+    // PASSWORD sites: og/twitter text is the site name only (the HTML title/description above stay as they are).
     ...buildSocialMetadata({
       ...socialText({
-        isProtected: site.privacyMode === 'PASSWORD',
+        isProtected: isRestricted(site.privacyMode),
         title,
         description,
         siteConfig: protectedSource ? protectedSource.dbConfig : siteConfig,
@@ -965,7 +965,7 @@ export default async function SitePage(props: {
       <PageActions
         markdownPath={markdownPath}
         markdownUrl={`${getSiteUrl(site)}${markdownPath}`}
-        showAiLinks={site.privacyMode !== 'PASSWORD'}
+        showAiLinks={!isRestricted(site.privacyMode)}
       />
     ) : undefined;
 

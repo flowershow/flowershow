@@ -7,6 +7,7 @@ async function Sitemap() {
 
   // Only the URL fields: this reads every site on each /sitemap.xml hit.
   const sites = await prisma.site.findMany({
+    where: { privacyMode: 'PUBLIC' },
     select: {
       customDomain: true,
       subdomain: true,

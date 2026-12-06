@@ -1,6 +1,6 @@
 import { tagToHref } from '@flowershow/core';
 import { CalendarIcon, ChevronRightIcon, ClockIcon } from 'lucide-react';
-import Image from 'next/image';
+import Image from '@/components/public/site-image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { Breadcrumb } from '@/lib/breadcrumbs';

@@ -1,13 +1,49 @@
 import { expectCustomCssLinked } from '../helpers/custom-css';
 import { expect, test } from '../helpers/fixtures';
 import {
+  FREE_SITE_SUBDOMAIN,
   PASSWORD_SITE,
+  PASSWORD_SITE_BASE_URL,
   PASSWORD_SITE_PASSWORD,
+  PASSWORD_SITE_SUBDOMAIN,
   TEST_USER,
 } from '../helpers/seed';
 
 test.describe('Password-protected site', () => {
   test.describe('unauthenticated', () => {
+    test('robots.txt disallows everything', async ({ page }) => {
+      const res = await page.request.get('/robots.txt');
+      const body = await res.text();
+      expect(body).toMatch(
+        /^# http:\/\/[^\n]+\nUser-agent: \*\nDisallow: \/\n$/,
+      );
+      expect(body).not.toContain('Sitemap:');
+    });
+
+    test('root sitemap omits the password site', async ({ page }) => {
+      const root =
+        process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? 'my.flowershow.local:3000';
+      const res = await page.request.get(`http://${root}/sitemap.xml`);
+      expect(res.ok()).toBe(true);
+      const body = await res.text();
+      expect(body).toContain(FREE_SITE_SUBDOMAIN);
+      expect(body).not.toContain(PASSWORD_SITE_SUBDOMAIN);
+    });
+
+    test('sign-in page is noindex and carries no description', async ({
+      page,
+    }) => {
+      const res = await page.goto('/_login');
+      expect(res?.headers()['x-robots-tag'] ?? '').toContain('noindex');
+      await expect(page.locator('meta[name="description"]')).toHaveCount(0);
+      await expect(page.locator('meta[property="og:description"]')).toHaveCount(
+        0,
+      );
+      await expect(
+        page.locator('meta[name="twitter:description"]'),
+      ).toHaveCount(0);
+    });
+
     test('page access redirects to login', async ({ page }) => {
       await page.goto('/');
       expect(page.url()).toContain('/_login');
@@ -43,9 +79,24 @@ test.describe('Password-protected site', () => {
       expect(response.status()).toBe(401);
     });
 
-    test('images are accessible without auth', async ({ page }) => {
-      const response = await page.request.get('/assets/image.jpg');
-      expect(response.status()).toBe(200);
+    test('restricted image behind the gate: anonymous redirected', async ({
+      page,
+    }) => {
+      const res = await page.request.get('/assets/image.jpg', {
+        maxRedirects: 0,
+      });
+      expect(res.status()).toBe(307);
+      expect(res.headers()['location']).toContain('/_login');
+    });
+
+    test('direct API image call returns 401 without the cookie', async ({
+      page,
+      baseURL,
+    }) => {
+      const res = await page.request.get(
+        `${baseURL}/api/raw/${TEST_USER.username}/${PASSWORD_SITE.projectName}/assets/image.jpg`,
+      );
+      expect(res.status()).toBe(401);
     });
 
     test('annotations API returns 404 without the access cookie', async ({
@@ -67,6 +118,20 @@ test.describe('Password-protected site', () => {
       expect(response.status()).toBe(200);
     });
 
+    test('login form ignores an external returnTo', async ({ page }) => {
+      await page.context().clearCookies();
+      await page.goto('/_login?returnTo=https%3A%2F%2Fexample.com%2F');
+      // By name, not label: getByLabel('Visitor password') never resolved in
+      // CI although the label is rendered (association after hydration to be
+      // checked separately, flowershow-dbg.20). The test is about returnTo.
+      await page.locator('input[name="password"]').fill(PASSWORD_SITE_PASSWORD);
+      await page.getByRole('button', { name: 'Login' }).click();
+      await expect(page).not.toHaveURL(/\/_login/);
+      expect(new URL(page.url()).host).toBe(
+        new URL(PASSWORD_SITE_BASE_URL).host,
+      );
+    });
+
     test('page is accessible', async ({ page }) => {
       await page.goto('/');
       expect(page.url()).not.toContain('/_login');
@@ -77,6 +142,16 @@ test.describe('Password-protected site', () => {
       const response = await page.goto('/basic-syntax.md');
       expect(page.url()).not.toContain('/_login');
       expect(response?.status()).toBe(200);
+    });
+
+    test('restricted image behind the gate: cookie streams privately', async ({
+      page,
+    }) => {
+      const res = await page.request.get('/assets/image.jpg');
+      expect(res.status()).toBe(200);
+      expect(res.headers()['content-type']).toContain('image/jpeg');
+      expect(res.headers()['cache-control']).toBe('private, max-age=300');
+      expect(res.headers()['x-content-type-options']).toBe('nosniff');
     });
 
     test('html raw file is accessible', async ({ page }) => {

@@ -16,7 +16,9 @@ vi.mock('@/lib/anonymous-user', async () => ({
 }));
 
 vi.mock('@/lib/content-store', () => ({
+  RAW_STREAM_MAX_BYTES: 20 * 1024 * 1024,
   fetchFile: vi.fn().mockResolvedValue(null),
+  fetchFileStream: vi.fn(),
   generatePresignedGetUrl: vi
     .fn()
     .mockResolvedValue('https://s3.example.com/presigned'),
@@ -30,7 +32,11 @@ vi.mock('@/lib/site-access', async (importOriginal) => {
 
 import { ANON_BANNER_ID, ANON_HTML_CSP } from '@/lib/anon-site-safety';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user-constants';
-import { fetchFile, generatePresignedGetUrl } from '@/lib/content-store';
+import {
+  fetchFile,
+  fetchFileStream,
+  generatePresignedGetUrl,
+} from '@/lib/content-store';
 import { customCssVersion } from '@/lib/custom-css';
 import { hasSiteAccess } from '@/lib/site-access';
 import prisma from '@/server/db';
@@ -71,8 +77,30 @@ const passwordSite = {
   customDomain: null,
 };
 
+// A stream result for a restricted-site file (what fetchFileStream resolves).
+function streamed(
+  text: string,
+  opts: Partial<{
+    contentType: string | null;
+    contentLength: number | null;
+    etag: string | null;
+  }> = {},
+) {
+  return {
+    body: new Response(text).body as ReadableStream<Uint8Array>,
+    contentType: 'image/png',
+    contentLength: text.length,
+    etag: '"abc"',
+    ...opts,
+  };
+}
+
+const fetchStreamMock = fetchFileStream as ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  fetchStreamMock.mockReset();
+  fetchStreamMock.mockImplementation(async () => streamed('bytes'));
 });
 
 describe('GET /api/raw — password gate', () => {
@@ -86,13 +114,117 @@ describe('GET /api/raw — password gate', () => {
     expect(generatePresignedGetUrl).not.toHaveBeenCalled();
   });
 
-  it('exempts images so the server-side image optimizer still works (no 401)', async () => {
+  it('blocks an image on a PASSWORD site with no access cookie (401)', async () => {
     findFirst.mockResolvedValue(passwordSite);
 
     const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
 
+    expect(res.status).toBe(401);
+    expect(fetchFileStream).not.toHaveBeenCalled();
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled();
+  });
+
+  it('streams an image to a visitor with access, privately cached', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+
+    const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
+
+    expect(res.status).toBe(200);
+    expect(fetchFileStream).toHaveBeenCalledWith('site-1/main/raw/cover.png');
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('etag')).toBe('"abc"');
+    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-security-policy')).toContain('sandbox');
+    expect(await res.text()).toBe('bytes');
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled();
+  });
+
+  it('404s a missing file on a PASSWORD site with access', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+    fetchStreamMock.mockResolvedValueOnce(null);
+
+    const res = await GET(makeReq('gone.png'), makeParams('gone.png'));
+
+    expect(res.status).toBe(404);
+  });
+
+  it('takes the content type from the shared map, not the object', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+    fetchStreamMock.mockResolvedValueOnce(
+      streamed('x', { contentType: 'text/html', etag: null }),
+    );
+
+    const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
+
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('etag')).toBeNull();
+  });
+
+  it('sends restricted video through the presigned redirect (byte ranges)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+
+    const res = await GET(makeReq('clip.mp4'), makeParams('clip.mp4'));
+
     expect(res.status).toBe(302);
-    expect(generatePresignedGetUrl).toHaveBeenCalled();
+    expect(generatePresignedGetUrl).toHaveBeenCalledWith(
+      'site-1/main/raw/clip.mp4',
+      300,
+    );
+    expect(fetchFileStream).not.toHaveBeenCalled();
+  });
+
+  it('blocks restricted video without access (401, no storage call)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+
+    const res = await GET(makeReq('clip.mp4'), makeParams('clip.mp4'));
+
+    expect(res.status).toBe(401);
+    expect(fetchFileStream).not.toHaveBeenCalled();
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled();
+  });
+
+  it('keeps the presigned redirect for files over the streaming cap', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+    fetchStreamMock.mockResolvedValueOnce(
+      streamed('x', { contentLength: 20 * 1024 * 1024 + 1 }),
+    );
+
+    const res = await GET(makeReq('big.pdf'), makeParams('big.pdf'));
+
+    expect(res.status).toBe(302);
+    expect(generatePresignedGetUrl).toHaveBeenCalledWith(
+      'site-1/main/raw/big.pdf',
+      300,
+    );
+  });
+
+  it('does not sandbox a streamed PDF', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+    fetchStreamMock.mockResolvedValueOnce(
+      streamed('%PDF', { contentType: 'application/octet-stream' }),
+    );
+
+    const res = await GET(makeReq('a.pdf'), makeParams('a.pdf'));
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-security-policy')).toBeNull();
+  });
+
+  it('keeps public-site images as an unchanged redirect', async () => {
+    findFirst.mockResolvedValue({ ...passwordSite, privacyMode: 'PUBLIC' });
+
+    const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toContain('s3.test.com');
+    expect(fetchFileStream).not.toHaveBeenCalled();
   });
 
   it('serves a public site without a cookie (redirect, not blocked)', async () => {
@@ -203,10 +335,11 @@ describe('GET /api/raw — anonymous sites', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
   });
 
-  it('marks the presigned redirect noindex for a password-protected anonymous site', async () => {
+  it('marks the streamed file noindex for a password-protected anonymous site', async () => {
     findFirst.mockResolvedValue({ ...anonSite, privacyMode: 'PASSWORD' });
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
     const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(200);
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
   });
 
@@ -435,14 +568,13 @@ describe('GET /api/raw — HTML is bound to the site own host', () => {
     }
   });
 
-  it('still serves password-site images via presigned URL from a non-site host', async () => {
+  it('gates password-site images on a non-site host too (401 without access)', async () => {
     findFirst.mockResolvedValue({ ...publicSite, privacyMode: 'PASSWORD' });
     const res = await GET(
       makeReq('cover.png', 'test.localhost'),
       makeParams('cover.png'),
     );
-    expect(res.status).toBe(302);
-    expect(generatePresignedGetUrl).toHaveBeenCalled();
+    expect(res.status).toBe(401);
   });
 
   it('non-HTML files on a non-site host only redirect to storage (never proxied)', async () => {
@@ -788,7 +920,7 @@ describe('GET /api/raw — derived (converted document) assets', () => {
     expect(findBlob).not.toHaveBeenCalled();
   });
 
-  it('serves a password site via a presigned URL of the derived key, not cached', async () => {
+  it('blocks a password site derived image without access (401)', async () => {
     findFirst.mockResolvedValue(passwordSite);
 
     const res = await GET(
@@ -796,11 +928,24 @@ describe('GET /api/raw — derived (converted document) assets', () => {
       derivedParams(),
     );
 
-    expect(res.status).toBe(302);
-    expect(generatePresignedGetUrl).toHaveBeenCalledWith(
-      'site-1/main/derived/My Notes/r.docx/abc/image1.png',
-      300,
+    expect(res.status).toBe(401);
+    expect(fetchFileStream).not.toHaveBeenCalled();
+  });
+
+  it('streams a password site derived image with access, privately cached', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+
+    const res = await GET(
+      makeReq('_derived/My%20Notes/r.docx/abc/image1.png'),
+      derivedParams(),
     );
+
+    expect(res.status).toBe(200);
+    expect(fetchFileStream).toHaveBeenCalledWith(
+      'site-1/main/derived/My Notes/r.docx/abc/image1.png',
+    );
+    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
     expect(res.headers.get('cache-control') ?? '').not.toMatch(/immutable/);
   });
 

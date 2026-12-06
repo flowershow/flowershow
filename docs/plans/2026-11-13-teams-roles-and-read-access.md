@@ -1,6 +1,6 @@
 # Teams next: roles and read access
 
-Status: logged, not started. Tracked in beads under epic `flowershow-dbg` (see the end). Follows [[2026-11-07-teams-phase1-site-collaborators-design]], which shipped owner + editor.
+Status: superseded on 2026-12-05 by [[2026-12-05-private-sites-roles-and-read-access-design]], which rechecks it against main. Originally: logged, not started, tracked in beads under epic `flowershow-dbg` (see the end). Follows [[2026-11-07-teams-phase1-site-collaborators-design]], which shipped owner + editor.
 
 ## Goal
 

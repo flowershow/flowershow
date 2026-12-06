@@ -1,0 +1,21 @@
+{
+  "name": "flowershow-r2-gate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker fronting r2.flowershow.app that refuses files of restricted sites",
+  "main": "src/worker.js",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --env dev",
+    "lint": "biome lint .",
+    "test": "vitest run --config vitest.config.js",
+    "deploy:production": "wrangler deploy --env production",
+    "deploy:staging": "wrangler deploy --env staging"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/workers-types": "^4.20260621.1",
+    "vitest": "catalog:",
+    "wrangler": "^4.149.0"
+  }
+}

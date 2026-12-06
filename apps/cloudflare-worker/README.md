@@ -9,6 +9,8 @@ A Cloudflare Worker that drives the Flowershow publish pipeline. It combines:
 - **HTTP endpoints** for triggering workflows and a dev-mode adapter for MinIO webhook events.
 - A **daily cron** that purges deleted sites from storage, database, and Typesense.
 
+The sibling worker [`apps/r2-gate-worker`](../r2-gate-worker/README.md) fronts the bucket's public hostname (`r2.flowershow.app`) and hides the files of password-protected sites; this worker only writes to the bucket.
+
 ## Architecture
 
 ### How a publish works

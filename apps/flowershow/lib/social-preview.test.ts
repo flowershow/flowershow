@@ -489,13 +489,14 @@ describe('socialText', () => {
     });
   });
 
-  it('uses only the site name and site description on PASSWORD sites', () => {
+  it('exposes the site name and no description on restricted sites', () => {
     const text = socialText({
       ...page,
       isProtected: true,
       siteConfig: { siteName: 'Garden', description: 'My notes' } as never,
     });
-    expect(text).toEqual({ title: 'Garden', description: 'My notes' });
+    expect(text).toEqual({ title: 'Garden', description: undefined });
+    expect(JSON.stringify(text)).not.toContain('My notes');
     expect(JSON.stringify(text)).not.toContain('Secret');
   });
 

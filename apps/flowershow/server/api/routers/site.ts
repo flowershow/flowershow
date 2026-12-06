@@ -23,6 +23,8 @@ import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
 } from '@/lib/site-create-limit';
+import { isRestricted } from '@/lib/privacy-mode';
+import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSiteTree } from '@/lib/build-site-tree';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
@@ -593,17 +595,40 @@ export const siteRouter = createTRPCRouter({
           });
         } else {
           const hash = await bcrypt.hash(input.password, 12);
-          await ctx.db.site.update({
-            where: { id: input.id },
-            data: {
-              privacyMode: 'PASSWORD',
-              accessPasswordHash: hash,
-              accessPasswordUpdatedAt: new Date(),
-              tokenVersion: {
-                increment: 1,
+          // Gate first: if the marker write fails nothing was written, and if the DB update
+          // then fails the files are just restricted early (fails closed).
+          try {
+            await setSiteRestricted(input.id, isRestricted('PASSWORD'));
+          } catch (e) {
+            console.error('Restricted-site marker write failed', e);
+            throw new TRPCError({
+              code: 'INTERNAL_SERVER_ERROR',
+              message: "Couldn't update file protection. Please try again.",
+            });
+          }
+          try {
+            await ctx.db.site.update({
+              where: { id: input.id },
+              data: {
+                privacyMode: 'PASSWORD',
+                accessPasswordHash: hash,
+                accessPasswordUpdatedAt: new Date(),
+                tokenVersion: { increment: 1 },
               },
-            },
-          });
+            });
+          } catch (err) {
+            // No compensating marker delete: on an already-protected site that would open the files.
+            if (!isRestricted(site.privacyMode)) {
+              console.error(
+                `DB/marker drift for site ${input.id}: run scripts/sync-restricted-site-markers.ts`,
+                err,
+              );
+            }
+            throw new TRPCError({
+              code: 'INTERNAL_SERVER_ERROR',
+              message: "Couldn't update file protection. Please try again.",
+            });
+          }
         }
       } else {
         await ctx.db.site.update({
@@ -615,6 +640,41 @@ export const siteRouter = createTRPCRouter({
           },
         });
       }
+
+      // On disable the DB is updated first, then the gate is opened. If that
+      // fails, restore the previous protection state so the gate and DB agree.
+      if (!input.enabled) {
+        try {
+          await setSiteRestricted(input.id, isRestricted('PUBLIC'));
+        } catch (e) {
+          console.error('Restricted-site marker write failed', e);
+          try {
+            await ctx.db.site.update({
+              where: { id: input.id },
+              data: {
+                privacyMode: site.privacyMode,
+                accessPasswordHash: site.accessPasswordHash,
+                accessPasswordUpdatedAt: site.accessPasswordUpdatedAt,
+                tokenVersion: site.tokenVersion,
+              },
+            });
+          } catch (err) {
+            console.error(
+              `DB/marker drift for site ${input.id}: run scripts/sync-restricted-site-markers.ts`,
+              err,
+            );
+          }
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: "Couldn't update file protection. Please try again.",
+          });
+        }
+      }
+
+      // Cached public branding must not outlive a change of protection.
+      revalidateTag(input.id);
+      revalidateTag(`${input.id}-branding`);
+
       const fresh = await ctx.db.site.findUnique({
         where: { id: input.id },
         select: fullSiteSelect,
@@ -1085,6 +1145,7 @@ export const siteRouter = createTRPCRouter({
               customDomain: true,
               subdomain: true,
               configJson: true,
+              privacyMode: true,
             },
           });
 
@@ -1093,6 +1154,17 @@ export const siteRouter = createTRPCRouter({
               code: 'NOT_FOUND',
               message: 'Site not found',
             });
+          }
+
+          // Restricted sites: title only, from DB config. No logo or favicon,
+          // and no content read from storage.
+          if (isRestricted(site.privacyMode)) {
+            const dbOnly = resolveSiteConfig(
+              (site.configJson ?? null) as SiteConfig | null,
+              null,
+              { siteId: site.id },
+            );
+            return { title: dbOnly?.title ?? null, logo: null, favicon: null };
           }
 
           const siteHostname =

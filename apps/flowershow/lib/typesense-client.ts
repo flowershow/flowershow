@@ -1,44 +1,60 @@
+'use client';
+
 import TypesenseInstantSearchAdapter from 'typesense-instantsearch-adapter';
-import { env } from '@/env.mjs';
 
-const typesenseInstantsearchAdapter = new TypesenseInstantSearchAdapter({
-  server: {
-    apiKey: env.NEXT_PUBLIC_TYPESENSE_CLIENT_API_KEY,
-    nodes: [
-      {
-        host: env.NEXT_PUBLIC_TYPESENSE_HOST,
-        port: parseInt(env.NEXT_PUBLIC_TYPESENSE_PORT),
-        protocol: env.NEXT_PUBLIC_TYPESENSE_PROTOCOL,
-      },
-    ],
-  },
-  // The following parameters are directly passed to Typesense's search API endpoint.
-  //  So you can pass any parameters supported by the search endpoint below.
-  //  query_by is required.
-  additionalSearchParameters: {
-    query_by: 'title,description,content',
-  },
-});
+/**
+ * Search client for the current site host. Queries go to the same-origin
+ * `/_search/multi_search` proxy (behind the site's password gate), never to
+ * Typesense directly, so there is no Typesense key in the browser. Call it in
+ * the browser only (it reads `window.location`), e.g. inside `useMemo`.
+ */
+export function createSearchClient() {
+  // SSR renders the modal too; the placeholder is never queried (no window,
+  // no search) and the client builds its own on hydration.
+  const { hostname, port, protocol } =
+    typeof window === 'undefined'
+      ? { hostname: 'localhost', port: '', protocol: 'http:' }
+      : window.location;
+  const https = protocol === 'https:';
+  const adapter = new TypesenseInstantSearchAdapter({
+    server: {
+      // Ignored by the proxy, which uses its own server-side key.
+      apiKey: 'proxy',
+      nodes: [
+        {
+          host: hostname,
+          port: port ? parseInt(port) : https ? 443 : 80,
+          protocol: protocol.replace(':', ''),
+          path: '/_search',
+        },
+      ],
+    },
+    // Only q, page and per_page reach Typesense; the proxy fixes the rest.
+    additionalSearchParameters: {
+      query_by: 'title,description,content',
+    },
+  });
 
-export const searchClient = {
-  ...typesenseInstantsearchAdapter.searchClient,
-  // This prevents initial requests to Typesense when query is empty
-  search(requests) {
-    if (requests.every(({ params }) => !params.query)) {
-      return Promise.resolve({
-        results: requests.map(() => ({
-          hits: [],
-          nbHits: 0,
-          nbPages: 0,
-          page: 0,
-          processingTimeMS: 0,
-          hitsPerPage: 0,
-          exhaustiveNbHits: false,
-          query: '',
-          params: '',
-        })),
-      });
-    }
-    return typesenseInstantsearchAdapter.searchClient.search(requests);
-  },
-};
+  return {
+    ...adapter.searchClient,
+    // This prevents initial requests when query is empty
+    search(requests) {
+      if (requests.every(({ params }) => !params?.query)) {
+        return Promise.resolve({
+          results: requests.map(() => ({
+            hits: [],
+            nbHits: 0,
+            nbPages: 0,
+            page: 0,
+            processingTimeMS: 0,
+            hitsPerPage: 0,
+            exhaustiveNbHits: false,
+            query: '',
+            params: '',
+          })),
+        });
+      }
+      return adapter.searchClient.search(requests);
+    },
+  };
+}
