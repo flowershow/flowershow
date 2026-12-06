@@ -73,7 +73,10 @@ function setup({ path = 'report.pdf', blobs = {}, respond } = {}) {
       return blobs.others ?? [];
     }
   });
-  const typesense = { deleteDocument: vi.fn(async () => {}) };
+  const typesense = {
+    deleteDocument: vi.fn(async () => {}),
+    upsertDocument: vi.fn(async () => {}),
+  };
   const create = vi.fn(async () => {});
   const env = { DOC_CONVERSION_WORKFLOW: { create } };
   const run = () =>
@@ -129,6 +132,47 @@ describe('processFilePage', () => {
     expect(publishFileUpdates(queries)).toHaveLength(1);
   });
 
+  test('a new PDF is searchable by title before its text is extracted', async () => {
+    const order = [];
+    const { run, typesense, create } = setup({ path: 'Q3_report.pdf' });
+    typesense.upsertDocument.mockImplementation(async () => {
+      order.push('upsert');
+    });
+    create.mockImplementation(async () => {
+      order.push('workflow');
+    });
+    await run();
+    expect(typesense.upsertDocument).toHaveBeenCalledWith(
+      SITE,
+      expect.objectContaining({
+        id: 'blob-new',
+        title: 'Q3 report',
+        content: '',
+        path: 'Q3_report.pdf',
+      }),
+    );
+    expect(order).toEqual(['upsert', 'workflow']);
+  });
+
+  test('a page that lost its address gets no search document', async () => {
+    const { run, typesense } = setup({
+      blobs: { holders: [{ path: 'report.md' }] },
+    });
+    await run();
+    expect(typesense.upsertDocument).not.toHaveBeenCalled();
+  });
+
+  test('a re-upload with a new sha replaces the search document with a title-only one', async () => {
+    const { run, typesense } = setup({
+      blobs: { self: { id: 'blob-old', sha: 'old', metadata: { title: 'x' } } },
+    });
+    await run();
+    expect(typesense.upsertDocument).toHaveBeenCalledWith(
+      SITE,
+      expect.objectContaining({ id: 'blob-new', content: '' }),
+    );
+  });
+
   test('a re-upload with a new sha deletes the old search document first', async () => {
     const order = [];
     const { run, typesense, create } = setup({
@@ -155,6 +199,8 @@ describe('processFilePage', () => {
     await run();
     expect(metadataOf(upserts(queries)[0])).toEqual(metadata);
     expect(typesense.deleteDocument).not.toHaveBeenCalled();
+    // Extracted text stays indexed until the workflow re-adds it.
+    expect(typesense.upsertDocument).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(1);
   });
 

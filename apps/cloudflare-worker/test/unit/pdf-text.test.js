@@ -8,6 +8,12 @@ import {
 import scannedB64 from '../fixtures/pdf/scanned.b64.js';
 import textB64 from '../fixtures/pdf/text.b64.js';
 
+vi.mock('../../src/utils.js', async (orig) => ({
+  ...(await orig()),
+  captureError: vi.fn(async () => {}),
+}));
+const { captureError } = await import('../../src/utils.js');
+
 const SITE = 'site-1';
 const PATH = 'docs/Q3_report-final.pdf';
 const KEY = `${SITE}/main/raw/${PATH}`;
@@ -69,6 +75,25 @@ describe('extractPdfText', () => {
   test('a scanned PDF has no text and does not throw', async () => {
     const { text } = await extractPdfText(SCANNED_PDF.slice());
     expect(text).toBe('');
+  });
+});
+
+describe('indexPdfText with a corrupt PDF', () => {
+  test('reports the parse failure and returns instead of throwing (no retry)', async () => {
+    captureError.mockClear();
+    const garbage = new TextEncoder().encode('this is not a pdf at all');
+    const { run, queries, typesense } = setup({ bytes: garbage });
+    await expect(run()).resolves.toBeUndefined();
+    expect(captureError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        siteId: SITE,
+        path: PATH,
+        source: 'worker_pdf_text',
+      }),
+    );
+    expect(queries.some((q) => q.text.startsWith('UPDATE "Blob"'))).toBe(false);
+    expect(typesense.upsertDocument).not.toHaveBeenCalled();
   });
 });
 

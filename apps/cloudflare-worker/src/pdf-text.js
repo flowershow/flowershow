@@ -7,6 +7,7 @@ import { humanisedTitle } from './file-page.js';
 import { computeGitBlobSha } from './github.js';
 import { indexInTypesense, revalidateSite } from './queue-consumer.js';
 import { readFileBytes } from './storage.js';
+import { captureError } from './utils.js';
 
 /** Largest PDF we extract text from. */
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
@@ -76,7 +77,22 @@ export async function indexPdfText({
   }
   if ((await computeGitBlobSha(bytes)) !== sha) return;
 
-  const { text, title: pdfTitle } = await extractPdfText(bytes);
+  let extracted;
+  try {
+    extracted = await extractPdfText(bytes);
+  } catch (err) {
+    // A corrupt or encrypted PDF will fail the same way on every retry: keep
+    // the page (and its title-only search entry) and report it.
+    await captureError(env, {
+      siteId,
+      path,
+      error_message: err?.message,
+      error_name: err?.name,
+      source: 'worker_pdf_text',
+    });
+    return;
+  }
+  const { text, title: pdfTitle } = extracted;
   const title = sensibleTitle(pdfTitle) ?? humanisedTitle(path);
   const patch = { title };
   if (text) patch.description = firstWords(text, MAX_DESCRIPTION_CHARS);

@@ -8,6 +8,7 @@ import { pageRank } from '@flowershow/core';
 import { hashGitBlobStream } from './github.js';
 import {
   computeAppPath,
+  indexInTypesense,
   removeFromTypesense,
   sha1Hex,
   updatePublishFile,
@@ -94,6 +95,22 @@ export async function processFilePage({
     return;
   }
   await claimAddress({ sql, typesense, env, siteId, appPath: slug, path });
+  // Findable by title right away, so a PDF whose text is never extracted
+  // (over the size cap, a scan, a failure) is still in search. A re-publish of
+  // the same bytes keeps its existing document, text included. The old
+  // document is deleted above only to be replaced here; the explicit delete
+  // keeps it from lingering if this upsert fails.
+  if (!existing || existing.sha !== sha) {
+    await indexInTypesense({
+      typesense,
+      env,
+      siteId,
+      blobId,
+      path,
+      body: '',
+      metadata: { title: humanisedTitle(path) },
+    });
+  }
   await updatePublishFile(sql, publishId, path, 'success');
 
   if (path.toLowerCase().endsWith('.pdf')) {

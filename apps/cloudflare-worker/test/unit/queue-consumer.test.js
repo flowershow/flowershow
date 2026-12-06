@@ -1363,6 +1363,35 @@ test('handleMessage - a .pdf is stored as a page with its file-name title and st
   expect(create.mock.calls[0][0].params.kind).toBe('pdf-text');
 });
 
+test('handleMessage - a canvas demotes a PDF at the same address', async () => {
+  const { sql, queries } = createRecordingSql();
+  const baseSql = sql;
+  const wrapped = (strings, ...values) => {
+    const text = strings.join('?').replace(/\s+/g, ' ').trim();
+    if (text.startsWith('SELECT id, path FROM "Blob"')) {
+      queries.push({ text, values });
+      return [{ id: 'pdf-1', path: 'x.pdf' }];
+    }
+    return baseSql(strings, ...values);
+  };
+  wrapped.begin = async (fn) => fn(wrapped);
+  const { typesense, calls } = createTypesenseMock();
+  const msg = putMessage('x.canvas');
+
+  await handleMessage({
+    msg,
+    storage: createR2Storage('{"nodes":[],"edges":[]}'),
+    sql: wrapped,
+    typesense,
+    env: {},
+  });
+
+  const demote = queries.find((q) => q.text.startsWith('UPDATE "Blob"'));
+  expect(demote.text).toContain('app_path = NULL, metadata = NULL');
+  expect(demote.values).toEqual(['pdf-1']);
+  expect(calls.deleted).toContainEqual({ siteId: 'site-1', id: 'pdf-1' });
+});
+
 test('handleMessage - a published Markdown page demotes a PDF at the same address', async () => {
   const { sql, queries } = createRecordingSql();
   const baseSql = sql;

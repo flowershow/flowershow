@@ -119,6 +119,8 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
     if (!isMarkdownPage(path)) {
       try {
         await processNonMarkdownFile({
+          typesense,
+          env,
           storage,
           sql,
           siteId,
@@ -503,6 +505,8 @@ export async function indexMarkdownPage({
 }
 
 async function processNonMarkdownFile({
+  typesense,
+  env,
   storage,
   sql,
   siteId,
@@ -539,6 +543,15 @@ async function processNonMarkdownFile({
       size,
       width,
       height,
+    });
+    // A canvas is a page: it outranks a PDF at the same address.
+    await claimAddress({
+      sql,
+      typesense,
+      env,
+      siteId,
+      appPath: computeAppPath(path),
+      path,
     });
     await updatePublishFile(sql, publishId, path, 'success');
   } catch (e) {
