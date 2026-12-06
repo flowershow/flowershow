@@ -6,7 +6,9 @@ import {
   resetRolesSiteMembers,
   ROLES_ADMIN,
   ROLES_ADMIN_2,
+  ROLES_ADMIN_PAT,
   ROLES_EDITOR,
+  ROLES_EDITOR_PAT,
   ROLES_SITE,
   TEST_USER,
 } from '../helpers/seed';
@@ -127,14 +129,17 @@ test.describe('as an editor', () => {
     ).not.toBe(true);
   });
 
-  test('cannot change annotation settings over REST with the session cookie', async ({
-    page,
-  }) => {
+  test('cannot change annotation settings over REST', async ({ page }) => {
+    // REST takes a bearer token (or the site's owner cookie), not the
+    // dashboard session, so call it as a PAT holder.
     const res = await page.request.patch(
       `${CLOUD}/api/sites/id/${ROLES_SITE.id}/annotations/settings`,
-      { data: { annotations: false } },
+      {
+        headers: { authorization: `Bearer ${ROLES_EDITOR_PAT}` },
+        data: { annotations: false },
+      },
     );
-    expect([401, 403]).toContain(res.status());
+    expect(res.status()).toBe(403);
     expect(
       (await getPrisma().site.findUnique({ where: { id: ROLES_SITE.id } }))
         ?.configJson,
@@ -162,6 +167,33 @@ test.describe('as an admin', () => {
     await expect.poll(() => memberRole(ROLES_EDITOR.id)).toBe('ADMIN');
   });
 
+  test("can change an editor's role and annotation settings (positive controls)", async ({
+    page,
+  }) => {
+    // If these fail, the refusals elsewhere in this file prove nothing (a
+    // wrong tRPC path or a bad token is refused too).
+    const res = await trpcMutation(page, 'siteMember.setRole', {
+      siteId: ROLES_SITE.id,
+      userId: ROLES_EDITOR.id,
+      role: 'ADMIN',
+    });
+    expect(res).toEqual({ status: 200, code: undefined });
+    expect(await memberRole(ROLES_EDITOR.id)).toBe('ADMIN');
+
+    const rest = await page.request.patch(
+      `${CLOUD}/api/sites/id/${ROLES_SITE.id}/annotations/settings`,
+      {
+        headers: { authorization: `Bearer ${ROLES_ADMIN_PAT}` },
+        data: { annotations: false },
+      },
+    );
+    expect(rest.status()).toBe(200);
+    expect(
+      (await getPrisma().site.findUnique({ where: { id: ROLES_SITE.id } }))
+        ?.configJson,
+    ).toMatchObject({ annotations: false });
+  });
+
   test('admin calls that must be refused', async ({ page }) => {
     expect(
       (
@@ -180,6 +212,25 @@ test.describe('as an admin', () => {
         })
       ).code,
     ).toBe('FORBIDDEN');
+    expect(
+      (
+        await trpcMutation(page, 'siteMember.setRole', {
+          siteId: ROLES_SITE.id,
+          userId: ROLES_ADMIN.id,
+          role: 'EDITOR',
+        })
+      ).code,
+    ).toBe('FORBIDDEN');
+    // The owner has no member row.
+    expect(
+      (
+        await trpcMutation(page, 'siteMember.setRole', {
+          siteId: ROLES_SITE.id,
+          userId: TEST_USER.id,
+          role: 'EDITOR',
+        })
+      ).code,
+    ).toBe('NOT_FOUND');
     refused(
       await trpcMutation(page, 'site.update', {
         id: ROLES_SITE.id,
@@ -189,6 +240,8 @@ test.describe('as an admin', () => {
     );
     refused(await trpcMutation(page, 'site.delete', { id: ROLES_SITE.id }));
     expect(await memberRole(ROLES_ADMIN_2.id)).toBe('ADMIN');
+    expect(await memberRole(ROLES_ADMIN.id)).toBe('ADMIN');
+    expect(await memberRole(TEST_USER.id)).toBeUndefined();
     const site = await getPrisma().site.findUnique({
       where: { id: ROLES_SITE.id },
     });

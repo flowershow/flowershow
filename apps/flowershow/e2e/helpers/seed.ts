@@ -19,7 +19,13 @@ import {
   pageSlugFromPath,
   tagIdentity,
 } from '@flowershow/core';
-import { LinkType, Plan, PrismaClient, SiteMemberRole } from '@prisma/client';
+import {
+  LinkType,
+  Plan,
+  PrismaClient,
+  SiteMemberRole,
+  TokenType,
+} from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { filePathToSlug } from './file-path-to-slug';
 import { extractImageDimensions, parseMarkdown } from './processing-utils';
@@ -133,9 +139,30 @@ const ROLES_MEMBERS: ReadonlyArray<{
   { user: ROLES_EDITOR, role: SiteMemberRole.EDITOR },
 ];
 
+// Personal access tokens (plaintext; only the SHA-256 hash is stored, as
+// lib/cli-auth.ts hashToken does) for REST calls as the roles site's editor and
+// first admin. Annotation settings over REST accept a bearer token or the
+// site-scoped owner cookie, never the dashboard session. Test database only.
+export const ROLES_EDITOR_PAT = 'fs_pat_e2e_roles_editor_token';
+export const ROLES_ADMIN_PAT = 'fs_pat_e2e_roles_admin_token';
+
+const ROLES_PATS = [
+  {
+    id: 'e2e-roles-editor-pat-id',
+    userId: ROLES_EDITOR.id,
+    token: ROLES_EDITOR_PAT,
+  },
+  {
+    id: 'e2e-roles-admin-pat-id',
+    userId: ROLES_ADMIN.id,
+    token: ROLES_ADMIN_PAT,
+  },
+];
+
 /**
  * Put the roles site back as seeded: the three members with their roles, no
- * pending invites, no custom domain. Run before each site-roles test.
+ * pending invites, no custom domain, annotations on. Run before each
+ * site-roles test.
  */
 export async function resetRolesSiteMembers(): Promise<void> {
   const db = getPrisma();
@@ -149,7 +176,7 @@ export async function resetRolesSiteMembers(): Promise<void> {
   await db.siteInvite.deleteMany({ where: { siteId: ROLES_SITE.id } });
   await db.site.update({
     where: { id: ROLES_SITE.id },
-    data: { customDomain: null },
+    data: { customDomain: null, configJson: { annotations: true } },
   });
 }
 
@@ -716,6 +743,18 @@ export async function seed(): Promise<void> {
       configJson: { annotations: true },
     },
   });
+  for (const { id, userId, token } of ROLES_PATS) {
+    await db.accessToken.deleteMany({ where: { id } });
+    await db.accessToken.create({
+      data: {
+        id,
+        userId,
+        type: TokenType.PAT,
+        name: 'e2e site roles',
+        token: crypto.createHash('sha256').update(token).digest('hex'),
+      },
+    });
+  }
   await resetRolesSiteMembers();
 
   // 6. Upload fixtures to MinIO and create Blob records for all sites
@@ -742,6 +781,9 @@ export async function teardown(): Promise<void> {
   const db = getPrisma();
   // Deleting the user cascades to sites and blobs
   await db.user.delete({ where: { id: TEST_USER.id } }).catch(() => {});
+  await db.accessToken
+    .deleteMany({ where: { id: { in: ROLES_PATS.map((t) => t.id) } } })
+    .catch(() => {});
   for (const { user } of ROLES_MEMBERS) {
     await db.user.delete({ where: { id: user.id } }).catch(() => {});
   }
