@@ -34,9 +34,18 @@ test('PDF download', async ({ request, basePath }) => {
 test('PDF page fits a 390px viewport', async ({ page, basePath }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${basePath}/PDFs/Annual+Report`);
-  const canvas = page.locator('.react-pdf__Page canvas').first();
-  await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.width).toBeLessThanOrEqual(390);
+  // react-pdf re-renders the canvas when the width changes, so re-query on
+  // every poll instead of holding an element that may detach.
+  await expect
+    .poll(
+      async () => {
+        const box = await page
+          .locator('.react-pdf__Page canvas')
+          .first()
+          .boundingBox();
+        return box !== null && box.width > 0 && box.width <= 390;
+      },
+      { timeout: 15000, message: 'PDF canvas renders and fits 390px' },
+    )
+    .toBe(true);
 });
