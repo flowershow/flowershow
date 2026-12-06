@@ -42,7 +42,7 @@ const fake = (ct) => ({
 
 describe('responseHeaders', () => {
   it('sandboxes everything but PDFs, uses a one-hour TTL and CORS', () => {
-    const h = responseHeaders(fake('text/html'), );
+    const h = responseHeaders(fake('text/html'));
     expect(h.get('Content-Security-Policy')).toBe(SANDBOX_CSP);
     expect(h.get('X-Content-Type-Options')).toBe('nosniff');
     expect(h.get('ETag')).toBe('"abc"');

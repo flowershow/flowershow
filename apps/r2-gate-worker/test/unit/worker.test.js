@@ -30,6 +30,7 @@ describe('r2 gate worker', () => {
     const r = await get('/priv/main/raw/a.md');
     expect(r.status).toBe(404);
     expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('access-control-allow-origin')).toBe('*');
     expect(await r.text()).toBe('Not found');
   });
   it('404s encoded variants of a restricted site key', async () => {
@@ -68,7 +69,9 @@ describe('r2 gate worker', () => {
     expect(r.status).toBe(204);
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
     expect(r.headers.get('access-control-allow-methods')).toBe('GET, HEAD, OPTIONS');
-    expect(r.headers.get('access-control-allow-headers')).toBe('Range, If-None-Match, If-Modified-Since, Content-Type');
+    expect(r.headers.get('access-control-allow-headers')).toBe(
+      'Range, If-None-Match, If-Modified-Since, If-Match, If-Unmodified-Since, If-Range, Content-Type',
+    );
     expect(r.headers.get('access-control-max-age')).toBe('86400');
   });
   it('404s legacy raw/ objects of a restricted site under other branches', async () => {

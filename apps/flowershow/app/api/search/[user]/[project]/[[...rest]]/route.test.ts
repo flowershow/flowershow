@@ -127,12 +127,18 @@ describe('POST /api/search/[user]/[project]/multi_search', () => {
   it('400 for a body with no searches', async () => {
     const res = await POST(req({}), params());
     expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe('bad_request');
+    expect(typeof body.error_description).toBe('string');
     expect(perform).not.toHaveBeenCalled();
   });
 
   it('400 for invalid JSON', async () => {
     const res = await POST(req('{nope'), params());
     expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe('bad_request');
+    expect(typeof body.error_description).toBe('string');
     expect(perform).not.toHaveBeenCalled();
   });
 

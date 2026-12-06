@@ -3,7 +3,12 @@ import { failedPreconditionStatus, parseObjectPath, responseHeaders } from './ga
 const text = (body, status, cacheControl, extra = {}) =>
   new Response(body, {
     status,
-    headers: { 'Content-Type': 'text/plain', 'Cache-Control': cacheControl, ...extra },
+    headers: {
+      'Content-Type': 'text/plain',
+      'Cache-Control': cacheControl,
+      'Access-Control-Allow-Origin': '*',
+      ...extra,
+    },
   });
 
 export default {
@@ -15,7 +20,7 @@ export default {
         headers: {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          'Access-Control-Allow-Headers': 'Range, If-None-Match, If-Modified-Since, Content-Type',
+          'Access-Control-Allow-Headers': 'Range, If-None-Match, If-Modified-Since, If-Match, If-Unmodified-Since, If-Range, Content-Type',
           'Access-Control-Max-Age': '86400',
         },
       });

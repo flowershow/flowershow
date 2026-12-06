@@ -79,7 +79,7 @@ export async function hasSiteAccess(
 
 /**
  * Throws UNAUTHORIZED unless the caller may access a PASSWORD-protected site.
- * Non-PASSWORD sites, the owner, and holders of a valid site-access cookie pass.
+ * PUBLIC sites, the owner, and holders of a valid site-access cookie pass; unknown modes are denied.
  */
 export async function assertSiteAccess(
   site: { privacyMode: string; tokenVersion: number; userId: string } | null,
