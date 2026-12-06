@@ -72,6 +72,12 @@ describe('r2 gate worker', () => {
   it('gate runs before the cache: restricting a cached site 404s immediately', async () => {
     await env.BUCKET.put('pub2/main/raw/a.md', 'x', { httpMetadata: { contentType: 'text/markdown' } });
     expect((await get('/pub2/main/raw/a.md')).status).toBe(200);
+    let hit;
+    for (let i = 0; i < 20 && !hit; i++) {
+      hit = await caches.default.match('https://r2.flowershow.app/pub2/main/raw/a.md');
+      if (!hit) await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(hit).toBeTruthy();
     await env.RESTRICTED_SITES.put('pub2', '1');
     const r = await get('/pub2/main/raw/a.md');
     expect(r.status).toBe(404);
@@ -109,6 +115,10 @@ describe('r2 gate worker', () => {
     expect(r.status).toBe(412);
     const ok = await get('/pub/main/raw/a.md?x=5', { headers: { 'If-None-Match': etag } });
     expect(ok.status).toBe(304);
+    const both = await get('/pub/main/raw/a.md?x=6', {
+      headers: { 'If-Match': '"nope"', 'If-None-Match': etag },
+    });
+    expect(both.status).toBe(412);
   });
   it('HEAD returns headers and Content-Length, no body', async () => {
     const r = await get('/pub/main/raw/a.md', { method: 'HEAD' });

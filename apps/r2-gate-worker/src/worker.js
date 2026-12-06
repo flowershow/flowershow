@@ -1,17 +1,10 @@
-import { parseObjectPath, responseHeaders } from './gate.js';
+import { failedPreconditionStatus, parseObjectPath, responseHeaders } from './gate.js';
 
 const text = (body, status, cacheControl, extra = {}) =>
   new Response(body, {
     status,
     headers: { 'Content-Type': 'text/plain', 'Cache-Control': cacheControl, ...extra },
   });
-
-/** 412 when only If-Match / If-Unmodified-Since failed, else 304. */
-export function failedPreconditionStatus(h) {
-  const unsafe = h.has('If-Match') || h.has('If-Unmodified-Since');
-  const safe = h.has('If-None-Match') || h.has('If-Modified-Since');
-  return unsafe && !safe ? 412 : 304;
-}
 
 export default {
   async fetch(request, env, ctx) {

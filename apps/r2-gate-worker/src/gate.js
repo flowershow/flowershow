@@ -36,3 +36,8 @@ export function responseHeaders(object, { versioned }) {
   );
   return headers;
 }
+
+/** 412 when If-Match / If-Unmodified-Since was sent (evaluated first, RFC 9110), else 304. */
+export function failedPreconditionStatus(h) {
+  return h.has('If-Match') || h.has('If-Unmodified-Since') ? 412 : 304;
+}
