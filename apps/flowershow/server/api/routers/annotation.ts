@@ -1,4 +1,4 @@
-import { canManageSite, siteAuthzSelect } from '@/lib/site-authz';
+import { canPublishToSite, siteAuthzSelect } from '@/lib/site-authz';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { applyAnnotationsBulk } from '@/lib/annotations/bulk';
@@ -23,7 +23,7 @@ async function managedSite(ctx: Ctx, siteId: string) {
       user: { select: { username: true } },
     },
   });
-  if (!site || !canManageSite(ctx.session.user.id, site))
+  if (!site || !canPublishToSite(ctx.session.user.id, site))
     throw notFound('Site');
   return { ...site, id: siteId };
 }
@@ -38,7 +38,7 @@ async function managedAnnotation(ctx: Ctx, id: string) {
       site: { select: siteAuthzSelect(ctx.session.user.id) },
     },
   });
-  if (!annotation || !canManageSite(ctx.session.user.id, annotation.site)) {
+  if (!annotation || !canPublishToSite(ctx.session.user.id, annotation.site)) {
     throw notFound('Annotation');
   }
   return annotation;

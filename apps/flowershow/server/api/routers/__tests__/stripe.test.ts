@@ -53,7 +53,7 @@ const sharedSite = {
   id: 'site-1',
   userId: 'owner-1',
   plan: 'PREMIUM',
-  members: [{ userId: 'editor-1' }],
+  members: [{ userId: 'editor-1', role: 'ADMIN' }],
   user: { id: 'owner-1', email: 'o@x.org' },
   subscription: {
     stripeSubscriptionId: 'sub_1',

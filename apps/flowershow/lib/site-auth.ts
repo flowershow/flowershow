@@ -1,6 +1,7 @@
 import {
   PREMIUM_REQUIRED,
   PREMIUM_REQUIRED_MESSAGE,
+  roleAllows,
   siteAuthzSelect,
   siteRole,
   type SiteRole,
@@ -39,15 +40,28 @@ const deny = (
 });
 
 /**
- * The 403 for a caller whose role does not let them manage the site, or null
- * when they may. A lapsed editor gets `premium_required` so clients can say
- * why, rather than a bare "forbidden" or "not found".
+ * The 403 for a caller whose role does not allow `need`, or null when it does.
+ * A lapsed member gets `premium_required` so clients can say why, and a
+ * publisher asking for an admin action is told who can do it, rather than a
+ * bare "forbidden" or "not found".
  */
-export function siteAccessDenied(role: SiteRole | null): NextResponse | null {
-  if (role === 'owner' || role === 'editor') return null;
-  if (role === 'lapsed_editor') {
+export function siteAccessDenied(
+  role: SiteRole | null,
+  need: 'publish' | 'admin' = 'publish',
+): NextResponse | null {
+  if (roleAllows(role, need)) return null;
+  if (role === 'lapsed') {
     return NextResponse.json(
       { error: PREMIUM_REQUIRED, message: PREMIUM_REQUIRED_MESSAGE },
+      { status: 403 },
+    );
+  }
+  if (need === 'admin' && roleAllows(role, 'publish')) {
+    return NextResponse.json(
+      {
+        error: 'forbidden',
+        message: 'Only the site owner or an admin can do this',
+      },
       { status: 403 },
     );
   }
@@ -58,7 +72,7 @@ export function siteAccessDenied(role: SiteRole | null): NextResponse | null {
 }
 
 /**
- * Authorize a request against one site. Accepts the CLI/PAT token of the site owner or of an editor on a Premium site,
+ * Authorize a request against one site. Accepts the CLI/PAT token of the site owner or of a member who may publish (editor or admin) on a Premium site,
  * or a site-scoped claim token (fs_claim_…) for that same anonymous, unexpired site.
  */
 export async function authorizeSiteRequest(

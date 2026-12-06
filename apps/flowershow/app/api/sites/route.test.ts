@@ -254,7 +254,7 @@ describe('GET /api/sites', () => {
         _count: { blobs: 2 },
         userId: 'bob-1',
         plan: 'PREMIUM',
-        members: [{ userId: 'ada-1' }],
+        members: [{ userId: 'ada-1', role: 'ADMIN' }],
         user: { username: 'bob' },
       },
     ]);

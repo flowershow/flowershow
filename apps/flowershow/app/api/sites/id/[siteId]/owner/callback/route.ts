@@ -1,4 +1,4 @@
-import { canManageSite, siteAuthzSelect } from '@/lib/site-authz';
+import { canPublishToSite, siteAuthzSelect } from '@/lib/site-authz';
 import { type NextRequest } from 'next/server';
 import { consumeOwnerCode } from '@/lib/site-owner-code';
 import {
@@ -73,7 +73,7 @@ export async function GET(
     where: { id: siteId },
     select: { id: true, ...siteAuthzSelect(userId) },
   });
-  if (!site || !canManageSite(userId, site)) return failed(returnPath);
+  if (!site || !canPublishToSite(userId, site)) return failed(returnPath);
 
   const token = await signOwnerToken({ siteId: site.id, userId, host });
   return new Response(null, {

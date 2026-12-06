@@ -1584,8 +1584,8 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
 });
 
 describe('POST /api/sites/id/[siteId]/sync editor access', () => {
-  const editor = { userId: 'ed-1' };
-  const site = (plan: string, members: { userId: string }[]) =>
+  const editor = { userId: 'ed-1', role: 'ADMIN' as const };
+  const site = (plan: string, members: { userId: string; role: string }[]) =>
     ({ id: SITE_ID, userId: 'owner-1', plan, members }) as any;
   const newFile = { files: [{ path: 'new.md', size: 100, sha: 'abc' }] };
 

@@ -608,8 +608,8 @@ describe('DELETE /api/sites/id/[siteId]/files', () => {
 });
 
 describe('editor access (files)', () => {
-  const editor = { userId: 'ed-1' };
-  const site = (plan: string, members: { userId: string }[]) =>
+  const editor = { userId: 'ed-1', role: 'ADMIN' as const };
+  const site = (plan: string, members: { userId: string; role: string }[]) =>
     ({ id: SITE_ID, userId: 'owner-1', plan, members }) as any;
 
   beforeEach(() => {
@@ -671,7 +671,10 @@ describe('editor access (files)', () => {
     expect(prisma.site.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );

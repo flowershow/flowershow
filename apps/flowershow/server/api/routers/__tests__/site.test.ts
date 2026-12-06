@@ -475,7 +475,7 @@ function createCallerAs(
 }
 
 const sharedSite = (plan: 'FREE' | 'PREMIUM' = 'PREMIUM') =>
-  makeSite({ plan, members: [{ userId: 'editor-1' }] });
+  makeSite({ plan, members: [{ userId: 'editor-1', role: 'ADMIN' }] });
 
 function createAuthenticatedCaller(mockDb: ReturnType<typeof createMockDb>) {
   return appRouter.createCaller({
@@ -1449,7 +1449,10 @@ describe('site.getById authorization', () => {
     expect(db.site.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          members: { where: { userId: 'user-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'user-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
@@ -2630,7 +2633,9 @@ describe('site.setPasswordProtection marker', () => {
     const prev = makeSite({ plan: 'PREMIUM' });
     const db = createMockDb({ site: prev });
     (db.site as any).update = vi.fn(async () => prev);
-    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(
+      new Error('marker store down'),
+    );
     const c = createCallerAs(db, 'user-1');
     await expect(
       c.site.setPasswordProtection({
@@ -2675,7 +2680,9 @@ describe('site.setPasswordProtection marker', () => {
     const prev = protectedSite();
     const db = createMockDb({ site: prev });
     (db.site as any).update = vi.fn(async () => prev);
-    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(
+      new Error('marker store down'),
+    );
     const c = createCallerAs(db, 'user-1');
     await expect(
       c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
@@ -2698,7 +2705,9 @@ describe('site.setPasswordProtection marker', () => {
       .fn()
       .mockResolvedValueOnce(prev)
       .mockRejectedValueOnce(new Error('prisma: secret detail'));
-    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('marker store down'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(
+      new Error('marker store down'),
+    );
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const c = createCallerAs(db, 'user-1');
     await expect(

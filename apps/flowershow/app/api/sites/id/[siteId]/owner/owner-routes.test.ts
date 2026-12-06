@@ -41,7 +41,7 @@ const SITE = {
 const EDITED = {
   ...SITE,
   plan: 'PREMIUM' as const,
-  members: [{ userId: 'ed-1' }],
+  members: [{ userId: 'ed-1', role: 'ADMIN' }],
 };
 const CANNOT_MANAGE = 'You are signed in, but you cannot manage this site.';
 const params = (siteId = 'site-1') => ({
@@ -124,7 +124,10 @@ describe('GET owner/authorize (cloud)', () => {
     expect(siteFind).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
@@ -315,7 +318,10 @@ describe('GET owner/me (editors)', () => {
       expect.objectContaining({
         where: { id: 'site-1' },
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );

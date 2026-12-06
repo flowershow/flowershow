@@ -17,7 +17,7 @@ import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
 } from '@/lib/site-create-limit';
-import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
+import { restRole, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
@@ -334,10 +334,7 @@ export async function GET(request: NextRequest) {
       updatedAt: site.updatedAt.toISOString(),
       createdAt: site.createdAt.toISOString(),
       // Never null here: the query only returns sites the caller owns or edits.
-      role:
-        siteRole(auth.userId, site) === 'owner'
-          ? ('owner' as const)
-          : ('editor' as const),
+      role: restRole(siteRole(auth.userId, site) ?? 'editor'),
       owner: { username: site.user.username },
     }));
 

@@ -9,7 +9,7 @@ vi.mock('@/lib/cli-auth', () => ({ validateAccessToken: vi.fn() }));
 import { validateAccessToken } from '@/lib/cli-auth';
 import prisma from '@/server/db';
 import { ANONYMOUS_USER_ID, generateSiteClaimToken } from './anonymous-user';
-import { authorizeSiteRequest } from './site-auth';
+import { authorizeSiteRequest, siteAccessDenied } from './site-auth';
 
 const findUnique = prisma.site.findUnique as ReturnType<typeof vi.fn>;
 const validate = validateAccessToken as ReturnType<typeof vi.fn>;
@@ -182,7 +182,7 @@ describe('authorizeSiteRequest', () => {
       id: 'site-1',
       userId: 'u1',
       plan: 'PREMIUM',
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' }],
     });
     expect(await authorizeSiteRequest(req('fs_pat_x'), 'site-1')).toEqual(
       expect.objectContaining({ ok: true, kind: 'user', userId: 'ed-1' }),
@@ -190,7 +190,10 @@ describe('authorizeSiteRequest', () => {
     expect(findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
@@ -202,7 +205,7 @@ describe('authorizeSiteRequest', () => {
       id: 'site-1',
       userId: 'u1',
       plan: 'FREE',
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' }],
     });
     const r = await authorizeSiteRequest(req('fs_pat_x'), 'site-1');
     expect(r.ok).toBe(false);
@@ -225,4 +228,73 @@ describe('authorizeSiteRequest', () => {
     const r = await authorizeSiteRequest(req('fs_pat_x'), 'site-1');
     expect(!r.ok && (await r.response.json()).error).toBe('forbidden');
   });
+});
+
+describe('siteAccessDenied', () => {
+  it('lapsed admin gets premium_required', async () => {
+    const r = siteAccessDenied('lapsed');
+    expect(r?.status).toBe(403);
+    expect((await r!.json()).error).toBe('premium_required');
+    const a = siteAccessDenied('lapsed', 'admin');
+    expect(a?.status).toBe(403);
+    expect((await a!.json()).error).toBe('premium_required');
+  });
+
+  it('owner and admin pass publish and admin', () => {
+    for (const role of ['owner', 'admin'] as const) {
+      expect(siteAccessDenied(role)).toBeNull();
+      expect(siteAccessDenied(role, 'publish')).toBeNull();
+      expect(siteAccessDenied(role, 'admin')).toBeNull();
+    }
+  });
+
+  it('editor passes publish, is refused admin', async () => {
+    expect(siteAccessDenied('editor')).toBeNull();
+    const r = siteAccessDenied('editor', 'admin');
+    expect(r?.status).toBe(403);
+    expect(await r!.json()).toEqual({
+      error: 'forbidden',
+      message: 'Only the site owner or an admin can do this',
+    });
+  });
+
+  it('viewer and commenter are refused publish', async () => {
+    for (const role of ['viewer', 'commenter'] as const) {
+      const r = siteAccessDenied(role);
+      expect(r?.status).toBe(403);
+      expect(await r!.json()).toEqual({
+        error: 'forbidden',
+        message: 'You do not have access to this site',
+      });
+    }
+  });
+
+  it('no role is refused with forbidden', async () => {
+    const r = siteAccessDenied(null, 'admin');
+    expect(r?.status).toBe(403);
+    expect((await r!.json()).error).toBe('forbidden');
+  });
+});
+
+describe('authorizeSiteRequest by stored role', () => {
+  it.each([
+    ['EDITOR', true],
+    ['ADMIN', true],
+    ['COMMENTER', false],
+    ['VIEWER', false],
+  ] as const)(
+    '%s member of a Premium site: publish allowed = %s',
+    async (role, ok) => {
+      validate.mockResolvedValue({ userId: 'm-1' });
+      findUnique.mockResolvedValue({
+        id: 'site-1',
+        userId: 'u1',
+        plan: 'PREMIUM',
+        members: [{ userId: 'm-1', role }],
+      });
+      const r = await authorizeSiteRequest(req('fs_pat_x'), 'site-1');
+      expect(r.ok).toBe(ok);
+      if (!r.ok) expect((await r.response.json()).error).toBe('forbidden');
+    },
+  );
 });

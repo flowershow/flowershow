@@ -81,7 +81,7 @@ function makeDb({
           ...site,
           members: members
             .filter((m) => m.userId === callerFilter)
-            .map((m) => ({ userId: m.userId })),
+            .map((m) => ({ userId: m.userId, role: m.role ?? 'ADMIN' })),
         };
       }),
     },

@@ -499,7 +499,7 @@ describe('realMcpDeps', () => {
       findSite.mockResolvedValue({
         userId: 'owner',
         plan: 'PREMIUM',
-        members: [{ userId: 'u1' }],
+        members: [{ userId: 'u1', role: 'ADMIN' }],
       });
       await expect(
         realMcpDeps().listFiles('u1', 'site-1'),
@@ -510,7 +510,7 @@ describe('realMcpDeps', () => {
       findSite.mockResolvedValue({
         userId: 'owner',
         plan: 'FREE',
-        members: [{ userId: 'u1' }],
+        members: [{ userId: 'u1', role: 'ADMIN' }],
       });
       await expect(
         realMcpDeps().readFile('u1', 'site-1', 'index.md'),

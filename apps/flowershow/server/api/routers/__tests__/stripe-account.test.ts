@@ -565,7 +565,7 @@ describe('stripe.getSiteBillingStatus', () => {
     userId: 'owner-1',
     plan: 'PREMIUM',
     planSource: 'ACCOUNT',
-    members: [{ userId: 'editor-1' }],
+    members: [{ userId: 'editor-1', role: 'ADMIN' }],
     ...over,
   });
   const dbFor = (site: unknown, account: unknown = null) => {

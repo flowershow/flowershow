@@ -1,4 +1,4 @@
-import { canManageSite, siteAuthzSelect } from '@/lib/site-authz';
+import { canPublishToSite, siteAuthzSelect } from '@/lib/site-authz';
 import { type NextRequest } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { env } from '@/env.mjs';
@@ -79,7 +79,7 @@ export async function GET(
   });
   // Same answer for "no such site" and "not yours": don't confirm site ids.
   // Owners and Premium editors get the site-host cookie (a lapsed editor doesn't).
-  if (!site || !canManageSite(userId, site)) {
+  if (!site || !canPublishToSite(userId, site)) {
     return text(403, 'You are signed in, but you cannot manage this site.');
   }
   const origin = getSiteOwnOrigin(site);

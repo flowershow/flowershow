@@ -1,4 +1,8 @@
-import { canManageSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
+import {
+  canPublishToSite,
+  isSiteOwner,
+  siteAuthzSelect,
+} from '@/lib/site-authz';
 import type { AccountPlan } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -602,12 +606,12 @@ export const stripeRouter = createTRPCRouter({
       const userId = ctx.session.user.id;
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        select: { planSource: true, ...siteAuthzSelect(userId) },
+        select: siteAuthzSelect(userId),
       });
       if (!site) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
       }
-      if (!canManageSite(userId, site)) {
+      if (!canPublishToSite(userId, site)) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized' });
       }
       if (!isSiteOwner(userId, site)) return null;

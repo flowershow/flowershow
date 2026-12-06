@@ -52,7 +52,7 @@ const ROW = {
 
 function makeDb(
   owner = 'user-1',
-  { plan = 'FREE', members = [] as { userId: string }[] } = {},
+  { plan = 'FREE', members = [] as { userId: string; role: string }[] } = {},
 ) {
   return {
     site: {
@@ -100,7 +100,7 @@ describe('annotation router', () => {
   it('lets an editor of a Premium site list annotations', async () => {
     const db = makeDb('owner-1', {
       plan: 'PREMIUM',
-      members: [{ userId: 'user-1' }],
+      members: [{ userId: 'user-1', role: 'ADMIN' }],
     });
     await expect(
       caller(db).annotation.listForSite({ siteId: 'site-1' }),
@@ -109,7 +109,10 @@ describe('annotation router', () => {
       expect.objectContaining({
         select: expect.objectContaining({
           plan: true,
-          members: { where: { userId: 'user-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'user-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
@@ -118,7 +121,7 @@ describe('annotation router', () => {
   it('denies an editor once the site is no longer Premium', async () => {
     const db = makeDb('owner-1', {
       plan: 'FREE',
-      members: [{ userId: 'user-1' }],
+      members: [{ userId: 'user-1', role: 'ADMIN' }],
     });
     await expect(
       caller(db).annotation.listForSite({ siteId: 'site-1' }),

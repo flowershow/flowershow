@@ -1,4 +1,4 @@
-import { canManageSite, type SiteAuthzFields } from '@/lib/site-authz';
+import { canPublishToSite, type SiteAuthzFields } from '@/lib/site-authz';
 import { jwtVerify, SignJWT } from 'jose';
 import { env } from '@/env.mjs';
 import { normalizeHost } from '@/lib/site-host';
@@ -139,7 +139,7 @@ export async function getSiteManagerFromRequest(
   });
   if (!userId) return null;
   const site = await loadSite(userId);
-  return canManageSite(userId, site) ? userId : null;
+  return canPublishToSite(userId, site) ? userId : null;
 }
 
 /**

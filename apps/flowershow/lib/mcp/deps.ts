@@ -20,6 +20,7 @@ import {
   PREMIUM_REQUIRED,
   PREMIUM_REQUIRED_MESSAGE,
   isSiteOwner,
+  roleAllows,
   siteAuthzSelect,
   siteRole,
 } from '@/lib/site-authz';
@@ -98,21 +99,21 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 /**
- * Throw unless the user may manage the site. Missing and someone else's site
- * get the same 404, so the tools can't be used to probe which sites exist.
- * An editor of a lapsed site is told so (403 premium_required): they already
- * know the site exists.
+ * Throw unless the user may publish to the site. Missing and someone else's
+ * site get the same 404, so the tools can't be used to probe which sites
+ * exist. A member of a lapsed site is told so (403 premium_required): they
+ * already know the site exists.
  */
-async function assertCanManage(userId: string, siteId: string) {
+async function assertCanPublish(userId: string, siteId: string) {
   const site = await prisma.site.findUnique({
     where: { id: siteId },
     select: siteAuthzSelect(userId),
   });
   const role = siteRole(userId, site);
-  if (role === 'lapsed_editor') {
+  if (role === 'lapsed') {
     throw new ApiError(403, PREMIUM_REQUIRED, PREMIUM_REQUIRED_MESSAGE);
   }
-  if (role !== 'owner' && role !== 'editor') {
+  if (!roleAllows(role, 'publish')) {
     throw new ApiError(
       404,
       'not_found',
@@ -347,7 +348,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
     },
 
     async listFiles(userId, siteId) {
-      await assertCanManage(userId, siteId);
+      await assertCanPublish(userId, siteId);
       // Same view of the site as the sync route diffs against.
       const { existingBlobs } = await loadServerFileState(siteId);
       return existingBlobs
@@ -360,7 +361,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
     },
 
     async readFile(userId, siteId, path) {
-      await assertCanManage(userId, siteId);
+      await assertCanPublish(userId, siteId);
       const notFound = new ApiError(
         404,
         'not_found',

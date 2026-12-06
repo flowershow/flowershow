@@ -242,7 +242,7 @@ describe('GET /api/sites/:username/:projectname — authenticated lookup', () =>
     userId: 'owner-1',
     user: { id: 'owner-1', username: 'bob' },
     plan: 'PREMIUM',
-    members: [{ userId: 'ed-1' }],
+    members: [{ userId: 'ed-1', role: 'ADMIN' }],
   };
   const EXTENDED = {
     id: 'site-1',
@@ -275,7 +275,10 @@ describe('GET /api/sites/:username/:projectname — authenticated lookup', () =>
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );

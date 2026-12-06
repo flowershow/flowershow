@@ -13,7 +13,7 @@ import {
   normalizeInviteEmail,
 } from '@/lib/site-invites';
 import {
-  canManageSite,
+  canPublishToSite,
   isSiteOwner,
   siteAuthzSelect,
   siteRole,
@@ -55,7 +55,7 @@ async function loadManagedSite(ctx: Ctx, siteId: string, userId: string) {
       ...siteAuthzSelect(userId),
     },
   });
-  if (!site || !canManageSite(userId, site)) throw notFound();
+  if (!site || !canPublishToSite(userId, site)) throw notFound();
   return site;
 }
 
@@ -533,7 +533,7 @@ export const siteMemberRouter = createTRPCRouter({
       return { ok: true as const };
     }),
 
-  // Any member may leave, regardless of plan, so no canManageSite check here.
+  // Any member may leave, whatever their role and the plan, so no role check here.
   leave: protectedProcedure
     .input(z.object({ siteId: idInput }))
     .mutation(async ({ ctx, input }) => {
@@ -544,7 +544,7 @@ export const siteMemberRouter = createTRPCRouter({
       });
       // Owners are not members; they cannot "leave" their own site.
       const role = siteRole(userId, site);
-      if (!site || (role !== 'editor' && role !== 'lapsed_editor')) {
+      if (!site || role === null || role === 'owner') {
         throw notFound();
       }
       await ctx.db.siteMember.deleteMany({
