@@ -23,6 +23,22 @@ export function parseObjectPath(pathname) {
   return { key: segments.join('/'), siteId: segments[0], gated: segments[1] !== 'assets' };
 }
 
+export const MAX_CACHE_SECONDS = 3600;
+
+/**
+ * The object's own Cache-Control when it is exactly what uploads write (`max-age=N, must-revalidate`,
+ * N = 0 or 300) with N at most an hour, else `public, max-age=3600`. An allowlist, not a parser:
+ * presigned uploads do not sign Cache-Control, so the stored value is client-chosen and could add
+ * s-maxage or stale-* directives. Vercel's image optimizer keeps its copy for the upstream max-age,
+ * so the cap bounds how long a file fetched while a site was public stays reachable; it also covers
+ * derived objects stored as a year, immutable. ?v= still busts the CDN.
+ */
+export function cappedCacheControl(value) {
+  const match = /^max-age=(\d+), must-revalidate$/.exec(value ?? '');
+  if (match && Number(match[1]) <= MAX_CACHE_SECONDS) return value;
+  return `public, max-age=${MAX_CACHE_SECONDS}`;
+}
+
 /** Headers for an R2 object response (ADR 0013 sandbox headers plus caching). */
 export function responseHeaders(object) {
   const headers = new Headers();
@@ -34,9 +50,7 @@ export function responseHeaders(object) {
   if (headers.get('Content-Type').split(';')[0].trim().toLowerCase() !== 'application/pdf') {
     headers.set('Content-Security-Policy', SANDBOX_CSP);
   }
-  // One hour: Vercel's image optimizer keeps its copy for the upstream max-age, so this bounds how
-  // long an image fetched while a site was public stays reachable. ?v= still busts the CDN.
-  headers.set('Cache-Control', 'public, max-age=3600');
+  headers.set('Cache-Control', cappedCacheControl(headers.get('Cache-Control')));
   headers.set('Access-Control-Allow-Origin', '*');
   headers.set('Access-Control-Expose-Headers', 'Content-Range, Content-Length, ETag, Accept-Ranges');
   return headers;
