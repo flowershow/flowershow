@@ -24,9 +24,9 @@ The app fails closed in production: `setPasswordProtection` refuses to change a 
 ### After merge
 
 4. `pnpm deploy:production`. Because the route is `r2.flowershow.app/*` on zone `flowershow.app`, the Worker takes over from the bucket's custom domain.
-5. Run the reconciliation script (`apps/flowershow/scripts/sync-restricted-sites-kv.ts`) so every existing restricted site is in the namespace.
+5. Run the reconciliation script (`apps/flowershow/scripts/sync-restricted-sites-kv.ts`) so every existing restricted site is in the namespace (can run before deploying the Worker).
 6. Verify with the `curl` checks below.
-7. Create a Typesense search-only key (`documents:search` on the site collection) and set `TYPESENSE_SEARCH_API_KEY` in Vercel. Then delete the old public search key.
+7. Create a Typesense search-only key (`documents:search` on all collections, since each site is its own collection) and set `TYPESENSE_SEARCH_API_KEY` in Vercel. Then delete the old public search key.
 8. Switch off the bucket's `r2.dev` public URL, otherwise it bypasses the Worker.
 
 The Transform Rules from ADR 0013 can stay (the Worker overwrites them with identical values) or be removed once the Worker's headers are verified.
@@ -35,7 +35,7 @@ Staging (`pnpm deploy:staging`) has no route because the staging bucket has no h
 
 ## Caching and restricting a site
 
-The restricted check runs before the Worker's own cache, so once a site is in KV its files return 404 straight away. Responses are `public` (1 hour, or 1 year immutable for `?v=` URLs), so a browser or shared proxy that fetched a file while the site was still public can keep serving it until its TTL runs out. Only files fetched before the switch are affected. We keep `public` because the Cache API does not store `private` responses, so switching would remove edge caching for every public file.
+The Worker checks KV before its own cache, but KV propagation takes up to about a minute, so a newly restricted site's files can still be served for that long to someone who knows the site id and a path. Responses are `public` (1 hour, or 1 year immutable for `?v=` URLs), so a browser or shared proxy that fetched a file while the site was still public can keep serving it until its TTL runs out. Only files fetched before the switch are affected. We keep `public` because the Cache API does not store `private` responses, so switching would remove edge caching for every public file.
 
 ## Verify
 
