@@ -213,7 +213,8 @@ async function acceptInviteRow(
         data: {
           siteId: invite.siteId,
           userId,
-          role: 'EDITOR',
+          // Today's editor is the new admin; PR 1 lets the inviter choose.
+          role: 'ADMIN',
           invitedBy: invite.invitedBy,
         },
       });
@@ -451,6 +452,8 @@ export const siteMemberRouter = createTRPCRouter({
             email,
             tokenHash: hashInviteToken(token),
             invitedBy: userId,
+            // Today's editor is the new admin; PR 1 lets the inviter choose.
+            role: 'ADMIN',
             expiresAt,
           },
           select: { id: true, email: true, expiresAt: true },
