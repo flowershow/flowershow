@@ -603,17 +603,29 @@ export const siteRouter = createTRPCRouter({
               message: "Couldn't update file protection. Please try again.",
             });
           }
-          await ctx.db.site.update({
-            where: { id: input.id },
-            data: {
-              privacyMode: 'PASSWORD',
-              accessPasswordHash: hash,
-              accessPasswordUpdatedAt: new Date(),
-              tokenVersion: {
-                increment: 1,
+          try {
+            await ctx.db.site.update({
+              where: { id: input.id },
+              data: {
+                privacyMode: 'PASSWORD',
+                accessPasswordHash: hash,
+                accessPasswordUpdatedAt: new Date(),
+                tokenVersion: { increment: 1 },
               },
-            },
-          });
+            });
+          } catch (err) {
+            // No compensating KV delete: on an already-protected site that would open the files.
+            if (!isRestricted(site.privacyMode)) {
+              console.error(
+                `DB/KV drift for site ${input.id}: run scripts/sync-restricted-sites-kv.ts`,
+                err,
+              );
+            }
+            throw new TRPCError({
+              code: 'INTERNAL_SERVER_ERROR',
+              message: "Couldn't update file protection. Please try again.",
+            });
+          }
         }
       } else {
         await ctx.db.site.update({

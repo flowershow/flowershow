@@ -2626,6 +2626,32 @@ describe('site.setPasswordProtection KV', () => {
     expect((db.site as any).update).not.toHaveBeenCalled();
   });
 
+  it('enable: a DB failure after the KV write logs drift, hides the error and does not delete the key', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    (db.site as any).update = vi
+      .fn()
+      .mockRejectedValue(new Error('prisma: secret detail'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({
+        id: 'site-1',
+        enabled: true,
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      'DB/KV drift for site site-1: run scripts/sync-restricted-sites-kv.ts',
+      expect.any(Error),
+    );
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    errSpy.mockRestore();
+  });
+
   it('reverts the DB when the KV write fails on disable', async () => {
     const prev = protectedSite();
     const db = createMockDb({ site: prev });
