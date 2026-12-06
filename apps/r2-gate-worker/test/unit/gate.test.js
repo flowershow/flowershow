@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isRestricted, VERDICT_TTL_MS, verdicts, parseObjectPath, responseHeaders, SANDBOX_CSP } from '../../src/gate.js';
+import {
+  cappedCacheControl,
+  isRestricted,
+  VERDICT_TTL_MS,
+  verdicts,
+  parseObjectPath,
+  responseHeaders,
+  SANDBOX_CSP,
+} from '../../src/gate.js';
 
 describe('parseObjectPath', () => {
   it('splits a raw key', () =>
@@ -60,6 +68,21 @@ describe('responseHeaders', () => {
     expect(responseHeaders(fake('')).get('Content-Type')).toBe(
       'application/octet-stream',
     ));
+});
+
+describe('cappedCacheControl', () => {
+  it('keeps an upload max-age of an hour or less', () => {
+    expect(cappedCacheControl('max-age=0, must-revalidate')).toBe('max-age=0, must-revalidate');
+    expect(cappedCacheControl('max-age=300, must-revalidate')).toBe('max-age=300, must-revalidate');
+    expect(cappedCacheControl('max-age=3600')).toBe('max-age=3600');
+  });
+  it('caps longer, immutable or missing values at an hour', () => {
+    expect(cappedCacheControl('max-age=31536000, immutable')).toBe('public, max-age=3600');
+    expect(cappedCacheControl('max-age=3601')).toBe('public, max-age=3600');
+    expect(cappedCacheControl('max-age=60, immutable')).toBe('public, max-age=3600');
+    expect(cappedCacheControl('s-maxage=10')).toBe('public, max-age=3600');
+    expect(cappedCacheControl(null)).toBe('public, max-age=3600');
+  });
 });
 
 describe('isRestricted verdict cache', () => {

@@ -61,6 +61,13 @@ describe('r2 gate worker', () => {
     const r = await get('/pub/main/raw/a.md?v=abc');
     expect(r.headers.get('cache-control')).toBe('public, max-age=3600');
   });
+  it("keeps the object's own short Cache-Control", async () => {
+    await env.BUCKET.put('pub/main/raw/img.png', 'png', {
+      httpMetadata: { contentType: 'image/png', cacheControl: 'max-age=300, must-revalidate' },
+    });
+    const r = await get('/pub/main/raw/img.png');
+    expect(r.headers.get('cache-control')).toBe('max-age=300, must-revalidate');
+  });
   it('GET carries CORS headers', async () => {
     const r = await get('/pub/main/raw/a.md?cors=1');
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
