@@ -46,6 +46,12 @@ const memberChanged = () =>
     message: "That member's role just changed. Reload and try again.",
   });
 
+const alreadyMember = () =>
+  new TRPCError({
+    code: 'CONFLICT',
+    message: 'That person is already a member. Change their role in the list.',
+  });
+
 const pendingInviteConflict = () =>
   new TRPCError({
     code: 'CONFLICT',
@@ -61,8 +67,12 @@ const MAX_INVITER_NAME = 80;
  * paid site's admins get through; everyone else, including editors and
  * lapsed members, gets NOT_FOUND.
  */
-async function loadSiteForMembers(ctx: Ctx, siteId: string, userId: string) {
-  const site = await ctx.db.site.findUnique({
+async function loadSiteForMembers(
+  db: Prisma.TransactionClient,
+  siteId: string,
+  userId: string,
+) {
+  const site = await db.site.findUnique({
     where: { id: siteId },
     select: {
       id: true,
@@ -77,13 +87,47 @@ async function loadSiteForMembers(ctx: Ctx, siteId: string, userId: string) {
 }
 
 /** A member's current row. The owner has none, so targeting the owner is NOT_FOUND. */
-async function loadMember(ctx: Ctx, siteId: string, userId: string) {
-  const member = await ctx.db.siteMember.findUnique({
+async function loadMember(
+  db: Prisma.TransactionClient,
+  siteId: string,
+  userId: string,
+) {
+  const member = await db.siteMember.findUnique({
     where: { siteId_userId: { siteId, userId } },
     select: { userId: true, role: true },
   });
   if (!member) throw notAMember();
   return member;
+}
+
+type SiteForMembers = Awaited<ReturnType<typeof loadSiteForMembers>>;
+
+/**
+ * Run a change to another member with the caller's own right re-read inside
+ * the same serializable transaction as the write. An admin demoted or
+ * removed concurrently, or a target changed concurrently, cannot slip
+ * through: Postgres aborts one side (P2034), reported as CONFLICT.
+ */
+async function withMemberAuthority<T>(
+  ctx: Ctx,
+  siteId: string,
+  callerId: string,
+  fn: (tx: Prisma.TransactionClient, loaded: SiteForMembers) => Promise<T>,
+): Promise<T> {
+  try {
+    return await ctx.db.$transaction(
+      async (tx) => fn(tx, await loadSiteForMembers(tx, siteId, callerId)),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2034'
+    ) {
+      throw memberChanged();
+    }
+    throw err;
+  }
 }
 
 const inviteSelect = {
@@ -159,9 +203,20 @@ async function checkInvite(
   if (invite.expiresAt.getTime() <= Date.now()) return { state: 'expired' };
   if (isSiteOwner(userId, invite.site)) return { state: 'owner' };
   if (!getEntitlements(invite.site).isPaid) return { state: 'lapsed' };
+  if (
+    !caller?.email ||
+    normalizeInviteEmail(caller.email) !== normalizeInviteEmail(invite.email)
+  ) {
+    return { state: 'email_mismatch' };
+  }
+  // Only a verified email counts. A linked Google account is not enough: Google
+  // may not have verified the address on it.
+  if (!caller.emailVerified) return { state: 'email_untrusted' };
 
   // The invite's role must be within what its inviter may grant *now*: an
   // admin who was demoted or removed since cannot still hand out access.
+  // Checked only after the email matches, because accept deletes the invite
+  // on this state and a stray token holder must not be able to do that.
   const inviterRow = await db.siteMember.findUnique({
     where: {
       siteId_userId: { siteId: invite.siteId, userId: invite.invitedBy },
@@ -176,15 +231,6 @@ async function checkInvite(
     return { state: 'inviter_lost_access' };
   }
 
-  if (
-    !caller?.email ||
-    normalizeInviteEmail(caller.email) !== normalizeInviteEmail(invite.email)
-  ) {
-    return { state: 'email_mismatch' };
-  }
-  // Only a verified email counts. A linked Google account is not enough: Google
-  // may not have verified the address on it.
-  if (!caller.emailVerified) return { state: 'email_untrusted' };
   const member = await db.siteMember.findUnique({
     where: { siteId_userId: { siteId: invite.siteId, userId } },
     select: { role: true },
@@ -428,7 +474,7 @@ export const siteMemberRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
       const { site, role } = await loadSiteForMembers(
-        ctx,
+        ctx.db,
         input.siteId,
         userId,
       );
@@ -486,7 +532,7 @@ export const siteMemberRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
       const { site, role: callerRole } = await loadSiteForMembers(
-        ctx,
+        ctx.db,
         input.siteId,
         userId,
       );
@@ -506,13 +552,14 @@ export const siteMemberRouter = createTRPCRouter({
 
       const email = normalizeInviteEmail(input.email);
       if (site.user.email && normalizeInviteEmail(site.user.email) === email) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message:
-            callerRole === 'owner'
-              ? 'You already own this site'
-              : 'That address belongs to the site owner',
-        });
+        // An admin gets the same answer as for any member, so the invite form
+        // cannot be used to confirm the owner's address.
+        throw callerRole === 'owner'
+          ? new TRPCError({
+              code: 'BAD_REQUEST',
+              message: 'You already own this site',
+            })
+          : alreadyMember();
       }
 
       await deleteExpiredInvites(ctx.db, input.siteId);
@@ -524,13 +571,7 @@ export const siteMemberRouter = createTRPCRouter({
         },
         select: { id: true },
       });
-      if (existingMember) {
-        throw new TRPCError({
-          code: 'CONFLICT',
-          message:
-            'That person is already a member. Change their role in the list.',
-        });
-      }
+      if (existingMember) throw alreadyMember();
       const existingInvite = await ctx.db.siteInvite.findFirst({
         where: { siteId: input.siteId, email },
         select: { id: true },
@@ -633,35 +674,38 @@ export const siteMemberRouter = createTRPCRouter({
     .input(z.object({ siteId: idInput, userId: idInput, role: roleInput }))
     .mutation(async ({ ctx, input }) => {
       const callerId = ctx.session.user.id;
-      const { site, role: callerRole } = await loadSiteForMembers(
+      const ownerId = await withMemberAuthority(
         ctx,
         input.siteId,
         callerId,
-      );
-      const target = await loadMember(ctx, input.siteId, input.userId);
-      if (callerRole !== 'owner' && input.userId === callerId) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: "You can't change your own role",
-        });
-      }
-      if (!canManageMember(callerRole, target.role, input.role)) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: "Only the site owner can change an admin's role",
-        });
-      }
-      // Conditional on the role we checked, so a concurrent change is not overwritten.
-      const { count } = await ctx.db.siteMember.updateMany({
-        where: {
-          siteId: input.siteId,
-          userId: input.userId,
-          role: target.role,
+        async (tx, { site, role: callerRole }) => {
+          const target = await loadMember(tx, input.siteId, input.userId);
+          if (callerRole !== 'owner' && input.userId === callerId) {
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message: "You can't change your own role",
+            });
+          }
+          if (!canManageMember(callerRole, target.role, input.role)) {
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message: "Only the site owner can change an admin's role",
+            });
+          }
+          // Conditional on the role we checked, so a concurrent change is not overwritten.
+          const { count } = await tx.siteMember.updateMany({
+            where: {
+              siteId: input.siteId,
+              userId: input.userId,
+              role: target.role,
+            },
+            data: { role: input.role },
+          });
+          if (count === 0) throw memberChanged();
+          return site.userId;
         },
-        data: { role: input.role },
-      });
-      if (count === 0) throw memberChanged();
-      await captureMembersChanged(site.userId, {
+      );
+      await captureMembersChanged(ownerId, {
         siteId: input.siteId,
         change: 'role_changed',
         role: input.role,
@@ -674,7 +718,7 @@ export const siteMemberRouter = createTRPCRouter({
     .input(z.object({ siteId: idInput, inviteId: idInput }))
     .mutation(async ({ ctx, input }) => {
       const { role: callerRole } = await loadSiteForMembers(
-        ctx,
+        ctx.db,
         input.siteId,
         ctx.session.user.id,
       );
@@ -699,31 +743,34 @@ export const siteMemberRouter = createTRPCRouter({
   remove: protectedProcedure
     .input(z.object({ siteId: idInput, userId: idInput }))
     .mutation(async ({ ctx, input }) => {
-      const { site, role: callerRole } = await loadSiteForMembers(
+      const { ownerId, memberCount } = await withMemberAuthority(
         ctx,
         input.siteId,
         ctx.session.user.id,
-      );
-      const target = await loadMember(ctx, input.siteId, input.userId);
-      if (!canManageMember(callerRole, target.role)) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'Only the site owner can remove an admin',
-        });
-      }
-      // Conditional on the role we checked (an editor promoted meanwhile stays).
-      const { count } = await ctx.db.siteMember.deleteMany({
-        where: {
-          siteId: input.siteId,
-          userId: input.userId,
-          role: target.role,
+        async (tx, { site, role: callerRole }) => {
+          const target = await loadMember(tx, input.siteId, input.userId);
+          if (!canManageMember(callerRole, target.role)) {
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message: 'Only the site owner can remove an admin',
+            });
+          }
+          // Conditional on the role we checked (an editor promoted meanwhile stays).
+          const { count } = await tx.siteMember.deleteMany({
+            where: {
+              siteId: input.siteId,
+              userId: input.userId,
+              role: target.role,
+            },
+          });
+          if (count === 0) throw memberChanged();
+          const remaining = await tx.siteMember.count({
+            where: { siteId: input.siteId },
+          });
+          return { ownerId: site.userId, memberCount: remaining };
         },
-      });
-      if (count === 0) throw memberChanged();
-      const memberCount = await ctx.db.siteMember.count({
-        where: { siteId: input.siteId },
-      });
-      await captureMembersChanged(site.userId, {
+      );
+      await captureMembersChanged(ownerId, {
         siteId: input.siteId,
         memberCount,
         change: 'removed',

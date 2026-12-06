@@ -281,14 +281,30 @@ describe('siteMember.invite', () => {
         }),
       }),
     );
-    for (const caller of ['owner-1', 'admin-1']) {
-      await expect(
-        createCallerAs(db, caller).siteMember.invite({
-          siteId: 'site-1',
-          email: 'OWNER@example.com',
-        }),
-      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    }
+    await expect(
+      createCallerAs(db, 'owner-1').siteMember.invite({
+        siteId: 'site-1',
+        email: 'OWNER@example.com',
+      }),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'You already own this site',
+    });
+  });
+
+  it("an admin inviting the owner's address gets the generic member conflict", async () => {
+    const db = makeDb({ site: premium, members: [admin()] });
+    await expect(
+      createCallerAs(db, 'admin-1').siteMember.invite({
+        siteId: 'site-1',
+        email: 'OWNER@example.com',
+      }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message:
+        'That person is already a member. Change their role in the list.',
+    });
+    expect(db.siteInvite.create).not.toHaveBeenCalled();
   });
 
   it('stores only the hash, sets a 14-day expiry and emails the raw link', async () => {
@@ -651,6 +667,60 @@ describe('siteMember.setRole', () => {
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     }
     expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("setRole and remove re-read the caller's role in the same serializable transaction as the write", async () => {
+    for (const run of [
+      (c: any) =>
+        c.siteMember.setRole({
+          siteId: 'site-1',
+          userId: 'editor-1',
+          role: 'ADMIN',
+        }),
+      (c: any) => c.siteMember.remove({ siteId: 'site-1', userId: 'editor-1' }),
+    ]) {
+      vi.clearAllMocks();
+      const db = makeDb({ site: premium, members: [admin(), editor()] });
+      await expect(run(createCallerAs(db, 'admin-1'))).resolves.toEqual({
+        ok: true,
+      });
+      expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'Serializable',
+      });
+      const txStart = db.$transaction.mock.invocationCallOrder[0];
+      // Every read of the caller's role happens inside the transaction.
+      for (const order of db.site.findUnique.mock.invocationCallOrder) {
+        expect(order).toBeGreaterThan(txStart);
+      }
+      const write = [
+        ...db.siteMember.updateMany.mock.invocationCallOrder,
+        ...db.siteMember.deleteMany.mock.invocationCallOrder,
+      ];
+      expect(write).toHaveLength(1);
+      expect(write[0]).toBeGreaterThan(txStart);
+    }
+  });
+
+  it('a concurrent change to the caller or target (serialization failure) is a CONFLICT', async () => {
+    const db = makeDb({ site: premium, members: [admin(), editor()] });
+    db.$transaction.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('serialize', {
+        code: 'P2034',
+        clientVersion: 'x',
+      }),
+    );
+    const caller = createCallerAs(db, 'admin-1');
+    await expect(
+      caller.siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'ADMIN',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      caller.siteMember.remove({ siteId: 'site-1', userId: 'editor-1' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(posthog().capture).not.toHaveBeenCalled();
   });
 
   it('setRole refuses when the target changed role meanwhile', async () => {
@@ -1051,6 +1121,25 @@ describe('siteMember.accept', () => {
         }),
       }),
     );
+  });
+
+  it('a wrong-email token holder cannot delete an invite whose inviter lost access', async () => {
+    const db = makeDb({
+      site: premium,
+      invites: [invite({ role: 'ADMIN', invitedBy: 'admin-1' })],
+      me: { ...ada, email: 'eve@example.com' },
+    });
+    await expect(
+      createCallerAs(db, 'eve-1').siteMember.accept({ token }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'This invite was sent to a different email address',
+    });
+    await expect(
+      createCallerAs(db, 'eve-1').siteMember.getInvite({ token }),
+    ).resolves.toMatchObject({ state: 'email_mismatch' });
+    expect(db.siteInvite.delete).not.toHaveBeenCalled();
+    expect(db.siteMember.create).not.toHaveBeenCalled();
   });
 
   it('refuses an invite whose inviter is no longer an admin', async () => {
