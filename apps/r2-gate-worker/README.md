@@ -1,0 +1,44 @@
+# r2-gate-worker
+
+**Deploying this needs Rufus or Ola (Cloudflare account access).** Nothing here has been deployed or created in Cloudflare yet.
+
+A Cloudflare Worker that fronts `r2.flowershow.app` (bucket `flowershow-cloud`). Before it, every uploaded file was public at `https://r2.flowershow.app/<siteId>/main/raw/<path>`, including files of password-protected sites, and `siteId` is public. The Worker:
+
+- serves public sites' objects as before, with the sandbox headers from [ADR 0013](../../docs/adr/0013-user-content-on-r2-is-served-sandboxed.md) (`X-Content-Type-Options: nosniff`, and the sandbox `Content-Security-Policy` unless the file is a PDF);
+- returns 404 (`Cache-Control: no-store`) for `<siteId>/main/*` when `siteId` is a key in the `RESTRICTED_SITES` Workers KV namespace (the app writes that namespace);
+- serves `<siteId>/assets/*` (logos, favicons) for every site;
+- returns 503 if KV is unreachable (fail closed), 405 for anything but GET and HEAD, and supports conditional (304) and range (206) requests.
+
+Paths are decoded once and rejected if they contain empty segments, `.`/`..` or bad percent-encoding, so encoded or doubled-slash variants can't dodge the check.
+
+## One-time setup
+
+1. `cd apps/r2-gate-worker && pnpm exec wrangler kv namespace create RESTRICTED_SITES --env production`
+2. Paste the returned id into `wrangler.toml` (`[[env.production.kv_namespaces]]`) and into `RESTRICTED_SITES_KV_NAMESPACE_ID` in `apps/flowershow/lib/restricted-sites-kv.ts`.
+3. Create a Cloudflare API token with `Workers KV Storage: Edit` scoped to the account and set `CLOUDFLARE_API_TOKEN` in Vercel.
+4. `pnpm deploy:production`. Because the route is `r2.flowershow.app/*` on zone `flowershow.app`, the Worker takes over from the bucket's custom domain.
+5. Run the reconciliation script from the restricted-sites KV task so every existing restricted site is in the namespace.
+6. Switch off the bucket's `r2.dev` public URL, otherwise it bypasses the Worker.
+
+The Transform Rules from ADR 0013 can stay (the headers are just duplicated) or be removed once the Worker's headers are verified.
+
+Staging (`pnpm deploy:staging`) has no route because the staging bucket has no hostname yet.
+
+## Verify
+
+```bash
+# public site: 200, with nosniff and the sandbox CSP
+curl -sI https://r2.flowershow.app/<public-site-id>/main/raw/<path>
+# password site: 404
+curl -sI https://r2.flowershow.app/<password-site-id>/main/raw/<path>
+# password site's assets: 200
+curl -sI https://r2.flowershow.app/<password-site-id>/assets/<logo>
+```
+
+## Development
+
+```bash
+pnpm test   # runs inside workerd with local R2 and KV
+pnpm lint
+pnpm dev    # wrangler dev --local
+```

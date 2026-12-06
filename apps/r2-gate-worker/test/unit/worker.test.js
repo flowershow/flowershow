@@ -1,0 +1,68 @@
+import { env, SELF } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+const get = (path, init) => SELF.fetch(`https://r2.flowershow.app${path}`, init);
+
+beforeAll(async () => {
+  const md = { httpMetadata: { contentType: 'text/markdown' } };
+  await env.BUCKET.put('pub/main/raw/a.md', 'hello', md);
+  await env.BUCKET.put('priv/main/raw/a.md', 'secret', md);
+  await env.BUCKET.put('priv/assets/logo.png', 'png', {
+    httpMetadata: { contentType: 'image/png' },
+  });
+  await env.RESTRICTED_SITES.put('priv', '1');
+});
+
+describe('r2 gate worker', () => {
+  it('serves a public object with nosniff, sandbox and etag', async () => {
+    const r = await get('/pub/main/raw/a.md');
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe('hello');
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(r.headers.get('content-security-policy')).toContain('sandbox');
+    expect(r.headers.get('etag')).toBeTruthy();
+    expect(r.headers.get('content-type')).toBe('text/markdown');
+  });
+  it('404s main/ objects of a restricted site, even when the object exists', async () => {
+    const r = await get('/priv/main/raw/a.md');
+    expect(r.status).toBe(404);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(await r.text()).toBe('Not found');
+  });
+  it('404s encoded variants of a restricted site key', async () => {
+    expect((await get('/%70riv/main/raw/a.md')).status).toBe(404);
+  });
+  it('serves assets/ of a restricted site', async () => {
+    expect((await get('/priv/assets/logo.png')).status).toBe(200);
+  });
+  it('returns 304 on a matching If-None-Match', async () => {
+    const etag = (await get('/pub/main/raw/a.md?x=1')).headers.get('etag');
+    const r = await get('/pub/main/raw/a.md?x=2', { headers: { 'If-None-Match': etag } });
+    expect(r.status).toBe(304);
+    expect(r.headers.get('etag')).toBe(etag);
+  });
+  it('returns 206 for a Range request', async () => {
+    const r = await get('/pub/main/raw/a.md', { headers: { Range: 'bytes=1-3' } });
+    expect(r.status).toBe(206);
+    expect(r.headers.get('content-range')).toBe('bytes 1-3/5');
+    expect(await r.text()).toBe('ell');
+  });
+  it('405 for POST', async () => {
+    const r = await get('/pub/main/raw/a.md', { method: 'POST' });
+    expect(r.status).toBe(405);
+    expect(r.headers.get('allow')).toBe('GET, HEAD');
+  });
+  it('versioned URL is immutable', async () => {
+    const r = await get('/pub/main/raw/a.md?v=abc');
+    expect(r.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+  });
+  it('encoded public id serves the object; dot segments 404', async () => {
+    expect((await get('/%70ub/main/raw/a.md')).status).toBe(200);
+    expect((await get('/priv/main/raw/%2e%2e/x')).status).toBe(404);
+  });
+  it('404s a missing object with a short cache', async () => {
+    const r = await get('/pub/main/raw/missing.md');
+    expect(r.status).toBe(404);
+    expect(r.headers.get('cache-control')).toBe('public, max-age=60');
+  });
+});
