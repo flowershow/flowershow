@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseObjectPath, responseHeaders, SANDBOX_CSP } from '../../src/gate.js';
+import { isRestricted, VERDICT_TTL_MS, verdicts, parseObjectPath, responseHeaders, SANDBOX_CSP } from '../../src/gate.js';
 
 describe('parseObjectPath', () => {
   it('splits a raw key', () =>
@@ -60,4 +60,19 @@ describe('responseHeaders', () => {
     expect(responseHeaders(fake('')).get('Content-Type')).toBe(
       'application/octet-stream',
     ));
+});
+
+describe('isRestricted verdict cache', () => {
+  it('reuses a verdict within the TTL and re-checks after it', async () => {
+    verdicts.clear();
+    let marked = false;
+    let heads = 0;
+    const bucket = { head: async () => (heads++, marked ? {} : null) };
+    expect(await isRestricted(bucket, 's', 1000)).toBe(false);
+    marked = true;
+    expect(await isRestricted(bucket, 's', 1000 + VERDICT_TTL_MS - 1)).toBe(false);
+    expect(heads).toBe(1);
+    expect(await isRestricted(bucket, 's', 1000 + VERDICT_TTL_MS)).toBe(true);
+    expect(heads).toBe(2);
+  });
 });

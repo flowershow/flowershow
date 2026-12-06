@@ -837,13 +837,6 @@ export const siteRouter = createTRPCRouter({
       await deleteProject(site.id);
       await deleteSiteCollection(site.id);
 
-      // Best effort: a leftover marker only 404s files of a site that no longer exists.
-      try {
-        await setSiteRestricted(site.id, false);
-      } catch (e) {
-        console.error(`Failed to delete restricted-site marker for ${site.id}`, e);
-      }
-
       const posthog = PostHogClient();
       posthog.capture({
         distinctId: site.userId,

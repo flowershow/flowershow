@@ -5,7 +5,7 @@
  * that has a marker object `_restricted/<siteId>` in the bucket. The app writes
  * that marker when password protection changes; this script makes the markers
  * match the database: every site whose privacyMode is not PUBLIC gets a marker,
- * and every marker of a site that is public (or deleted) is removed. Run it once
+ * and every marker of a site that exists and is public is removed. Markers of deleted sites are left in place (fail closed). Run it once
  * to seed the markers before the Worker goes live, and any time they may have
  * drifted.
  *
@@ -50,17 +50,22 @@ async function main() {
     if (!dryRun) await setSiteRestricted(id, true);
   }
   for (const id of toRemove) {
-    if (!dryRun) {
-      // The site may have been restricted since the snapshot: re-check first.
-      const now = await prisma.site.findUnique({
-        where: { id },
-        select: { privacyMode: true },
-      });
-      if (now && now.privacyMode !== 'PUBLIC') {
-        console.log(`skip ${id} (restricted since the snapshot)`);
-        skipped++;
-        continue;
-      }
+    // Only remove the marker of a site that exists and is PUBLIC. Markers of
+    // deleted sites are left in place (fail closed), and a site restricted
+    // since the snapshot keeps its marker.
+    const now = await prisma.site.findUnique({
+      where: { id },
+      select: { privacyMode: true },
+    });
+    if (!now) {
+      console.log(`skip ${id} (no such site; marker left in place)`);
+      skipped++;
+      continue;
+    }
+    if (now.privacyMode !== 'PUBLIC') {
+      console.log(`skip ${id} (restricted since the snapshot)`);
+      skipped++;
+      continue;
     }
     console.log(`${dryRun ? 'would remove' : 'remove'} ${id}`);
     if (!dryRun) await setSiteRestricted(id, false);
