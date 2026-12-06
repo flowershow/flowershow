@@ -76,6 +76,22 @@ describe('extractPdfText', () => {
     const { text } = await extractPdfText(SCANNED_PDF.slice());
     expect(text).toBe('');
   });
+
+  // Production's bundle has a `Buffer` global without `isBuffer`, which
+  // unpdf's getDocumentProxy calls unguarded.
+  test.each([
+    ['an object', {}],
+    ['a function', function Buffer() {}],
+  ])('works when globalThis.Buffer is %s without isBuffer', async (_, fake) => {
+    const original = globalThis.Buffer;
+    globalThis.Buffer = fake;
+    try {
+      const { text } = await extractPdfText(TEXT_PDF.slice());
+      expect(text.length).toBeGreaterThan(0);
+    } finally {
+      globalThis.Buffer = original;
+    }
+  });
 });
 
 describe('indexPdfText with a corrupt PDF', () => {
