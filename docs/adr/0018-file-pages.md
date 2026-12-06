@@ -31,7 +31,7 @@ Users want "drop in a PDF or a spreadsheet export, get a page". A `.pdf` or `.cs
   WHERE extension IN ('pdf', 'csv', 'tsv') AND app_path IS NOT NULL;
   ```
 
-- The worker bundle grows by about 1 MB gzipped for unpdf (within the 10 MB limit).
+- The worker bundle is about 1.1 MB gzipped after adding unpdf (the Workers limit is 10 MB).
 - No backfill: PDFs already on sites stay downloads until re-published.
 - Scanned PDFs are found by title only (no OCR).
 - Further formats (CSV, TSV, later XLSX or notebooks) are added to `FILE_PAGE_EXTENSIONS` with a viewer and a rank.

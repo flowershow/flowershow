@@ -66,7 +66,7 @@ The PDF that loses stays available at its own `.pdf` URL, with no warning.
 Text in the PDF is found by site search, and a search hit opens the page. The page description is the start of the PDF's text.
 
 - A scanned PDF (pictures of pages, with no text layer) is found by its title only.
-- A PDF over 25 MB still gets a page, titled from its file name, but is not in search.
+- A PDF over 25 MB still gets a page, titled from its file name, and is found by its title, but its text is not searched.
 
 ## What is not included
 
