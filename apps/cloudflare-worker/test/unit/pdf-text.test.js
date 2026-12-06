@@ -58,9 +58,14 @@ function setup({ bytes = TEXT_PDF, updateRows = [{ id: 'blob-1' }] } = {}) {
       sha: await computeGitBlobSha(bytes ?? TEXT_PDF),
       ...overrides,
     });
+  // postgres.js serialises a jsonb parameter itself (JSON.stringify), so the
+  // patch must be passed as an object: a pre-stringified one is stored as a
+  // JSON string and `metadata || '"…"'` turns metadata into an array.
   const patch = () => {
     const update = queries.find((q) => q.text.startsWith('UPDATE "Blob"'));
-    return update && JSON.parse(update.values[0]);
+    if (!update) return undefined;
+    expect(typeof update.values[0]).toBe('object');
+    return update.values[0];
   };
   return { run, queries, typesense, patch };
 }
