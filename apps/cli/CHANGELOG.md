@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 2.12.0
 
 - Publishing to a site that syncs from GitHub is refused by the server, because the next push to the repository would overwrite it. `fl` prints the server's explanation (naming the repository) and how to go ahead: the new `--overwrite-github-sync` flag (on `fl` and `fl sync`) publishes anyway.
 - Publishing several files keeps their folders: `fl index.html css/style.css` now publishes `css/style.css` (relative to the files' common folder) instead of flattening it to `/style.css`, so relative links keep working.
