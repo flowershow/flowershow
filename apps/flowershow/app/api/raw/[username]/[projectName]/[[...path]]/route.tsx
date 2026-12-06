@@ -181,8 +181,21 @@ export async function GET(
   // Restricted sites: the cookie was verified above, so stream the file with
   // private caching (a presigned redirect would hand out a shareable URL and
   // a cross-origin fetch). Files over the size cap keep a short-lived
-  // presigned redirect instead.
+  // presigned redirect instead, as do video and audio.
   if (restricted) {
+    // Video and audio need byte ranges (Safari will not play without them),
+    // which streaming here does not support: use the presigned redirect.
+    const mime = getContentType(ext);
+    if (mime.startsWith('video/') || mime.startsWith('audio/')) {
+      const signedRes = NextResponse.redirect(
+        await generatePresignedGetUrl(r2Key, 300),
+        302,
+      );
+      for (const [k, v] of Object.entries(robotsHeaders)) {
+        signedRes.headers.set(k, v);
+      }
+      return signedRes;
+    }
     const obj = await fetchFileStream(r2Key);
     if (!obj) {
       return NextResponse.json(
@@ -202,7 +215,8 @@ export async function GET(
       }
       return signedRes;
     }
-    const contentType = obj.contentType ?? getContentType(ext);
+    // From the shared map, never the uploader-set object type.
+    const contentType = getContentType(ext);
     return new NextResponse(obj.body, {
       status: 200,
       headers: {
@@ -300,7 +314,7 @@ async function serveDerivedAsset({
       void obj.body.cancel().catch(() => {});
       res = NextResponse.redirect(await generatePresignedGetUrl(key, 300), 302);
     } else {
-      const contentType = obj.contentType ?? getContentType(ext);
+      const contentType = getContentType(ext);
       res = new NextResponse(obj.body, {
         status: 200,
         headers: {

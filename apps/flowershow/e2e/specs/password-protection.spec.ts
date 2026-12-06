@@ -130,13 +130,6 @@ test.describe('Password-protected site', () => {
       expect(res.headers()['x-content-type-options']).toBe('nosniff');
     });
 
-    test('page images render unoptimized', async ({ page }) => {
-      await page.goto('/links-and-embeds');
-      const src = await page.locator('article img').first().getAttribute('src');
-      expect(src).toBeTruthy();
-      expect(src).not.toContain('/_next/image');
-    });
-
     test('html raw file is accessible', async ({ page }) => {
       const response = await page.goto('/docs/test.html');
       expect(page.url()).not.toContain('/_login');

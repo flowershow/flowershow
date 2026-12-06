@@ -151,17 +151,41 @@ describe('GET /api/raw — password gate', () => {
     expect(res.status).toBe(404);
   });
 
-  it('falls back to the extension content type when the object has none', async () => {
+  it('takes the content type from the shared map, not the object', async () => {
     findFirst.mockResolvedValue(passwordSite);
     vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
     fetchStreamMock.mockResolvedValueOnce(
-      streamed('x', { contentType: null, etag: null }),
+      streamed('x', { contentType: 'text/html', etag: null }),
     );
 
     const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
 
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(res.headers.get('etag')).toBeNull();
+  });
+
+  it('sends restricted video through the presigned redirect (byte ranges)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+
+    const res = await GET(makeReq('clip.mp4'), makeParams('clip.mp4'));
+
+    expect(res.status).toBe(302);
+    expect(generatePresignedGetUrl).toHaveBeenCalledWith(
+      'site-1/main/raw/clip.mp4',
+      300,
+    );
+    expect(fetchFileStream).not.toHaveBeenCalled();
+  });
+
+  it('blocks restricted video without access (401, no storage call)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+
+    const res = await GET(makeReq('clip.mp4'), makeParams('clip.mp4'));
+
+    expect(res.status).toBe(401);
+    expect(fetchFileStream).not.toHaveBeenCalled();
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled();
   });
 
   it('keeps the presigned redirect for files over the streaming cap', async () => {
@@ -184,7 +208,7 @@ describe('GET /api/raw — password gate', () => {
     findFirst.mockResolvedValue(passwordSite);
     vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
     fetchStreamMock.mockResolvedValueOnce(
-      streamed('%PDF', { contentType: 'application/pdf' }),
+      streamed('%PDF', { contentType: 'application/octet-stream' }),
     );
 
     const res = await GET(makeReq('a.pdf'), makeParams('a.pdf'));

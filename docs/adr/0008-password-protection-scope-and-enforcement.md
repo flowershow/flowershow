@@ -58,7 +58,7 @@ The image exemption above is withdrawn. The reason: it let anyone fetch a protec
 
 - Images are gated like every other file: the middleware no longer rewrites image extensions to `/api/raw` before the password gate, and the raw handler (including `/_derived/...` images) requires the access cookie for every file on a restricted site, returning `401` without it.
 - Restricted files stream through `/api/raw` from storage with `Cache-Control: private, max-age=300`, `X-Content-Type-Options: nosniff` and a sandbox CSP (not for PDFs), instead of a presigned redirect.
-- Presigned URLs remain only for restricted files over 20 MB, where proxying through the app is too costly.
+- Presigned URLs remain only for restricted video and audio files (browsers need byte ranges, which streaming does not support) and files over 20 MB, where proxying through the app is too costly.
 - Pages on restricted sites render images unoptimized (`unoptimized` on `next/image`, via the site context), so the browser, which has the cookie, fetches them directly instead of the cookie-less image optimizer.
 
 The "Why presigned URLs for images" section and the first consequence above describe the superseded design.
