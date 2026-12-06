@@ -76,6 +76,24 @@ describe('extractPdfText', () => {
     const { text } = await extractPdfText(SCANNED_PDF.slice());
     expect(text).toBe('');
   });
+
+  // In production there is no global Buffer (compatibility date) until
+  // queue-consumer.js sets one; a partial polyfill there broke unpdf
+  // (`Buffer.isBuffer`) and pdf.js (`instanceof Buffer`).
+  test('works with the Buffer global queue-consumer sets when there is none', async () => {
+    const original = globalThis.Buffer;
+    delete globalThis.Buffer;
+    try {
+      vi.resetModules();
+      await import('../../src/queue-consumer.js');
+      expect(typeof globalThis.Buffer?.isBuffer).toBe('function');
+      const { extractPdfText: extract } = await import('../../src/pdf-text.js');
+      const { text } = await extract(TEXT_PDF.slice());
+      expect(text.length).toBeGreaterThan(0);
+    } finally {
+      globalThis.Buffer = original;
+    }
+  });
 });
 
 describe('indexPdfText with a corrupt PDF', () => {
