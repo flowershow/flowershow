@@ -30,19 +30,46 @@ function sourceFiles(roots: string[]): string[] {
 
 // Role decisions go through lib/site-authz.ts (roleAllows, canPublishToSite,
 // canAdminSite, ...), so a new role on the ladder cannot be missed at a call
-// site that compares against a literal.
+// site that compares against a literal. The REST/MCP `role: 'owner' | 'editor'`
+// type and its zod enum are declarations, not comparisons, and stay allowed.
 const FORBIDDEN =
-  /[!=]==\s*['"](editor|lapsed_editor)['"]|['"]lapsed_editor['"]|\bcanManageSite\b|role:\s*['"]EDITOR['"]/;
+  /[!=]==\s*['"](editor|lapsed_editor)['"]|['"]editor['"]\s*[!=]==|case\s+['"]editor['"]\s*:|['"]lapsed_editor['"]|\bcanManageSite\b|role:\s*['"]EDITOR['"]/;
 
 describe('site role literals', () => {
+  it.each([
+    "role === 'editor'",
+    'role !== "editor"',
+    "'editor' === role",
+    "'editor' !== role",
+    "case 'editor':",
+    "x === 'lapsed_editor'",
+    'canManageSite(u, s)',
+    "{ role: 'EDITOR' }",
+  ])('flags %s', (src) => {
+    expect(FORBIDDEN.test(src)).toBe(true);
+  });
+
+  it.each([
+    "role: 'owner' | 'editor';",
+    "z.enum(['owner', 'editor'])",
+    "return role === 'owner' ? 'owner' : 'editor';",
+    "role: { in: ['ADMIN', 'EDITOR'] }",
+  ])('allows %s', (src) => {
+    expect(FORBIDDEN.test(src)).toBe(false);
+  });
+
   it('no stale role literal outside lib/site-authz.ts', () => {
-    const offenders = sourceFiles([
+    const files = sourceFiles([
       'app',
       'lib',
       'components',
       'server',
       'middleware.ts',
-    ])
+    ]);
+    // A wrong root would walk nothing and pass silently.
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.some((f) => f.endsWith('middleware.ts'))).toBe(true);
+    const offenders = files
       .filter(
         (f) =>
           !f.endsWith('lib/site-authz.ts') &&

@@ -1,10 +1,4 @@
-import {
-  canAdminSite,
-  canPublishToSite,
-  type SiteAccess,
-  siteAuthzSelect,
-  siteRole,
-} from '@/lib/site-authz';
+import { roleAllows, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { getUmamiClient } from '@/lib/site-analytics/umami-client';
@@ -42,12 +36,11 @@ export default async function SiteTabsLayout({
     },
   });
 
-  const allowed = need === 'admin' ? canAdminSite : canPublishToSite;
-  if (!site || !allowed(session.user.id, site)) {
+  // `roleAllows` already refuses `lapsed`; the explicit check narrows the type.
+  const access = siteRole(session.user.id, site);
+  if (!site || !access || access === 'lapsed' || !roleAllows(access, need)) {
     notFound();
   }
-  // Allowed above, so the role grants at least publish.
-  const access = siteRole(session.user.id, site) as SiteAccess;
 
   const openAnnotations = await prisma.annotation.count({
     where: { siteId: site.id, status: 'open' },

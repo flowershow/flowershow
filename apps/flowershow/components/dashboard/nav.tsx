@@ -16,6 +16,7 @@ import { ReactNode, useMemo } from 'react';
 import FeedbackModal from '@/components/dashboard/feedback';
 import { env } from '@/env.mjs';
 import { getConfig } from '@/lib/app-config';
+import { dashboardSitePath } from '@/lib/site-authz';
 import { useModal } from '@/providers/modal-provider';
 import { api } from '@/trpc/react';
 
@@ -101,7 +102,7 @@ export default function Nav({
                     {sortedSites.map((s) => (
                       <MenuItem key={s.id}>
                         <Link
-                          href={`/site/${s.id}/settings`}
+                          href={dashboardSitePath(s.id, s.role)}
                           aria-current={s.id === id ? 'page' : undefined}
                           className="flex w-full items-center justify-between gap-2 px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100 dark:text-zinc-200 dark:data-[focus]:bg-zinc-700 data-[focus]:outline-none"
                         >

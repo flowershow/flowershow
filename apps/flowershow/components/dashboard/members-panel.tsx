@@ -209,7 +209,7 @@ export default function MembersPanel({
                 <span>
                   {m.username}
                   {m.name ? ` (${m.name})` : ''}
-                  {isOwner && m.email ? (
+                  {m.email ? (
                     <span className={`ml-2 ${mutedClass}`}>{m.email}</span>
                   ) : null}
                 </span>

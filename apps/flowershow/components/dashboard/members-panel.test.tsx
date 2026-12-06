@@ -29,6 +29,7 @@ const members = [
     userId: 'u-editor',
     username: 'eve',
     name: null,
+    email: 'eve@example.com',
     role: 'EDITOR' as const,
     createdAt: '2026-11-02',
   },
@@ -101,6 +102,11 @@ describe('MembersPanel', () => {
       within(row('e@example.com')).getByRole('button', { name: 'Revoke' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Leave site' })).toBeTruthy();
+  });
+
+  it.each(['owner', 'admin'] as const)('%s sees member emails', (role) => {
+    renderPanel(role);
+    expect(within(row('eve')).getByText('eve@example.com')).toBeTruthy();
   });
 
   it('invite form has a role picker with Editor (default) and Admin', () => {
