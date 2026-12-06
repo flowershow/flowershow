@@ -998,6 +998,11 @@ export const siteRouter = createTRPCRouter({
         }
 
         const files = p.files;
+        // 'expired' files never arrived in storage, so they are failures.
+        const failed = (f: (typeof files)[number]) =>
+          f.status === 'error' || f.status === 'expired';
+        const applied = (f: (typeof files)[number]) =>
+          f.status !== 'canceled' && !failed(f);
         return {
           id: p.id,
           startedAt: p.startedAt,
@@ -1008,25 +1013,15 @@ export const siteRouter = createTRPCRouter({
           isInProgress: !p.completedAt,
           legacy: false,
           counts: {
-            added: files.filter(
-              (f) =>
-                f.changeType === 'added' &&
-                f.status !== 'canceled' &&
-                f.status !== 'error',
-            ).length,
+            added: files.filter((f) => f.changeType === 'added' && applied(f))
+              .length,
             updated: files.filter(
-              (f) =>
-                f.changeType === 'updated' &&
-                f.status !== 'canceled' &&
-                f.status !== 'error',
+              (f) => f.changeType === 'updated' && applied(f),
             ).length,
             deleted: files.filter(
-              (f) =>
-                f.changeType === 'deleted' &&
-                f.status !== 'canceled' &&
-                f.status !== 'error',
+              (f) => f.changeType === 'deleted' && applied(f),
             ).length,
-            errors: files.filter((f) => f.status === 'error').length,
+            errors: files.filter(failed).length,
             canceled: files.filter((f) => f.status === 'canceled').length,
           },
           files,
@@ -2182,6 +2177,18 @@ export const siteRouter = createTRPCRouter({
 
       // Clear all GitHub-related fields and disable features that require a repo
       const existingConfig = (site.configJson ?? {}) as Record<string, unknown>;
+      // Giscus falls back to ghRepository when giscus.repo is unset, so pin it
+      // or every comment disappears once the site publishes another way (gh-1148)
+      const existingGiscus =
+        existingConfig.giscus &&
+        typeof existingConfig.giscus === 'object' &&
+        !Array.isArray(existingConfig.giscus)
+          ? (existingConfig.giscus as Record<string, unknown>)
+          : {};
+      const giscusPatch =
+        site.ghRepository && !existingGiscus.repo
+          ? { giscus: { ...existingGiscus, repo: site.ghRepository } }
+          : {};
       await ctx.db.site.update({
         where: { id: input.siteId },
         data: {
@@ -2192,6 +2199,7 @@ export const siteRouter = createTRPCRouter({
           tree: Prisma.JsonNull,
           configJson: {
             ...existingConfig,
+            ...giscusPatch,
             showEditLink: false,
           } as Prisma.InputJsonValue,
         },
@@ -2219,6 +2227,7 @@ export const siteRouter = createTRPCRouter({
       }
 
       revalidateTag(`${site.id}`);
+      revalidateTag(`${site.id}-config`);
       return fresh;
     }),
   reconnectSiteToGitHubApp: protectedProcedure

@@ -44,7 +44,7 @@ export default async function middleware(req: NextRequest) {
           'Access-Control-Allow-Origin': isAllowedOrigin ? origin : '',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers':
-            'Content-Type, Authorization, X-Flowershow-CLI-Version, X-Flowershow-Plugin-Version',
+            'Content-Type, Authorization, X-Flowershow-CLI-Version, X-Flowershow-Plugin-Version, X-Flowershow-Allow-GitHub-Sync-Overwrite',
         },
       });
     }

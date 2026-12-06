@@ -2714,3 +2714,44 @@ describe('site.setPasswordProtection KV', () => {
     errSpy.mockRestore();
   });
 });
+
+// gh-1148: Giscus falls back to the site's GitHub repo when config has no
+// giscus.repo. Disconnecting GitHub (e.g. to publish from Obsidian) used to
+// clear that repo and silently hide every comment.
+describe('site.disconnectGitHub keeps comments working', () => {
+  async function disconnect(configJson: unknown) {
+    const db = createMockDb({ site: makeSite({ configJson }) });
+    const update = vi.fn(async () => makeSite());
+    (db.site as any).update = update;
+    await createAuthenticatedCaller(db).site.disconnectGitHub({
+      siteId: 'site-1',
+    });
+    return (update.mock.calls[0] as any)[0].data.configJson;
+  }
+
+  it('pins giscus.repo to the old GitHub repo when comments are on', async () => {
+    const config = await disconnect({
+      showComments: true,
+      giscus: { repoId: 'R_x', categoryId: 'DIC_x' },
+    });
+    expect(config.giscus).toEqual({
+      repo: 'user/repo',
+      repoId: 'R_x',
+      categoryId: 'DIC_x',
+    });
+  });
+
+  it('keeps an explicit giscus.repo', async () => {
+    const config = await disconnect({
+      showComments: true,
+      giscus: { repo: 'me/comments', repoId: 'R_x', categoryId: 'DIC_x' },
+    });
+    expect(config.giscus.repo).toBe('me/comments');
+  });
+
+  // showComments may live only in the site's config.json, so pin regardless
+  it('pins giscus.repo even when the DB config has no comments settings', async () => {
+    const config = await disconnect(null);
+    expect(config.giscus).toEqual({ repo: 'user/repo' });
+  });
+});

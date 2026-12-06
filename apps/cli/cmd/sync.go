@@ -26,6 +26,8 @@ var syncCmd = &cobra.Command{
 		name, _ := cmd.Flags().GetString("name")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
 		verbose, _ := cmd.Flags().GetBool("verbose")
+		overwriteGitHubSync, _ := cmd.Flags().GetBool("overwrite-github-sync")
+		api.SetAllowGitHubSyncOverwrite(overwriteGitHubSync)
 		return runSync(args[0], name, dryRun, verbose)
 	},
 }
@@ -34,6 +36,7 @@ func init() {
 	syncCmd.Flags().String("name", "", "Specify site name if different from folder name")
 	syncCmd.Flags().Bool("dry-run", false, "Show what would be synced without making changes")
 	syncCmd.Flags().Bool("verbose", false, "Show detailed list of all files in each category")
+	syncCmd.Flags().Bool("overwrite-github-sync", false, overwriteGitHubSyncUsage)
 	rootCmd.AddCommand(syncCmd)
 }
 

@@ -26,8 +26,9 @@ Visit [giscus.app](https://giscus.app):
 
 ## Enabling comments
 
-Go to **Settings → Features → Comments** and toggle it on. Once enabled, two additional fields appear:
+Go to **Settings → Features → Comments** and toggle it on. Once enabled, three additional fields appear:
 
+- **Giscus Repository** — the public repository that stores your comments, as `owner/repo`. Leave it empty to use the GitHub repository your site is connected to. Required if your site has no GitHub integration.
 - **Giscus Repository ID** — the ID of your GitHub repository (starts with `R_`)
 - **Giscus Category ID** — the ID of the discussion category (starts with `DIC_`)
 
@@ -47,7 +48,7 @@ There are a few situations where you need or want a dedicated public repository 
 3. Install the [Giscus](https://github.com/apps/giscus) GitHub App on that repository
 4. Visit [giscus.app](https://giscus.app) to get the Repository ID and Category ID for that repository
 
-Then enable comments in the dashboard (**Settings → Features → Comments**) and add `giscus.repo` to your `config.json`. This is required — without it, Flowershow has no repository to point Giscus at and comments will not appear. The dashboard has no field for this, so it must be set in `config.json`:
+Then enable comments in the dashboard (**Settings → Features → Comments**) and fill in **Giscus Repository** (e.g. `username/my-site-comments`) along with the two IDs. Without the repository, Flowershow has nowhere to point Giscus and comments will not appear. You can set the same values in `config.json` instead:
 
 ```json
 {
@@ -58,6 +59,9 @@ Then enable comments in the dashboard (**Settings → Features → Comments**) a
   }
 }
 ```
+
+> [!note]
+> If you disconnect GitHub from your site (for example, to publish from Obsidian instead), Flowershow keeps pointing comments at the repository you were connected to, so existing comments stay in place. It is saved as **Giscus Repository**; if you later connect a different repository and want comments to move with it, change or clear that field.
 
 ## Controlling comments per page
 
@@ -112,6 +116,7 @@ If you want to version-control your configuration, or have your editor's AI agen
 - Verify GitHub Discussions is enabled in your repository
 - Check if Giscus app has correct repository permissions
 - Ensure Repository ID and Category ID are entered correctly
+- If your site isn't connected to GitHub, check that **Giscus Repository** (or `giscus.repo` in `config.json`) is set
 
 **Users can't comment?**
 - Confirm they are logged into GitHub

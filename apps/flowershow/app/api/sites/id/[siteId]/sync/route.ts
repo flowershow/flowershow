@@ -15,6 +15,7 @@ import {
   generatePresignedUploadUrl,
   getContentType,
 } from '@/lib/content-store';
+import { githubSyncConflict, githubSyncSelect } from '@/lib/github-sync-guard';
 import { mcpInternalCaller } from '@/lib/mcp/internal-request';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
 import {
@@ -46,6 +47,10 @@ import prisma from '@/server/db';
  * `files` is the whole manifest, so its size is not capped (beyond the request
  * body limit); the per-request upload caps apply to new and changed files.
  *
+ * A site that syncs from GitHub refuses non-dry-run requests with 409
+ * github_sync_conflict unless the client sends
+ * X-Flowershow-Allow-GitHub-Sync-Overwrite: true (see github-sync-guard).
+ *
  * Query parameters:
  * - dryRun: If true, only returns what would happen without making any changes
  *   (upload caps are skipped: nothing is uploaded, and callers such as the
@@ -71,6 +76,19 @@ export async function POST(
       access.kind === 'user' ? access.userId : `anon:${siteId}`;
 
     const dryRun = request.nextUrl.searchParams.get('dryRun') === 'true';
+
+    // The next GitHub sync would overwrite a direct publish to a site that
+    // syncs from GitHub: refuse it unless the client opts in. Dry runs change
+    // nothing (clients use them to show what changed), so they stay allowed.
+    // Anonymous sites can't be connected to GitHub.
+    if (!dryRun && access.kind === 'user') {
+      const ghSite = await prisma.site.findUnique({
+        where: { id: siteId },
+        select: githubSyncSelect,
+      });
+      const conflict = ghSite && githubSyncConflict(request, ghSite);
+      if (conflict) return conflict;
+    }
 
     const body = await request.json();
     const { files } = body as { files: FileMetadata[] };

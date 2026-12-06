@@ -21,6 +21,12 @@ export async function GET(request: Request) {
     ? (parsedQuery.data.setup_action ?? 'install')
     : 'install';
 
+  if (setupAction === 'request') {
+    return new NextResponse(requestSentHtml(), {
+      headers: { 'Content-Type': 'text/html' },
+    });
+  }
+
   // Return an HTML page that detects if it's in a popup and acts accordingly
   const html = `
 <!DOCTYPE html>
@@ -129,4 +135,75 @@ export async function GET(request: Request) {
       'Content-Type': 'text/html',
     },
   });
+}
+
+/**
+ * Shown when an org member who is not an owner requested the app
+ * (setup_action=request). Nothing is installed yet, so we don't notify the
+ * opener (which would refresh as if it had succeeded) and don't auto-close.
+ */
+function requestSentHtml() {
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Request sent</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+    }
+    .container { text-align: center; padding: 2rem; max-width: 32rem; }
+    .icon { font-size: 4rem; margin-bottom: 1rem; }
+    h1 { font-size: 2rem; margin: 0 0 0.75rem 0; font-weight: 600; }
+    p { font-size: 1.125rem; margin: 0 0 0.75rem 0; opacity: 0.9; line-height: 1.5; }
+    button, a.button {
+      margin-top: 1rem;
+      display: inline-block;
+      padding: 0.6rem 1.2rem;
+      border-radius: 0.5rem;
+      border: 1px solid rgba(255,255,255,.6);
+      background: transparent;
+      color: white;
+      font-size: 1rem;
+      text-decoration: none;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="icon">&#9203;</div>
+    <h1>Request sent</h1>
+    <p>Only a GitHub organization owner can install the Flowershow GitHub App. GitHub has sent them your request.</p>
+    <p>Once an owner approves it, come back to Flowershow and connect your repository again.</p>
+    <button id="close" type="button">Close</button>
+  </div>
+  <script>
+    (function() {
+      var inPopup = window.opener && !window.opener.closed;
+      var btn = document.getElementById('close');
+      if (!inPopup) {
+        btn.textContent = 'Back to Flowershow';
+      }
+      btn.addEventListener('click', function() {
+        if (inPopup) {
+          window.close();
+        } else {
+          window.location.href = '/';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
+  `;
 }

@@ -16,12 +16,34 @@ import {
   StatusResponseSchema,
   SyncRequestSchema,
   SyncResponseSchema,
+  GITHUB_SYNC_CONFLICT,
+  GITHUB_SYNC_OVERWRITE_HEADER,
+  GitHubSyncConflictErrorSchema,
 } from '../schemas.js';
 
 /** Shared 403 description for routes an owner or a Premium editor may call. */
 export const FORBIDDEN_OR_PREMIUM_REQUIRED =
-  'Forbidden, or `premium_required` when the caller is an editor and the site\'s Premium plan has lapsed';
+  "Forbidden, or `premium_required` when the caller is an editor and the site's Premium plan has lapsed";
 
+/** Optional header that lets a write go ahead on a site that syncs from GitHub. */
+const githubSyncOverwriteHeaders = z.object({
+  [GITHUB_SYNC_OVERWRITE_HEADER]: z
+    .literal('true')
+    .optional()
+    .describe(
+      'Send `true`, only after the user has confirmed, to publish to a site that syncs from GitHub. Without it such a site refuses the write with 409 `' +
+        GITHUB_SYNC_CONFLICT +
+        '`, because the next GitHub sync overwrites what is published.',
+    ),
+});
+
+/** 409 for a direct publish to a site that syncs from GitHub. */
+const GITHUB_SYNC_CONFLICT_DESCRIPTION =
+  'Error `' +
+  GITHUB_SYNC_CONFLICT +
+  '`: the site syncs from a GitHub repository, so the next sync would overwrite this publish. `message` names the repository and says what to do. Retry with the `' +
+  GITHUB_SYNC_OVERWRITE_HEADER +
+  ': true` header once the user confirms.';
 
 export function registerSitesRoutes(registry: OpenAPIRegistry) {
   const ListSitesResponse = registry.register(
@@ -80,6 +102,10 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     'Error',
     ErrorSchema.openapi('Error'),
   );
+  const GitHubSyncConflictErrorResponse = registry.register(
+    'GitHubSyncConflictError',
+    GitHubSyncConflictErrorSchema.openapi('GitHubSyncConflictError'),
+  );
 
   registry.registerPath({
     method: 'post',
@@ -117,7 +143,9 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '409': {
-        description: 'Site already exists (and overwrite is false)',
+        description:
+          'Site already exists (and overwrite is false), or, with overwrite, ' +
+          GITHUB_SYNC_CONFLICT_DESCRIPTION,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '429': {
@@ -138,7 +166,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'listSites',
     summary: "List user's sites",
     description:
-      "Lists the sites the caller owns. With `includeShared=true` it also lists sites shared with them as an editor (Premium sites only; sites whose plan has lapsed are left out). Each site has a `role` (`owner` or `editor`) and an `owner.username`, in both modes.",
+      'Lists the sites the caller owns. With `includeShared=true` it also lists sites shared with them as an editor (Premium sites only; sites whose plan has lapsed are left out). Each site has a `role` (`owner` or `editor`) and an `owner.username`, in both modes.',
     tags: ['Sites'],
     security: [{ bearerToken: [] }],
     request: { query: ListSitesQuerySchema },
@@ -184,8 +212,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '403': {
-        description:
-          FORBIDDEN_OR_PREMIUM_REQUIRED,
+        description: FORBIDDEN_OR_PREMIUM_REQUIRED,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '404': {
@@ -241,11 +268,12 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'syncSite',
     summary: 'Sync files to a site',
     description:
-      'Unified sync endpoint. Compares a local file manifest with the server state and returns presigned upload URLs for new/modified files. Accepts the site owner\'s CLI/PAT token, or a site-scoped claim token (`fs_claim_…`) for an anonymous site; claim-token publishes are limited to 200 files and 50 MB in total (in merge mode, counted over the whole site after the change).\n\n`mode` controls what happens to existing files that are not in `files`: `replace` (the default) deletes them, so `files` is the complete site; `merge` keeps them and deletes only the paths listed in `delete` (paths that do not exist are ignored). `delete` is only accepted with `mode: "merge"` and must not overlap `files`. Paths whose deletion failed are listed in `deleteFailed`. In merge mode, only earlier in-flight uploads of the paths sent or deleted are canceled.',
+      'Unified sync endpoint. Compares a local file manifest with the server state and returns presigned upload URLs for new/modified files. Accepts the site owner\'s CLI/PAT token, or a site-scoped claim token (`fs_claim_…`) for an anonymous site; claim-token publishes are limited to 200 files and 50 MB in total (in merge mode, counted over the whole site after the change).\n\n`mode` controls what happens to existing files that are not in `files`: `replace` (the default) deletes them, so `files` is the complete site; `merge` keeps them and deletes only the paths listed in `delete` (paths that do not exist are ignored). `delete` is only accepted with `mode: "merge"` and must not overlap `files`. Paths whose deletion failed are listed in `deleteFailed`. In merge mode, only earlier in-flight uploads of the paths sent or deleted are canceled.\n\nA site that syncs from GitHub refuses non-dry-run requests with 409 `github_sync_conflict` unless the `X-Flowershow-Allow-GitHub-Sync-Overwrite: true` header is sent (dry runs are always allowed).',
     tags: ['Sites'],
     security: [{ bearerToken: [] }],
     request: {
       params: z.object({ siteId: z.string() }),
+      headers: githubSyncOverwriteHeaders,
       body: {
         content: {
           'application/json': {
@@ -268,8 +296,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '403': {
-        description:
-          FORBIDDEN_OR_PREMIUM_REQUIRED,
+        description: FORBIDDEN_OR_PREMIUM_REQUIRED,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '404': {
@@ -278,7 +305,8 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
       },
       '409': {
         description:
-          'Anonymous site has been claimed into an account (claim-token requests only; error "claimed")',
+          'Anonymous site has been claimed into an account (claim-token requests only; error "claimed"), or, for a non-dry-run request, ' +
+          GITHUB_SYNC_CONFLICT_DESCRIPTION,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '410': {
@@ -303,11 +331,12 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'publishFiles',
     summary: 'Publish specific files',
     description:
-      'Additive file publishing — returns presigned upload URLs for the given files without affecting other files on the site.',
+      'Additive file publishing — returns presigned upload URLs for the given files without affecting other files on the site. A site that syncs from GitHub refuses it with 409 `github_sync_conflict` unless the `X-Flowershow-Allow-GitHub-Sync-Overwrite: true` header is sent.',
     tags: ['Sites'],
     security: [{ bearerToken: [] }],
     request: {
       params: z.object({ siteId: z.string() }),
+      headers: githubSyncOverwriteHeaders,
       body: {
         content: {
           'application/json': {
@@ -334,17 +363,21 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '403': {
-        description:
-          FORBIDDEN_OR_PREMIUM_REQUIRED,
+        description: FORBIDDEN_OR_PREMIUM_REQUIRED,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '404': {
         description: 'Resource not found',
         content: { 'application/json': { schema: ErrorResponse } },
       },
+      '409': {
+        description: GITHUB_SYNC_CONFLICT_DESCRIPTION,
+        content: {
+          'application/json': { schema: GitHubSyncConflictErrorResponse },
+        },
+      },
       '413': {
-        description:
-          'Payload too large',
+        description: 'Payload too large',
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '500': {
@@ -360,11 +393,12 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'deleteFiles',
     summary: 'Delete specific files',
     description:
-      'Unpublish specific files from a site (removes from R2 storage and database).',
+      'Unpublish specific files from a site (removes from R2 storage and database). A site that syncs from GitHub refuses it with 409 `github_sync_conflict` unless the `X-Flowershow-Allow-GitHub-Sync-Overwrite: true` header is sent.',
     tags: ['Sites'],
     security: [{ bearerToken: [] }],
     request: {
       params: z.object({ siteId: z.string() }),
+      headers: githubSyncOverwriteHeaders,
       body: {
         content: {
           'application/json': {
@@ -387,13 +421,18 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '403': {
-        description:
-          FORBIDDEN_OR_PREMIUM_REQUIRED,
+        description: FORBIDDEN_OR_PREMIUM_REQUIRED,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '404': {
         description: 'Resource not found',
         content: { 'application/json': { schema: ErrorResponse } },
+      },
+      '409': {
+        description: GITHUB_SYNC_CONFLICT_DESCRIPTION,
+        content: {
+          'application/json': { schema: GitHubSyncConflictErrorResponse },
+        },
       },
       '413': {
         description: 'Too many paths',
@@ -412,7 +451,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'getSiteStatus',
     summary: 'Get file processing status',
     description:
-      "Polling endpoint for file processing status. Returns the detailed status to the site owner's CLI/PAT token or to a site-scoped claim token (`fs_claim_…`) for an anonymous site; unauthenticated callers get the public status.",
+      "Polling endpoint for file processing status. Returns the detailed status to the site owner's CLI/PAT token or to a site-scoped claim token (`fs_claim_…`) for an anonymous site; unauthenticated callers get the public status. Files with status `expired` (never received in storage before the publish timed out) count as failed, like `error`.",
     tags: ['Sites'],
     security: [{ bearerToken: [] }, {}],
     request: {
@@ -432,8 +471,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '403': {
-        description:
-          FORBIDDEN_OR_PREMIUM_REQUIRED,
+        description: FORBIDDEN_OR_PREMIUM_REQUIRED,
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '404': {

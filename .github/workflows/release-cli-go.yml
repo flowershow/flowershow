@@ -50,7 +50,8 @@ jobs:
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
-          version: latest
+          # Pinned: 2.20.4 rejects our monorepo "cli/vX.Y.Z" tags as versions.
+          version: v2.20.0
           args: release --clean --skip=validate --release-notes=${{ runner.temp }}/release-notes.md
           workdir: apps/cli
         env:

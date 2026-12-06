@@ -134,7 +134,7 @@ Accepts Markdown (.md, rendered as a styled page with navigation), HTML (.html, 
 
 ${CHECK_RULES}
 
-Without siteId this creates a new site in the account (optionally give it a name; otherwise it is named after the home page's first heading). With siteId it updates that site: send only the files you changed or added, since files you don't send are kept as they are. ${UPDATE_RULES} Use list-sites to find a site to update and list-files to see which files it already has. Before changing an existing file (for example adding a link to the home page), get its current text with read-file and send it back with your change, so nothing already on the page is lost. To keep an anonymous site published earlier in the conversation (one with a claimToken), call claim-site first.`;
+Without siteId this creates a new site in the account (optionally give it a name; otherwise it is named after the home page's first heading). With siteId it updates that site: send only the files you changed or added, since files you don't send are kept as they are. ${UPDATE_RULES} Use list-sites to find a site to update and list-files to see which files it already has. Before changing an existing file (for example adding a link to the home page), get its current text with read-file and send it back with your change, so nothing already on the page is lost. To keep an anonymous site published earlier in the conversation (one with a claimToken), call claim-site first. A site that syncs from a GitHub repository is overwritten by the next push to it, so publishing to it is refused and the refusal says why: tell the user, ask whether to publish anyway, and only if they confirm call again with overwriteGithubSync set to true.`;
 
 const fileShape = z.object({
   path: z
@@ -260,6 +260,12 @@ export function createFlowershowMcpServer(
             .max(100)
             .optional()
             .describe('Name for a new site (only used without siteId)'),
+          overwriteGithubSync: z
+            .boolean()
+            .optional()
+            .describe(
+              'Set true only after the user has confirmed, when a first call was refused because the site syncs from GitHub: publishes anyway, knowing the next GitHub sync will overwrite it. Never set it without asking. Default false.',
+            ),
         }),
       },
       outputSchema: publishOutput,

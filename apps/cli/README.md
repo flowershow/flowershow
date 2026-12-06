@@ -146,6 +146,7 @@ Publish files or folders to Flowershow. If the path is linked to a site (a folde
 - `--yes` - Skip the new-site name confirmation prompt (useful for scripts and CI). It does not allow overwriting an existing site.
 - `--overwrite` - Publish an unlinked path (no `.flowershow` file, e.g. a single file or a folder published for the first time) into an existing site with the same name, replacing its content and deleting its files that aren't in the path. Without it, `fl` asks interactively whether to overwrite or choose a new name, and with `--yes` it refuses and exits non-zero.
 - `--anon` - Publish without an account. The site gets a random name and expires in 7 days unless claimed; `fl` prints the live URL and a claim link. See [Publishing without an account](#publishing-without-an-account).
+- `--overwrite-github-sync` - Publish to a site that syncs from GitHub anyway. Such a site is overwritten by the next push to its repository, so without this flag the server refuses the publish (409 `github_sync_conflict`) and `fl` prints why, naming the repository, plus a hint about this flag. Also accepted by `fl sync`.
 - `--json` - Print the result as one JSON object on stdout, for scripts and agents; all progress and messages go to stderr. Implies `--yes`. Fields: `ok`, `url`, `siteId`, `siteName`, `anon`, and for anonymous sites `claimUrl` and `expiresAt` (ISO 8601); `claimed` is `true` when this run added the folder's anonymous site to your account; `error` on failure (exit code 1). Whatever is known is included even on failure, e.g. the claim link after a failed upload.
 
 If you are not logged in and don't pass `--anon`, `fl` exits 1 without publishing anything and suggests `fl login` or `fl --anon <path>`.
@@ -308,6 +309,8 @@ The CLI automatically ignores common non-content files and directories:
 - `.gitignore`, `.flowershow`
 
 If a `.gitignore` file is present in the published folder, the Flowershow CLI will also ignore files matched by it.
+
+**Symlinks** are followed: a symlink to a folder publishes that folder's files at the link's path, and a symlink to a file publishes the file. A folder is published once, under the first path that reaches it, so a link that loops back or duplicates another folder, or one that points to something missing, is skipped with a warning. Remember that a link can point outside the folder you are publishing, and those files are published too.
 
 ## Using with AI agents
 

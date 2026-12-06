@@ -1,4 +1,7 @@
-import type { CreateSiteResponse } from '@flowershow/api-contract';
+import {
+  type CreateSiteResponse,
+  GITHUB_SYNC_OVERWRITE_HEADER,
+} from '@flowershow/api-contract';
 import { Prisma } from '@prisma/client';
 import { revalidateTag } from 'next/cache';
 import { NextRequest } from 'next/server';
@@ -59,6 +62,7 @@ function internalRequest(
   path: string,
   credential: PublishCredential,
   body?: unknown,
+  extraHeaders: Record<string, string> = {},
 ) {
   const request = new NextRequest(
     `https://${env.NEXT_PUBLIC_HOME_DOMAIN}${path}`,
@@ -69,6 +73,7 @@ function internalRequest(
           authorization: `Bearer ${credential.claimToken}`,
         }),
         ...(body !== undefined && { 'content-type': 'application/json' }),
+        ...extraHeaders,
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     },
@@ -86,6 +91,7 @@ async function json<T>(res: Response): Promise<T> {
       res.status,
       data?.error,
       data?.message ?? `HTTP ${res.status}`,
+      data && typeof data === 'object' ? data : {},
     );
   }
   return data as T;
@@ -258,6 +264,9 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           `/api/sites/id/${encodeURIComponent(siteId)}/sync${options.dryRun ? '?dryRun=true' : ''}`,
           credential,
           { files, mode: options.mode, delete: options.delete },
+          options.overwriteGithubSync
+            ? { [GITHUB_SYNC_OVERWRITE_HEADER]: 'true' }
+            : {},
         ),
         { params: Promise.resolve({ siteId }) },
       );

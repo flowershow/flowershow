@@ -27,6 +27,10 @@ var publishOverwrite bool
 var publishAnon bool
 var publishAnnotations, publishAnnotationsSet bool
 var publishJSON bool
+var publishOverwriteGitHubSync bool
+
+// overwriteGitHubSyncUsage is the help for --overwrite-github-sync (fl and fl sync).
+const overwriteGitHubSyncUsage = "Publish to a site that syncs from GitHub anyway. The next push to its repository overwrites what you publish."
 
 // notLoggedInMsg is shown when publishing without a login and without --anon.
 // fl never publishes anonymously unless asked to.
@@ -64,12 +68,14 @@ func init() {
 	rootCmd.Flags().BoolVar(&publishOverwrite, "overwrite", false, "Allow publishing an unlinked path into an existing site with the same name, replacing its content")
 	rootCmd.Flags().BoolVar(&publishAnon, "anon", false, "Publish without an account. The site expires in 7 days unless claimed; prints a claim link.")
 	rootCmd.Flags().BoolVar(&publishAnnotations, "annotations", false, "Turn annotations on (or off with --annotations=false): anyone with the link can select text and leave a note")
+	rootCmd.Flags().BoolVar(&publishOverwriteGitHubSync, "overwrite-github-sync", false, overwriteGitHubSyncUsage)
 	rootCmd.Flags().BoolVar(&publishJSON, "json", false, "Print the result as JSON on stdout (url, siteId, claimUrl, expiresAt, ...); progress goes to stderr. Implies --yes. For scripts and agents.")
 	rootCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) == 0 {
 			return cmd.Help()
 		}
 		publishAnnotationsSet = cmd.Flags().Changed("annotations")
+		api.SetAllowGitHubSyncOverwrite(publishOverwriteGitHubSync)
 		if publishJSON {
 			return runPublishJSON(os.Stdout, args, publishName, publishOverwrite, publishAnon)
 		}
