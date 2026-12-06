@@ -314,8 +314,7 @@ export async function generateMetadata(props: {
     title,
     description,
     icons: faviconUrl ? [{ url: faviconUrl }] : undefined,
-    // PASSWORD sites: og/twitter text is the site name and DB-config site
-    // description only (the HTML title/description above stay as they are).
+    // PASSWORD sites: og/twitter text is the site name only (the HTML title/description above stay as they are).
     ...buildSocialMetadata({
       ...socialText({
         isProtected: isRestricted(site.privacyMode),

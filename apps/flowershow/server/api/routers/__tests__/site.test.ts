@@ -66,6 +66,7 @@ vi.mock('@/lib/content-store', () => ({
 
 import { isDraft, tagIdentity } from '@flowershow/core';
 import { Prisma } from '@prisma/client';
+import { revalidateTag } from 'next/cache';
 import { fetchFile } from '@/lib/content-store';
 import { setSiteRestricted } from '@/lib/restricted-sites-kv';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
@@ -2605,6 +2606,24 @@ describe('site.setPasswordProtection KV', () => {
     await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
     expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', false);
     expect(updateOrder()).toBeLessThan(kvOrder());
+  });
+
+  it('revalidates the site and branding cache tags on enable and disable', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    (db.site as any).update = vi.fn(async () => makeSite());
+    const c = createCallerAs(db, 'user-1');
+    vi.mocked(revalidateTag).mockClear();
+    await c.site.setPasswordProtection({
+      id: 'site-1',
+      enabled: true,
+      password: 'correct horse',
+    });
+    expect(revalidateTag).toHaveBeenCalledWith('site-1');
+    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
+    vi.mocked(revalidateTag).mockClear();
+    await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
+    expect(revalidateTag).toHaveBeenCalledWith('site-1');
+    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
   });
 
   it('KV failure on enable leaves the DB untouched', async () => {

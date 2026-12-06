@@ -1,6 +1,7 @@
 import { expectCustomCssLinked } from '../helpers/custom-css';
 import { expect, test } from '../helpers/fixtures';
 import {
+  FREE_SITE_SUBDOMAIN,
   PASSWORD_SITE,
   PASSWORD_SITE_BASE_URL,
   PASSWORD_SITE_PASSWORD,
@@ -13,7 +14,9 @@ test.describe('Password-protected site', () => {
     test('robots.txt disallows everything', async ({ page }) => {
       const res = await page.request.get('/robots.txt');
       const body = await res.text();
-      expect(body).toContain('Disallow: /');
+      expect(body).toMatch(
+        /^# http:\/\/[^\n]+\nUser-agent: \*\nDisallow: \/\n$/,
+      );
       expect(body).not.toContain('Sitemap:');
     });
 
@@ -21,7 +24,10 @@ test.describe('Password-protected site', () => {
       const root =
         process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? 'my.flowershow.local:3000';
       const res = await page.request.get(`http://${root}/sitemap.xml`);
-      expect(await res.text()).not.toContain(PASSWORD_SITE_SUBDOMAIN);
+      expect(res.ok()).toBe(true);
+      const body = await res.text();
+      expect(body).toContain(FREE_SITE_SUBDOMAIN);
+      expect(body).not.toContain(PASSWORD_SITE_SUBDOMAIN);
     });
 
     test('sign-in page is noindex and carries no description', async ({

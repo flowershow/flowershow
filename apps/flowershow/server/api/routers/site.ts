@@ -668,6 +668,10 @@ export const siteRouter = createTRPCRouter({
         }
       }
 
+      // Cached public branding must not outlive a change of protection.
+      revalidateTag(input.id);
+      revalidateTag(`${input.id}-branding`);
+
       const fresh = await ctx.db.site.findUnique({
         where: { id: input.id },
         select: fullSiteSelect,
