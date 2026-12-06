@@ -63,7 +63,7 @@ Make someone an **admin** to help run the site: settings, password protection, p
 
 ## Existing editors
 
-Editors invited before December 2026 are now admins, so nobody lost access. To limit someone to publishing, change their role to **Editor** on the **Members** tab.
+Editors invited before 6 December 2026 are now admins, so nobody lost access. To limit someone to publishing, change their role to **Editor** on the **Members** tab.
 
 ## Publish as an admin or editor
 
