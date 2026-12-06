@@ -21,6 +21,8 @@ import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
 } from '@/lib/site-create-limit';
+import { isRestricted } from '@/lib/privacy-mode';
+import { setSiteRestricted } from '@/lib/restricted-sites-kv';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSiteTree } from '@/lib/build-site-tree';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
@@ -612,6 +614,29 @@ export const siteRouter = createTRPCRouter({
           },
         });
       }
+
+      // Tell the r2.flowershow.app gate Worker. If that fails, restore the
+      // previous protection state so the DB and the gate never disagree.
+      const newPrivacyMode = input.enabled ? 'PASSWORD' : 'PUBLIC';
+      try {
+        await setSiteRestricted(input.id, isRestricted(newPrivacyMode));
+      } catch (e) {
+        console.error('Restricted-sites KV write failed', e);
+        await ctx.db.site.update({
+          where: { id: input.id },
+          data: {
+            privacyMode: site.privacyMode,
+            accessPasswordHash: site.accessPasswordHash,
+            accessPasswordUpdatedAt: site.accessPasswordUpdatedAt,
+            tokenVersion: site.tokenVersion,
+          },
+        });
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: "Couldn't update file protection. Please try again.",
+        });
+      }
+
       const fresh = await ctx.db.site.findUnique({
         where: { id: input.id },
         select: fullSiteSelect,

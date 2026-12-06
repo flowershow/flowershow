@@ -33,6 +33,9 @@ vi.mock('@/lib/site-create-limit', async (orig) => ({
   siteCreateAllowed: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
+vi.mock('@/lib/restricted-sites-kv', () => ({
+  setSiteRestricted: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -64,6 +67,7 @@ vi.mock('@/lib/content-store', () => ({
 import { isDraft, tagIdentity } from '@flowershow/core';
 import { Prisma } from '@prisma/client';
 import { fetchFile } from '@/lib/content-store';
+import { setSiteRestricted } from '@/lib/restricted-sites-kv';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { customCssVersion } from '@/lib/custom-css';
 import { appRouter } from '@/server/api/root';
@@ -2566,5 +2570,83 @@ describe('public read paths select only narrow Site fields', () => {
       expect(args?.include?.site).toBeUndefined();
       expect(args?.select?.site === true).toBe(false);
     }
+  });
+});
+
+describe('site.setPasswordProtection KV', () => {
+  const protectedSite = () =>
+    makeSite({
+      plan: 'PREMIUM',
+      privacyMode: 'PASSWORD',
+      accessPasswordHash: 'oldhash',
+      accessPasswordUpdatedAt: new Date(1000),
+      tokenVersion: 4,
+    });
+
+  beforeEach(() => {
+    vi.mocked(setSiteRestricted).mockReset().mockResolvedValue(undefined);
+  });
+
+  it('writes KV after the DB update, true on enable and false on disable', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    (db.site as any).update = vi.fn(async () => makeSite());
+    const c = createCallerAs(db, 'user-1');
+    await c.site.setPasswordProtection({
+      id: 'site-1',
+      enabled: true,
+      password: 'correct horse',
+    });
+    expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', true);
+    expect((db.site as any).update.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(setSiteRestricted).mock.invocationCallOrder[0]!,
+    );
+    await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
+    expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', false);
+  });
+
+  it('reverts the DB when the KV write fails on enable', async () => {
+    const prev = makeSite({
+      plan: 'PREMIUM',
+      accessPasswordHash: null,
+      accessPasswordUpdatedAt: null,
+    });
+    const db = createMockDb({ site: prev });
+    (db.site as any).update = vi.fn(async () => prev);
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({
+        id: 'site-1',
+        enabled: true,
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+    const calls = (db.site as any).update.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toMatchObject({
+      where: { id: 'site-1' },
+      data: {
+        privacyMode: 'PUBLIC',
+        accessPasswordHash: null,
+        tokenVersion: 1,
+      },
+    });
+  });
+
+  it('reverts the DB when the KV write fails on disable', async () => {
+    const prev = protectedSite();
+    const db = createMockDb({ site: prev });
+    (db.site as any).update = vi.fn(async () => prev);
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+    expect((db.site as any).update.mock.calls[1][0].data).toMatchObject({
+      privacyMode: 'PASSWORD',
+      accessPasswordHash: 'oldhash',
+      accessPasswordUpdatedAt: new Date(1000),
+      tokenVersion: 4,
+    });
   });
 });
