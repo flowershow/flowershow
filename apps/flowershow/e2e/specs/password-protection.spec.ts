@@ -4,11 +4,26 @@ import {
   PASSWORD_SITE,
   PASSWORD_SITE_BASE_URL,
   PASSWORD_SITE_PASSWORD,
+  PASSWORD_SITE_SUBDOMAIN,
   TEST_USER,
 } from '../helpers/seed';
 
 test.describe('Password-protected site', () => {
   test.describe('unauthenticated', () => {
+    test('robots.txt disallows everything', async ({ page }) => {
+      const res = await page.request.get('/robots.txt');
+      const body = await res.text();
+      expect(body).toContain('Disallow: /');
+      expect(body).not.toContain('Sitemap:');
+    });
+
+    test('root sitemap omits the password site', async ({ page }) => {
+      const root =
+        process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? 'my.flowershow.local:3000';
+      const res = await page.request.get(`http://${root}/sitemap.xml`);
+      expect(await res.text()).not.toContain(PASSWORD_SITE_SUBDOMAIN);
+    });
+
     test('sign-in page is noindex and carries no description', async ({
       page,
     }) => {

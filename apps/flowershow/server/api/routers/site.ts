@@ -1143,6 +1143,7 @@ export const siteRouter = createTRPCRouter({
               customDomain: true,
               subdomain: true,
               configJson: true,
+              privacyMode: true,
             },
           });
 
@@ -1151,6 +1152,17 @@ export const siteRouter = createTRPCRouter({
               code: 'NOT_FOUND',
               message: 'Site not found',
             });
+          }
+
+          // Restricted sites: title only, from DB config. No logo or favicon,
+          // and no content read from storage.
+          if (isRestricted(site.privacyMode)) {
+            const dbOnly = resolveSiteConfig(
+              (site.configJson ?? null) as SiteConfig | null,
+              null,
+              { siteId: site.id },
+            );
+            return { title: dbOnly?.title ?? null, logo: null, favicon: null };
           }
 
           const siteHostname =
@@ -2490,7 +2502,8 @@ export const siteRouter = createTRPCRouter({
                 id: b.id,
                 appPath: b.appPath as string,
                 title: (b.metadata as Record<string, unknown> | null)?.title as
-                  string | undefined,
+                  | string
+                  | undefined,
               })),
               links: links
                 .filter(
@@ -2568,7 +2581,8 @@ export const siteRouter = createTRPCRouter({
               id: b.id,
               appPath: b.appPath as string,
               title: (b.metadata as Record<string, unknown> | null)?.title as
-                string | undefined,
+                | string
+                | undefined,
             })),
             links: allLinks
               .filter(

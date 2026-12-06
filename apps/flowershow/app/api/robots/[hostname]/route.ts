@@ -2,6 +2,7 @@ import { RobotsParamsSchema } from '@flowershow/api-contract';
 import { NextRequest } from 'next/server';
 import { env } from '@/env.mjs';
 import { fetchFile } from '@/lib/content-store';
+import { isRestricted } from '@/lib/privacy-mode';
 import prisma from '@/server/db';
 
 export async function GET(
@@ -23,11 +24,29 @@ export async function GET(
 
   const site = await prisma.site.findFirst({
     where: subdomain ? { subdomain } : { customDomain: hostname },
-    select: { id: true },
+    select: { id: true, privacyMode: true },
   });
 
   if (!site) {
     return new Response('Not found', { status: 404 });
+  }
+
+  const isSecure =
+    env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
+    env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
+  const protocol = isSecure ? 'https' : 'http';
+
+  // Restricted sites: disallow everything, whatever robots.txt the site published.
+  if (isRestricted(site.privacyMode)) {
+    return new Response(
+      `# ${protocol}://${hostname}\nUser-agent: *\nDisallow: /\n`,
+      {
+        headers: {
+          'Content-Type': 'text/plain',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      },
+    );
   }
 
   // Check if the user has published a robots.txt file
@@ -54,11 +73,6 @@ export async function GET(
       // Fall through to auto-generated robots.txt
     }
   }
-
-  const isSecure =
-    env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
-    env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
-  const protocol = isSecure ? 'https' : 'http';
 
   const robotsTxt = `# ${protocol}://${hostname}
 User-agent: *

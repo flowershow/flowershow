@@ -26,7 +26,7 @@ function call(hostname: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  findSite.mockResolvedValue({ id: 'site-1' });
+  findSite.mockResolvedValue({ id: 'site-1', privacyMode: 'PUBLIC' });
 });
 
 describe('GET /api/robots — nosniff', () => {
@@ -44,5 +44,28 @@ describe('GET /api/robots — nosniff', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('Sitemap:');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+});
+
+describe('GET /api/robots — restricted sites', () => {
+  it('restricted site: Disallow even with a published robots.txt', async () => {
+    findSite.mockResolvedValue({ id: 'site-1', privacyMode: 'PASSWORD' });
+    findBlob.mockResolvedValue({ path: 'robots.txt' });
+    const res = await call('notes-alice.test.localhost');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(
+      '# http://notes-alice.test.localhost\nUser-agent: *\nDisallow: /\n',
+    );
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('public site: published robots.txt wins, generated one otherwise', async () => {
+    findSite.mockResolvedValue({ id: 'site-1', privacyMode: 'PUBLIC' });
+    findBlob.mockResolvedValue({ path: 'robots.txt' });
+    expect(await (await call('a.test.localhost')).text()).toBe(
+      'User-agent: *\nDisallow: /',
+    );
+    findBlob.mockResolvedValue(null);
+    expect(await (await call('a.test.localhost')).text()).toContain('Sitemap:');
   });
 });
