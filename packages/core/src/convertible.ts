@@ -15,7 +15,11 @@ export const MARKDOWN_LIKE_EXTENSIONS: readonly string[] = [
 ];
 
 /** Extensions that render as a page of their own (the file is the page). */
-export const FILE_PAGE_EXTENSIONS: ReadonlySet<string> = new Set(['pdf']);
+export const FILE_PAGE_EXTENSIONS: ReadonlySet<string> = new Set([
+  'pdf',
+  'csv',
+  'tsv',
+]);
 
 /** All extensions that render as pages; for Prisma `extension: { in: ... }`. */
 export const PAGE_EXTENSIONS: readonly string[] = [

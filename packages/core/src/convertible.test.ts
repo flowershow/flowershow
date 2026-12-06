@@ -82,7 +82,9 @@ describe('convertible helpers', () => {
 describe('file page helpers', () => {
   test('constants', () => {
     expect(FILE_PAGE_EXTENSIONS.has('pdf')).toBe(true);
-    expect(PAGE_EXTENSIONS).toEqual(['md', 'mdx', 'docx', 'pdf']);
+    expect(FILE_PAGE_EXTENSIONS.has('csv')).toBe(true);
+    expect(FILE_PAGE_EXTENSIONS.has('tsv')).toBe(true);
+    expect(PAGE_EXTENSIONS).toEqual(['md', 'mdx', 'docx', 'pdf', 'csv', 'tsv']);
   });
 
   test('pageSlugFromPath for file pages strips only the extension', () => {
@@ -94,6 +96,15 @@ describe('file page helpers', () => {
     expect(pageSlugFromPath('Docs/Q3 Report.pdf')).toBe('/Docs/Q3+Report');
     expect(pageSlugFromPath('index.pdf')).toBe('/index');
     expect(pageSlugFromPath('docs/README.pdf')).toBe('/docs/README');
+  });
+
+  test('csv and tsv are file pages with their own slugs and ranks', () => {
+    expect(pageSlugFromPath('data/Sales 2024.csv')).toBe('/data/Sales+2024');
+    expect(pageSlugFromPath('data.tsv')).toBe('/data');
+    expect(isFilePagePath('a/B.CSV')).toBe(true);
+    expect(isFilePagePath('a.tsv')).toBe(true);
+    expect(pageRank('data.pdf')).toBeLessThan(pageRank('data.csv'));
+    expect(pageRank('data.csv')).toBeLessThan(pageRank('data.tsv'));
   });
 
   test('isFilePagePath', () => {

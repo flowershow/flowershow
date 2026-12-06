@@ -55,9 +55,14 @@ const metadataOf = (q) => q.values[7];
 const publishFileUpdates = (queries) =>
   queries.filter((q) => q.text.startsWith('UPDATE "PublishFile"'));
 
-function setup({ path = 'report.pdf', blobs = {}, respond } = {}) {
+function setup({
+  path = 'report.pdf',
+  bytes = BYTES,
+  blobs = {},
+  respond,
+} = {}) {
   const key = `${SITE}/main/raw/${path}`;
-  const storage = memoryR2({ [key]: BYTES });
+  const storage = memoryR2({ [key]: bytes });
   const { sql, queries } = createSql((text, values) => {
     if (respond) {
       const r = respond(text, values);
@@ -220,6 +225,127 @@ describe('processFilePage', () => {
     create.mockRejectedValue(new Error('instance.already_exists'));
     await run();
     expect(captureError).not.toHaveBeenCalled();
+  });
+});
+
+describe('processFilePage for CSV and TSV', () => {
+  const enc = (text) => new TextEncoder().encode(text);
+
+  test('the header row becomes the description, and no workflow starts', async () => {
+    const { run, queries, typesense, create } = setup({
+      path: 'sales_2024.csv',
+      bytes: enc('name, age ,,city\nAda,36,London\n'),
+    });
+    await run();
+
+    const [upsert] = upserts(queries);
+    expect(appPathOf(upsert)).toBe('/sales_2024');
+    const metadata = metadataOf(upsert);
+    expect(typeof metadata).toBe('object');
+    expect(metadata).toEqual({
+      title: 'sales 2024',
+      description: 'Table with columns: name, age, city',
+    });
+    expect(typesense.upsertDocument).toHaveBeenCalledWith(
+      SITE,
+      expect.objectContaining({
+        title: 'sales 2024',
+        description: 'Table with columns: name, age, city',
+        content: '',
+      }),
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(publishFileUpdates(queries)).toHaveLength(1);
+  });
+
+  test('a TSV is split on tabs and a BOM is ignored', async () => {
+    const { run, queries } = setup({
+      path: 'data.tsv',
+      bytes: enc('\uFEFFid\tname, full\tcity\n1\tAda\tLondon\n'),
+    });
+    await run();
+    expect(metadataOf(upserts(queries)[0]).description).toBe(
+      'Table with columns: id, name, full, city'.replace(
+        'name, full',
+        'name, full',
+      ),
+    );
+  });
+
+  test('a long header is cut at a cell boundary with an ellipsis', async () => {
+    const cols = Array.from({ length: 60 }, (_, i) => `column_${i}`);
+    const { run, queries } = setup({
+      path: 'wide.csv',
+      bytes: enc(`${cols.join(',')}\n1\n`),
+    });
+    await run();
+    const { description } = metadataOf(upserts(queries)[0]);
+    expect(description.length).toBeLessThanOrEqual(201);
+    expect(description.endsWith(', …')).toBe(false);
+    expect(description.endsWith('…')).toBe(true);
+    expect(description).toMatch(/column_\d+…$/);
+  });
+
+  test('binary garbage gives a page with a title only, without throwing', async () => {
+    const garbage = new Uint8Array(500).map((_, i) => (i * 37) % 256);
+    const { run, queries, typesense } = setup({
+      path: 'broken.csv',
+      bytes: garbage,
+    });
+    await run();
+    const metadata = metadataOf(upserts(queries)[0]);
+    expect(metadata.title).toBe('broken');
+    expect(metadata.description).toBeUndefined();
+    expect(typesense.upsertDocument).toHaveBeenCalled();
+    expect(publishFileUpdates(queries)).toHaveLength(1);
+  });
+
+  test('an empty file gives a title-only page', async () => {
+    const { run, queries } = setup({ path: 'empty.csv', bytes: enc('') });
+    await run();
+    expect(metadataOf(upserts(queries)[0])).toEqual({ title: 'empty' });
+  });
+
+  test('a PDF at the same address wins: the CSV stays a download', async () => {
+    const { run, queries, typesense } = setup({
+      path: 'data.csv',
+      bytes: enc('a,b\n1,2\n'),
+      blobs: { holders: [{ path: 'data.pdf' }] },
+    });
+    await run();
+    const [upsert] = upserts(queries);
+    expect(appPathOf(upsert)).toBeNull();
+    expect(typesense.upsertDocument).not.toHaveBeenCalled();
+  });
+
+  test('a CSV demotes a TSV at the same address', async () => {
+    const { run, queries } = setup({
+      path: 'data.csv',
+      bytes: enc('a,b\n'),
+      respond: (text) => {
+        if (text.startsWith('SELECT id, path FROM "Blob"')) {
+          return [{ id: 'tsv-1', path: 'data.tsv' }];
+        }
+      },
+    });
+    await run();
+    const demote = queries.find((q) => q.text.startsWith('UPDATE "Blob"'));
+    expect(demote.values).toEqual(['tsv-1']);
+  });
+
+  test('the same sha keeps existing metadata', async () => {
+    const bytes = enc('a,b\n1,2\n');
+    const { computeGitBlobSha } = await import('../../src/github.js');
+    const sha = await computeGitBlobSha(bytes);
+    const metadata = { title: 'custom', description: 'kept' };
+    const { run, queries, typesense } = setup({
+      path: 'data.csv',
+      bytes,
+      blobs: { self: { id: 'blob-old', sha, metadata } },
+    });
+    await run();
+    expect(metadataOf(upserts(queries)[0])).toEqual(metadata);
+    expect(typesense.upsertDocument).not.toHaveBeenCalled();
   });
 });
 
