@@ -44,6 +44,9 @@ overrides:
   '@opentelemetry/core': ^2.8.0
 
 patchedDependencies:
+  '@githubocto/flat-ui@0.14.1':
+    hash: 67fccefe72c4c3c68b76771072ab5c477f5f7f55f139552492d0eed3fb8f1912
+    path: patches/@githubocto__flat-ui.patch
   gray-matter@4.0.3:
     hash: f99747fffebc5f7699100bb5c1d087b565fe92daccc48287872c6f4c9d9ac819
     path: apps/flowershow/patches/gray-matter@4.0.3.patch
@@ -184,7 +187,7 @@ importers:
         version: 3.1.0(react-dom@19.2.1(react@19.2.1))(react@19.2.1)
       '@githubocto/flat-ui':
         specifier: ^0.14.1
-        version: 0.14.1(@types/react@19.2.2)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(tailwindcss@3.4.19(tsx@4.23.12)(yaml@2.9.0))(ts-node@10.9.2(@types/node@26.6.6)(typescript@5.9.3))
+        version: 0.14.1(patch_hash=67fccefe72c4c3c68b76771072ab5c477f5f7f55f139552492d0eed3fb8f1912)(@types/react@19.2.2)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(tailwindcss@3.4.19(tsx@4.23.12)(yaml@2.9.0))(ts-node@10.9.2(@types/node@26.6.6)(typescript@5.9.3))
       '@headlessui/react':
         specifier: 0.0.0-insiders.589ea90
         version: 0.0.0-insiders.589ea90(react-dom@19.2.1(react@19.2.1))(react@19.2.1)
@@ -13112,7 +13115,7 @@ snapshots:
       react: 19.2.1
       react-dom: 19.2.1(react@19.2.1)
 
-  '@githubocto/flat-ui@0.14.1(@types/react@19.2.2)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(tailwindcss@3.4.19(tsx@4.23.12)(yaml@2.9.0))(ts-node@10.9.2(@types/node@26.6.6)(typescript@5.9.3))':
+  '@githubocto/flat-ui@0.14.1(patch_hash=67fccefe72c4c3c68b76771072ab5c477f5f7f55f139552492d0eed3fb8f1912)(@types/react@19.2.2)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(tailwindcss@3.4.19(tsx@4.23.12)(yaml@2.9.0))(ts-node@10.9.2(@types/node@26.6.6)(typescript@5.9.3))':
     dependencies:
       '@emotion/react': 11.14.0(@types/react@19.2.2)(react@19.2.1)
       '@primer/octicons-react': 12.1.0(react@19.2.1)

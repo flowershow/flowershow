@@ -43,6 +43,8 @@ export interface FlatUiTableProps {
   parsingConfig: any;
   /** CSS height of the table; embeds use the default. */
   height?: string;
+  /** flat-ui's own Download CSV/JSON buttons; on by default. */
+  canDownload?: boolean;
 }
 
 export const FlatUiTable: React.FC<FlatUiTableProps> = ({
@@ -51,6 +53,7 @@ export const FlatUiTable: React.FC<FlatUiTableProps> = ({
   bytes = 5132288,
   parsingConfig = {},
   height = '500px',
+  canDownload = true,
 }) => {
   uniqueId = uniqueId ?? Math.random();
   return (
@@ -62,6 +65,7 @@ export const FlatUiTable: React.FC<FlatUiTableProps> = ({
         uniqueId={uniqueId}
         parsingConfig={parsingConfig}
         height={height}
+        canDownload={canDownload}
       />
     </QueryClientProvider>
   );
@@ -73,6 +77,7 @@ const TableInner: React.FC<FlatUiTableProps> = ({
   bytes,
   parsingConfig,
   height,
+  canDownload,
 }) => {
   const url = data.url;
   const csv = data.csv;
@@ -94,7 +99,7 @@ const TableInner: React.FC<FlatUiTableProps> = ({
   if (values) {
     return (
       <div className="w-full" style={{ height }}>
-        <Grid data={values} />
+        <Grid data={values} canDownload={canDownload} />
       </div>
     );
   }
@@ -112,7 +117,7 @@ const TableInner: React.FC<FlatUiTableProps> = ({
   if (parsedData)
     return (
       <div className="w-full" style={{ height }}>
-        <Grid data={parsedData.data} />
+        <Grid data={parsedData.data} canDownload={canDownload} />
       </div>
     );
 

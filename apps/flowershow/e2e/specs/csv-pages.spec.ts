@@ -21,7 +21,8 @@ test('CSV file page', async ({ page, basePath }) => {
   });
 
   await test.step('sorts by a column header', async () => {
-    // The grid opens sorted by its first column (city): Cairo above Oslo.
+    // flat-ui makes the first column (city) the sticky sort column, so the
+    // grid opens sorted by city ascending: Cairo above Oslo.
     // Sorting by population ascending puts Oslo (709,000) above Cairo.
     const top = async (city: string) =>
       (await page.getByText(city, { exact: true }).boundingBox())?.y ?? NaN;
@@ -29,7 +30,7 @@ test('CSV file page', async ({ page, basePath }) => {
 
     await page
       .locator('.sticky-grid__header', { hasText: 'population' })
-      .locator('button.header__icon')
+      .locator('button.header__icon:not(.header__pin)')
       .click();
 
     await expect

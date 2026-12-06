@@ -102,9 +102,11 @@ export function CsvFilePage({
       )}
       <FlatUiTable
         data={{ url: src }}
-        bytes={TABLE_PREVIEW_BYTES}
+        // The Range header's end is inclusive: this asks for exactly the limit
+        bytes={TABLE_PREVIEW_BYTES - 1}
         parsingConfig={delimiter === '\t' ? { delimiter: '\t' } : {}}
         height="max(500px, 70vh)"
+        canDownload={false}
       />
     </div>
   );

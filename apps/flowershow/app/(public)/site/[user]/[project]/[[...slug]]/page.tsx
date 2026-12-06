@@ -593,9 +593,13 @@ export default async function SitePage(props: {
   // A file page (PDF, CSV, TSV): the file is the page, shown in a viewer. It has no
   // Markdown body, so none is loaded or rendered (no ToC, listing, raw link).
   const isFilePage = isFilePagePath(blob.path);
-  const fileExtension = blob.path.split('.').pop()!.toLowerCase();
-  // The file's own URL, as `![[x.pdf]]` embeds use it
-  const fileSrc = resolveContentLink({ target: blob.path, siteHostname });
+  const filePage = isFilePage
+    ? {
+        extension: blob.path.split('.').pop()!.toLowerCase(),
+        // The file's own URL, as `![[x.pdf]]` embeds use it
+        src: resolveContentLink({ target: blob.path, siteHostname }),
+      }
+    : null;
 
   // getBlob is cached, so it can still return a page whose Blob row was just
   // deleted (unpublished or deleted in the last minute: the publish can
@@ -1155,22 +1159,22 @@ export default async function SitePage(props: {
               </ListingPage>
             ) : (
               <BlogLayout {...pageHeaderProps} actions={pageActions}>
-                {isFilePage ? (
-                  fileExtension === 'pdf' ? (
+                {filePage ? (
+                  filePage.extension === 'pdf' ? (
                     <PdfFilePage
                       title={pageTitle ?? ''}
                       size={blob.size}
-                      // The file's own URL, as `![[x.pdf]]` embeds use it
-                      src={fileSrc}
+                      src={filePage.src}
                     />
-                  ) : (
+                  ) : filePage.extension === 'csv' ||
+                    filePage.extension === 'tsv' ? (
                     <CsvFilePage
                       title={pageTitle ?? ''}
                       size={blob.size}
-                      src={fileSrc}
-                      delimiter={fileExtension === 'tsv' ? '\t' : ','}
+                      src={filePage.src}
+                      delimiter={filePage.extension === 'tsv' ? '\t' : ','}
                     />
-                  )
+                  ) : null
                 ) : (
                   <>
                     {showToc && (
