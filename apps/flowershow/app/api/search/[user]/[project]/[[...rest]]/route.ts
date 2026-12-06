@@ -70,10 +70,21 @@ export async function POST(
   try {
     body = await req.json();
   } catch {
-    return json({ error: 'bad_request' }, 400);
+    return json(
+      { error: 'bad_request', error_description: 'Body is not valid JSON' },
+      400,
+    );
   }
   const built = buildMultiSearch(site.id, body);
-  if (!built) return json({ error: 'bad_request' }, 400);
+  if (!built) {
+    return json(
+      {
+        error: 'bad_request',
+        error_description: 'Body needs searches[0].q as a string',
+      },
+      400,
+    );
+  }
 
   // Nothing from the request (query string, headers) reaches Typesense.
   try {

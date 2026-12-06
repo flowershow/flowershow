@@ -33,7 +33,8 @@ Logos, favicons and social images you upload in the dashboard stay public: anyon
 
 ## Limits
 
-- Files that someone fetched while your site was public can stay cached in their browser, a proxy or Flowershow's image cache for up to an hour (up to a year for some files) after you turn protection on. Only files fetched before the switch are affected.
+- Images and files fetched while your site was public can stay in browser, proxy and Flowershow image caches for up to an hour after you turn protection on, and anyone who knows an image's address can load it from that cache during that hour.
+- The file domain blocks everything for a protected site except its `assets/` (logo and favicon).
 - For about a minute after you turn protection on, someone who already knows your site's file links can still open files through Flowershow's storage address.
 - Video, audio and files over 20 MB are served, after the password check, through a storage link that works for 5 minutes for anyone it is shared with.
 - Pages that search engines crawled while your site was public stay in their results until they recrawl.

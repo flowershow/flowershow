@@ -37,6 +37,7 @@ export function registerSearchRoutes(registry: OpenAPIRegistry) {
       '400': error('Body is not JSON or has no usable searches'),
       '401': error('The site is password-protected and the caller has no access'),
       '404': error('Site not found, or unsupported search path'),
+      '502': error('Typesense failed or was unreachable (`upstream_error`)'),
     },
   });
 }

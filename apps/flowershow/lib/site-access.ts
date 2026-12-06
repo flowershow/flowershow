@@ -37,7 +37,7 @@ export const siteGateSelect = Prisma.validator<Prisma.SiteSelect>()({
 });
 
 /**
- * Returns true when the caller may access the site. Non-PASSWORD sites, the
+ * Returns true when the caller may access the site. Public sites, the
  * owner, and holders of a valid site-access cookie all pass. Never throws — use
  * this when you need to branch on access (e.g. narrowing a response) rather than
  * reject the request; see {@link assertSiteAccess} for the throwing variant.
@@ -49,7 +49,9 @@ export async function hasSiteAccess(
 ): Promise<boolean> {
   // Password gate only: this stays a 'PASSWORD' literal. Use isRestricted for
   // "is this site not public?" checks.
-  if (!site || site.privacyMode !== 'PASSWORD') return true;
+  if (!site || site.privacyMode === 'PUBLIC') return true;
+  // Fail closed: any mode other than PUBLIC or PASSWORD is denied here.
+  if (site.privacyMode !== 'PASSWORD') return false;
   // Owner-only. A signed-in bypass for editors is a separate feature: follow-up
   // bead flowershow-dbg.12 (signed-in bypass of visitor password).
   if (isSiteOwner(ctx.session?.user?.id, site)) return true;
