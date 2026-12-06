@@ -245,7 +245,7 @@ Claim it to keep it (expires 7 Oct 2026): https://flowershow.app/claim?siteId=..
 
 #### `fl list`
 
-List all sites published by your authenticated user, followed by sites shared with you under "Shared with you" (shown as `owner/name`, with `Role: editor`).
+List all sites published by your authenticated user, followed by sites shared with you under "Shared with you" (shown as `owner/name`, with `Role: editor` for admins and editors alike).
 
 ```bash
 fl list

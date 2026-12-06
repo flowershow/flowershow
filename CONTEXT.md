@@ -29,12 +29,12 @@ _Avoid_: Asset (overloaded with the Blob term above), media file
 ### Sites and Content
 
 **Site**:
-A published website on Flowershow, owned by one user (its owner) and optionally managed by editors (site members). May be backed by a GitHub repository (webhook-driven) or fed by direct file uploads from the CLI, Obsidian plugin, or dashboard.
+A published website on Flowershow, owned by one user (its owner) and optionally helped by admins and editors (site members). May be backed by a GitHub repository (webhook-driven) or fed by direct file uploads from the CLI, Obsidian plugin, or dashboard.
 _Avoid_: Project, blog, workspace
 
-**Site Member / Editor**:
-A person the owner of a Site has invited by email to help manage it, stored as a `SiteMember` row (the owner never has one). Sites on a paid plan only (Premium today); when Premium lapses the membership stays but the editor loses access until the owner renews. Editors can publish, change ordinary settings and site config, turn password protection on or off, and moderate annotations. Owner-only: custom domain, root directory, renaming, the GitHub connection, inviting and removing people, billing, deleting the Site. See ADR-0016.
-_Avoid_: role names other than owner and editor (collaborator, admin, contributor)
+**Site Member (Admin / Editor)**:
+A person the owner of a Site has invited by email to help with it, stored as a `SiteMember` row (the owner never has one) with a role. Sites on a paid plan only (Premium today); when Premium lapses the membership stays but the member loses access until the owner renews. **Admin**: everything an editor can, plus settings (except custom domain and root directory), password protection, members (invite as editor or admin, change roles and remove members below admin, see emails) and analytics; cannot act on other admins, the owner or their own role (can leave). **Editor**: publish (CLI, MCP, REST, dashboard) and moderate annotations; no settings, members or analytics. Owner-only: custom domain, root directory, renaming, the GitHub connection, billing, deleting the Site, changing or removing admins. See ADR-0016.
+_Avoid_: collaborator, contributor
 
 **Site Name**:
 The human-facing label of a Site, stored raw in `blob`-adjacent column `Site.projectName` exactly as the user typed it (e.g. `"My Notes"`). Also the key used to look a Site up by name (`GET /api/sites/{username}/{projectname}`, CLI, Obsidian plugin) — matched **exactly and case-sensitively**, never slugified. Unique per user (exact), enforced by a DB unique index on `(userId, projectName)`. Validated only enough to guarantee a derivable, URL-safe Subdomain: at least one alphanumeric character, no `/` or control characters, bounded length. Passing the wrong casing/characters is a caller error → 404. See ADR-0011.

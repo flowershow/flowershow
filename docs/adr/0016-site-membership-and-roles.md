@@ -23,3 +23,13 @@ A site has exactly one owner (`Site.userId`), so groups share a login or route e
 - Editors can overwrite each other: a replace-mode publish from a different folder deletes what isn't in it. Phase 1 records who published each run (`Publish.userId`) and documents the risk. A destructive-sync guard is planned for phase 1.5, with ownership transfer and resend.
 - Editors can change custom head code and scripts, and turn password protection on or off, so an editor is a trusted colleague, not an anonymous contributor.
 - Deleting annotations is now open to editors as well as the owner, amending ADR 0015.
+
+## Amended 2026-12 (private sites PR 1)
+
+- **Ladder.** `SiteMemberRole` gains `ADMIN` beside `EDITOR`. Roles are owner, admin, editor (viewer and commenter come later). Admins run the site: settings (except custom domain and root directory), password protection, members and analytics. Editors publish and moderate annotations. Existing editors were migrated to admins so nobody lost access.
+- **Authorization.** `canPublishToSite` (owner, admin, editor) and `canAdminSite` (owner, admin) in `lib/site-authz.ts` replace `canManageSite`. `isSiteOwner` still guards custom domain, root directory, rename, GitHub, billing and delete.
+- **Lapsed sites.** A member of a site that is no longer paid has the role `lapsed`, decided with `getEntitlements(...).isPaid`: no access until the owner pays again, and the owner keeps theirs.
+- **Member management.** `canManageMember` lets the owner change or remove anyone. An admin can change or remove editors only: not admins, the owner or their own role (they can leave).
+- **Inviter ceiling.** `inviteWithinCeiling`: an inviter can grant roles up to their own, so admins invite editors or admins and editors can't invite.
+- **REST.** `role` stays frozen at `owner | editor` (anything not owner is `editor`) so released `fl` keeps working. A new `access` field carries the full role.
+- **Rollout order.** PR 1a (code that tolerates the new enum value), then the data migration of editors to admins, then PR 1 (the role picker and the checks).
