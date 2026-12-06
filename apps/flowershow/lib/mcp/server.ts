@@ -1,3 +1,4 @@
+import { SiteAccessSchema } from '@flowershow/api-contract';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { SCOPE_SITES_WRITE } from '@/lib/oauth/config';
@@ -317,13 +318,7 @@ export function createFlowershowMcpServer(
               url: z.string(),
               lastPublishedAt: z.string().nullable(),
               role: z.enum(['owner', 'editor']),
-              access: z.enum([
-                'owner',
-                'admin',
-                'editor',
-                'commenter',
-                'viewer',
-              ]),
+              access: z.enum(SiteAccessSchema.options),
               owner: z.string(),
             }),
           ),

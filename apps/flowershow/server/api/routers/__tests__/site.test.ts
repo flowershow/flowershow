@@ -477,6 +477,13 @@ function createCallerAs(
 const sharedSite = (plan: 'FREE' | 'PREMIUM' = 'PREMIUM') =>
   makeSite({ plan, members: [{ userId: 'editor-1', role: 'ADMIN' }] });
 
+/** A Premium site with one publishing-only member, `editor-2` (role EDITOR). */
+const editorSite = () =>
+  makeSite({
+    plan: 'PREMIUM',
+    members: [{ userId: 'editor-2', role: 'EDITOR' }],
+  });
+
 function createAuthenticatedCaller(mockDb: ReturnType<typeof createMockDb>) {
   return appRouter.createCaller({
     session: { user: { id: 'user-1' }, expires: '' } as any,
@@ -2180,21 +2187,26 @@ describe('site.update key classification', () => {
     expect(SITE_UPDATE_KEY_ROLE).toEqual({
       customDomain: 'owner',
       rootDir: 'owner',
-      enableComments: 'editor',
-      enableSearch: 'editor',
-      enableRss: 'editor',
-      syntaxMode: 'editor',
-      giscusRepoId: 'editor',
-      giscusCategoryId: 'editor',
-      showSidebar: 'editor',
-      showBuiltWithButton: 'editor',
-      showRawLink: 'editor',
-      hideBranding: 'editor',
+      enableComments: 'admin',
+      enableSearch: 'admin',
+      enableRss: 'admin',
+      syntaxMode: 'admin',
+      giscusRepoId: 'admin',
+      giscusCategoryId: 'admin',
+      showSidebar: 'admin',
+      showBuiltWithButton: 'admin',
+      showRawLink: 'admin',
+      hideBranding: 'admin',
     });
   });
 
+  it('SITE_UPDATE_KEY_ROLE classifies every key as owner or admin', () => {
+    for (const v of Object.values(SITE_UPDATE_KEY_ROLE))
+      expect(['owner', 'admin']).toContain(v);
+  });
+
   it.each(Object.values(SiteUpdateKey))(
-    'editor on a Premium site and key %s',
+    'admin on a Premium site and key %s',
     async (key) => {
       const db = createMockDb({ site: sharedSite() });
       (db.site as any).update = vi.fn(async () => sharedSite());
@@ -2251,8 +2263,100 @@ describe('site.update key classification', () => {
   );
 });
 
-describe('site router: editor allow and deny', () => {
-  it('editor on a FREE site is denied every manage procedure', async () => {
+describe('site router: publish vs admin', () => {
+  it('editor cannot update a setting (NOT_FOUND)', async () => {
+    const db = createMockDb({ site: editorSite() });
+    (db.site as any).update = vi.fn(async () => editorSite());
+    await expect(
+      createCallerAs(db, 'editor-2').site.update({
+        id: 'site-1',
+        key: SiteUpdateKey.enableSearch,
+        value: 'true',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((db.site as any).update).not.toHaveBeenCalled();
+  });
+
+  it('admin can update an admin setting but not customDomain (FORBIDDEN)', async () => {
+    const db = createMockDb({ site: sharedSite() });
+    (db.site as any).update = vi.fn(async () => sharedSite());
+    const c = createCallerAs(db, 'editor-1');
+    await c.site.update({
+      id: 'site-1',
+      key: SiteUpdateKey.enableSearch,
+      value: 'true',
+    });
+    expect((db.site as any).update).toHaveBeenCalledTimes(1);
+    await expect(
+      c.site.update({
+        id: 'site-1',
+        key: SiteUpdateKey.customDomain,
+        value: 'example.com',
+      }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Only the site owner can change this setting',
+    });
+    expect((db.site as any).update).toHaveBeenCalledTimes(1);
+  });
+
+  it('editor cannot set password protection, updateDbConfig, getDbConfig or getAssetUploadUrl', async () => {
+    const db = createMockDb({ site: editorSite() });
+    (db.site as any).update = vi.fn(async () => editorSite());
+    const c = createCallerAs(db, 'editor-2');
+    await expect(
+      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      c.site.updateDbConfig({ siteId: 'site-1', config: { siteName: 'X' } }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      c.site.getDbConfig({ siteId: 'site-1' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      c.site.getAssetUploadUrl({
+        siteId: 'site-1',
+        field: 'logo',
+        contentType: 'image/png',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((db.site as any).update).not.toHaveBeenCalled();
+  });
+
+  it('editor can read getById (including sensitive fields) and getPublishHistory', async () => {
+    const db = createMockDb({ site: editorSite() });
+    (db.publish as any).findMany = vi.fn(async () => []);
+    const c = createCallerAs(db, 'editor-2');
+    const site = await c.site.getById({ id: 'site-1' });
+    expect(site?.id).toBe('site-1');
+    expect(site?.ghRepository).toBe('user/repo');
+    expect(site).toHaveProperty('plan', 'PREMIUM');
+    await expect(c.site.getPublishHistory({ id: 'site-1' })).resolves.toEqual(
+      [],
+    );
+    await expect(
+      c.site.getLatestPublishState({ id: 'site-1' }),
+    ).resolves.toBeTruthy();
+  });
+
+  it.each(['VIEWER', 'COMMENTER'])(
+    '%s row reads no publish state and no site record',
+    async (role) => {
+      const db = createMockDb({
+        site: makeSite({
+          plan: 'PREMIUM',
+          members: [{ userId: 'reader-1', role }],
+        }),
+      });
+      const c = createCallerAs(db, 'reader-1');
+      expect(await c.site.getById({ id: 'site-1' })).toBeNull();
+      await expect(
+        c.site.getPublishHistory({ id: 'site-1' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    },
+  );
+
+  it('admin on a FREE site is denied every procedure', async () => {
     const db = createMockDb({ site: sharedSite('FREE') });
     const c = createCallerAs(db, 'editor-1');
     await expect(
@@ -2278,7 +2382,7 @@ describe('site router: editor allow and deny', () => {
     ).rejects.toThrow('Site not found');
   });
 
-  it('editor on a Premium site can read state, history, config and getById', async () => {
+  it('admin on a Premium site can read state, history, config and getById', async () => {
     const db = createMockDb({ site: sharedSite() });
     (db.publish as any).findMany = vi.fn(async () => []);
     const c = createCallerAs(db, 'editor-1');
@@ -2292,7 +2396,7 @@ describe('site router: editor allow and deny', () => {
     expect((await c.site.getById({ id: 'site-1' }))?.id).toBe('site-1');
   });
 
-  it('editor on a Premium site can set password protection off, update config and get an upload URL', async () => {
+  it('admin on a Premium site can set password protection off, update config and get an upload URL', async () => {
     const db = createMockDb({ site: sharedSite() });
     (db.site as any).update = vi.fn(async () => sharedSite());
     const c = createCallerAs(db, 'editor-1');

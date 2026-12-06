@@ -1,5 +1,5 @@
 import {
-  canPublishToSite,
+  canAdminSite,
   isSiteOwner,
   siteAuthzSelect,
 } from '@/lib/site-authz';
@@ -597,9 +597,10 @@ export const stripeRouter = createTRPCRouter({
       return { url: portalSession.url };
     }),
 
-  // What the site settings billing panel needs. Billing is owner-only: anyone
-  // else who can manage the site gets null (never an error, so the settings
-  // page's Promise.all stays safe). No Stripe calls.
+  // What the site settings billing panel needs. Settings are for admins, so
+  // anyone below admin is FORBIDDEN. Billing is owner-only: an admin gets null
+  // (never an error, so the settings page's Promise.all stays safe). No Stripe
+  // calls.
   getSiteBillingStatus: protectedProcedure
     .input(z.object({ siteId: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -611,7 +612,7 @@ export const stripeRouter = createTRPCRouter({
       if (!site) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
       }
-      if (!canPublishToSite(userId, site)) {
+      if (!canAdminSite(userId, site)) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized' });
       }
       if (!isSiteOwner(userId, site)) return null;

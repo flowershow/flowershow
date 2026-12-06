@@ -184,6 +184,48 @@ describe('annotation router', () => {
     expect(db.annotation.deleteMany).not.toHaveBeenCalled();
   });
 
+  it('editor can moderate; viewer cannot (NOT_FOUND)', async () => {
+    const editorDb = makeDb('owner-1', {
+      plan: 'PREMIUM',
+      members: [{ userId: 'user-1', role: 'EDITOR' }],
+    });
+    const asEditor = caller(editorDb);
+    await expect(
+      asEditor.annotation.listForSite({ siteId: 'site-1' }),
+    ).resolves.toHaveLength(1);
+    await asEditor.annotation.setStatus({ id: 'ann-1', status: 'resolved' });
+    expect(editorDb.annotation.updateMany).toHaveBeenCalled();
+    await expect(asEditor.annotation.delete({ id: 'ann-1' })).resolves.toEqual({
+      success: true,
+    });
+    await expect(
+      asEditor.annotation.deleteAll({ siteId: 'site-1' }),
+    ).resolves.toEqual({ count: 4 });
+
+    for (const role of ['VIEWER', 'COMMENTER']) {
+      const db = makeDb('owner-1', {
+        plan: 'PREMIUM',
+        members: [{ userId: 'user-1', role }],
+      });
+      const c = caller(db);
+      await expect(
+        c.annotation.listForSite({ siteId: 'site-1' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(
+        c.annotation.setStatus({ id: 'ann-1', status: 'resolved' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(c.annotation.delete({ id: 'ann-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      await expect(
+        c.annotation.deleteAll({ siteId: 'site-1' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(db.annotation.updateMany).not.toHaveBeenCalled();
+      expect(db.annotation.delete).not.toHaveBeenCalled();
+      expect(db.annotation.deleteMany).not.toHaveBeenCalled();
+    }
+  });
+
   it('deletes one, and all, for the owner', async () => {
     const db = makeDb();
     expect(await caller(db).annotation.delete({ id: 'ann-1' })).toEqual({

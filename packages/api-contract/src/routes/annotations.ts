@@ -160,7 +160,7 @@ export function registerAnnotationsRoutes(registry: OpenAPIRegistry) {
     operationId: 'updateAnnotationSettings',
     summary: 'Turn annotations on or off for a site',
     description:
-      'Writes the dashboard config (used by `fl publish --annotations`). A `config.json` value still wins, which the returned `annotationsEnabled` reflects.',
+      'Writes the dashboard config (used by `fl publish --annotations`). Only the site owner or an admin may change it. A `config.json` value still wins, which the returned `annotationsEnabled` reflects.',
     tags: ['Annotations'],
     security: [{ bearerToken: [] }, { siteOwnerCookie: [] }],
     request: { params: siteParams, body: { content: { 'application/json': { schema: UpdateAnnotationSettingsRequest } } } },
@@ -168,7 +168,9 @@ export function registerAnnotationsRoutes(registry: OpenAPIRegistry) {
       '200': ok('Setting and open count after the change', AnnotationSettings),
       '400': error('Invalid body, or an unclaimed anonymous site'),
       '401': error('Not authenticated'),
-      '403': error(FORBIDDEN_OR_PREMIUM_REQUIRED),
+      '403': error(
+        "Forbidden unless the caller is the site owner or an admin, or `premium_required` when the caller is an admin and the site's Premium plan has lapsed",
+      ),
       '404': error('Site not found'),
     },
   });

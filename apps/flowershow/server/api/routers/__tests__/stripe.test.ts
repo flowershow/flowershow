@@ -102,3 +102,28 @@ describe('stripe router: editors are denied', () => {
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
 });
+
+describe('stripe.getSiteBillingStatus', () => {
+  it('getSiteBillingStatus is FORBIDDEN for an editor and null for an admin', async () => {
+    const asEditor = appRouter.createCaller({
+      session: { user: { id: 'editor-2' }, expires: '' } as any,
+      db: {
+        site: {
+          findUnique: vi.fn().mockResolvedValue({
+            ...sharedSite,
+            members: [{ userId: 'editor-2', role: 'EDITOR' }],
+          }),
+        },
+      } as any,
+      headers: new Headers(),
+    });
+    await expect(
+      asEditor.stripe.getSiteBillingStatus({ siteId: 'site-1' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    // `editor-1` holds an ADMIN row: allowed in, but billing stays owner-only.
+    await expect(
+      editor.stripe.getSiteBillingStatus({ siteId: 'site-1' }),
+    ).resolves.toBeNull();
+  });
+});

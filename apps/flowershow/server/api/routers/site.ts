@@ -1,4 +1,5 @@
 import {
+  canAdminSite,
   canPublishToSite,
   isSiteOwner,
   siteAuthzSelect,
@@ -214,6 +215,9 @@ export const siteRouter = createTRPCRouter({
         where: { id: input.id },
         select: { ...fullSiteSelect, ...siteAuthzSelect(uid) },
       });
+      // Publish, not admin: editors get the sensitive fields too (the History
+      // page and header need `ghRepository`; REST already shows publishers the
+      // same metadata). None is a secret or a setting they can change.
       if (!site || !canPublishToSite(uid, site)) return null;
       // Strip the authz-only fields so the output matches FullSite.
       const {
@@ -357,7 +361,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canPublishToSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -583,7 +587,7 @@ export const siteRouter = createTRPCRouter({
         include: { members: siteAuthzSelect(ctx.session.user.id).members },
       });
 
-      if (!site || !canPublishToSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -716,7 +720,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canPublishToSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -771,7 +775,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canPublishToSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -801,7 +805,7 @@ export const siteRouter = createTRPCRouter({
         select: { id: true, ...siteAuthzSelect(ctx.session.user.id) },
       });
 
-      if (!site || !canPublishToSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',

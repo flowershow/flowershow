@@ -11,7 +11,7 @@ type Ctx = Parameters<Parameters<typeof protectedProcedure.query>[0]>[0]['ctx'];
 const notFound = (what: 'Site' | 'Annotation') =>
   new TRPCError({ code: 'NOT_FOUND', message: `${what} not found` });
 
-/** The site, if the session user can manage it (owner, or editor on Premium); otherwise NOT_FOUND. */
+/** The site, if the session user may moderate its annotations (a publishing role: owner, admin or editor; never lapsed); otherwise NOT_FOUND. */
 async function managedSite(ctx: Ctx, siteId: string) {
   const site = await ctx.db.site.findUnique({
     where: { id: siteId },
@@ -28,7 +28,7 @@ async function managedSite(ctx: Ctx, siteId: string) {
   return { ...site, id: siteId };
 }
 
-/** The annotation's id and site, if the session user can manage the site; otherwise NOT_FOUND. */
+/** The annotation's id and site, if the session user may moderate the site's annotations (owner, admin or editor); otherwise NOT_FOUND. */
 async function managedAnnotation(ctx: Ctx, id: string) {
   const annotation = await ctx.db.annotation.findUnique({
     where: { id },
