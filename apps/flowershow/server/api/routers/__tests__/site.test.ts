@@ -475,7 +475,7 @@ function createCallerAs(
 }
 
 const sharedSite = (plan: 'FREE' | 'PREMIUM' = 'PREMIUM') =>
-  makeSite({ plan, members: [{ userId: 'editor-1', role: 'ADMIN' }] });
+  makeSite({ plan, members: [{ userId: 'admin-1', role: 'ADMIN' }] });
 
 /** A Premium site with one publishing-only member, `editor-2` (role EDITOR). */
 const editorSite = () =>
@@ -2210,7 +2210,7 @@ describe('site.update key classification', () => {
     async (key) => {
       const db = createMockDb({ site: sharedSite() });
       (db.site as any).update = vi.fn(async () => sharedSite());
-      const call = createCallerAs(db, 'editor-1').site.update({
+      const call = createCallerAs(db, 'admin-1').site.update({
         id: 'site-1',
         key,
         value: 'true',
@@ -2280,7 +2280,7 @@ describe('site router: publish vs admin', () => {
   it('admin can update an admin setting but not customDomain (FORBIDDEN)', async () => {
     const db = createMockDb({ site: sharedSite() });
     (db.site as any).update = vi.fn(async () => sharedSite());
-    const c = createCallerAs(db, 'editor-1');
+    const c = createCallerAs(db, 'admin-1');
     await c.site.update({
       id: 'site-1',
       key: SiteUpdateKey.enableSearch,
@@ -2358,7 +2358,7 @@ describe('site router: publish vs admin', () => {
 
   it('admin on a FREE site is denied every procedure', async () => {
     const db = createMockDb({ site: sharedSite('FREE') });
-    const c = createCallerAs(db, 'editor-1');
+    const c = createCallerAs(db, 'admin-1');
     await expect(
       c.site.update({
         id: 'site-1',
@@ -2378,14 +2378,14 @@ describe('site router: publish vs admin', () => {
   it('removed editor (no member row) is denied', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
     await expect(
-      createCallerAs(db, 'editor-1').site.getPublishHistory({ id: 'site-1' }),
+      createCallerAs(db, 'admin-1').site.getPublishHistory({ id: 'site-1' }),
     ).rejects.toThrow('Site not found');
   });
 
   it('admin on a Premium site can read state, history, config and getById', async () => {
     const db = createMockDb({ site: sharedSite() });
     (db.publish as any).findMany = vi.fn(async () => []);
-    const c = createCallerAs(db, 'editor-1');
+    const c = createCallerAs(db, 'admin-1');
     await expect(
       c.site.getLatestPublishState({ id: 'site-1' }),
     ).resolves.toBeTruthy();
@@ -2399,7 +2399,7 @@ describe('site router: publish vs admin', () => {
   it('admin on a Premium site can set password protection off, update config and get an upload URL', async () => {
     const db = createMockDb({ site: sharedSite() });
     (db.site as any).update = vi.fn(async () => sharedSite());
-    const c = createCallerAs(db, 'editor-1');
+    const c = createCallerAs(db, 'admin-1');
     await expect(
       c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
     ).resolves.toBeTruthy();
@@ -2418,7 +2418,7 @@ describe('site router: publish vs admin', () => {
 
   it('getAssetUploadUrl returns a new URL for every upload, so a replaced image is never served from cache', async () => {
     const db = createMockDb({ site: sharedSite() });
-    const c = createCallerAs(db, 'editor-1');
+    const c = createCallerAs(db, 'admin-1');
     const upload = () =>
       c.site.getAssetUploadUrl({
         siteId: 'site-1',
@@ -2459,7 +2459,7 @@ describe('site router: publish vs admin', () => {
         files: [],
       },
     ]);
-    const rows = await createCallerAs(db, 'editor-1').site.getPublishHistory({
+    const rows = await createCallerAs(db, 'admin-1').site.getPublishHistory({
       id: 'site-1',
     });
     expect(rows.map((r) => r.publishedBy)).toEqual(['ada', null]);
@@ -2492,7 +2492,7 @@ describe('site router: publish vs admin', () => {
     const db = createMockDb({ site: sharedSite() });
     (db.site as any).update = vi.fn();
     (db.site as any).delete = vi.fn();
-    await expect(run(createCallerAs(db, 'editor-1'))).rejects.toThrow(
+    await expect(run(createCallerAs(db, 'admin-1'))).rejects.toThrow(
       'Site not found',
     );
     expect((db.site as any).update).not.toHaveBeenCalled();

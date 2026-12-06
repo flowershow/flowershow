@@ -53,7 +53,7 @@ const sharedSite = {
   id: 'site-1',
   userId: 'owner-1',
   plan: 'PREMIUM',
-  members: [{ userId: 'editor-1', role: 'ADMIN' }],
+  members: [{ userId: 'admin-1', role: 'ADMIN' }],
   user: { id: 'owner-1', email: 'o@x.org' },
   subscription: {
     stripeSubscriptionId: 'sub_1',
@@ -65,37 +65,37 @@ const db = {
   site: { findUnique: vi.fn().mockResolvedValue(sharedSite) },
   subscription: { count: vi.fn() },
 };
-const editor = appRouter.createCaller({
-  session: { user: { id: 'editor-1' }, expires: '' } as any,
+const admin = appRouter.createCaller({
+  session: { user: { id: 'admin-1' }, expires: '' } as any,
   db: db as any,
   headers: new Headers(),
 });
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('stripe router: editors are denied', () => {
+describe('stripe router: admins are denied billing', () => {
   it.each([
     [
       'cancelSubscription',
-      () => editor.stripe.cancelSubscription({ siteId: 'site-1' }),
+      () => admin.stripe.cancelSubscription({ siteId: 'site-1' }),
     ],
     [
       'createCheckoutSession',
       () =>
-        editor.stripe.createCheckoutSession({
+        admin.stripe.createCheckoutSession({
           siteId: 'site-1',
           priceId: 'price_1',
         }),
     ],
     [
       'getBillingPortal',
-      () => editor.stripe.getBillingPortal({ siteId: 'site-1' }),
+      () => admin.stripe.getBillingPortal({ siteId: 'site-1' }),
     ],
     [
       'getSiteSubscription',
-      () => editor.stripe.getSiteSubscription({ siteId: 'site-1' }),
+      () => admin.stripe.getSiteSubscription({ siteId: 'site-1' }),
     ],
-  ])('editor is denied stripe.%s', async (_name, run) => {
+  ])('admin is denied stripe.%s', async (_name, run) => {
     await expect(run()).rejects.toThrow('Not authorized');
     expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
     expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
@@ -121,9 +121,9 @@ describe('stripe.getSiteBillingStatus', () => {
       asEditor.stripe.getSiteBillingStatus({ siteId: 'site-1' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-    // `editor-1` holds an ADMIN row: allowed in, but billing stays owner-only.
+    // An admin is allowed in, but billing stays owner-only.
     await expect(
-      editor.stripe.getSiteBillingStatus({ siteId: 'site-1' }),
+      admin.stripe.getSiteBillingStatus({ siteId: 'site-1' }),
     ).resolves.toBeNull();
   });
 });

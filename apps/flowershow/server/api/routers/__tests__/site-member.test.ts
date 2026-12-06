@@ -37,12 +37,14 @@ import { appRouter } from '@/server/api/root';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
 import PostHogClient from '@/lib/server-posthog';
 import { INVITE_TTL_MS, hashInviteToken } from '@/lib/site-invites';
+import { dashboardSitePath } from '@/lib/site-authz';
 import SiteInviteEmail from '@/emails/site-invite';
 
 type Site = {
   id: string;
   userId: string;
   plan: 'FREE' | 'PREMIUM';
+  planSource?: string | null;
   projectName: string;
   user: { email: string; name: string; username: string };
 };
@@ -54,12 +56,32 @@ const premium: Site = {
   projectName: 'notes',
   user: { email: 'Owner@Example.com', name: 'Olu', username: 'olu' },
 };
+const lapsedSite: Site = { ...premium, plan: 'FREE' };
 
+/** Users the invite path loads by id (for the inviter's name). */
+const defaultUsersById: Record<string, any> = {
+  'owner-1': premium.user,
+  'admin-1': {
+    email: 'admin@example.com',
+    name: 'Ada Admin',
+    username: 'adaadmin',
+  },
+};
+
+const admin = (userId = 'admin-1') => ({ userId, role: 'ADMIN' });
+const editor = (userId = 'editor-1') => ({ userId, role: 'EDITOR' });
+
+/**
+ * `members` rows carry `role` (default EDITOR) and `siteId` (default site-1);
+ * `siteMember.findUnique` returns any member's row, including an inviter's.
+ * `invites` rows carry `role` and `invitedBy`.
+ */
 function makeDb({
   site,
   members = [],
   invites = [],
   users = [],
+  usersById = defaultUsersById,
   me = null,
   memberCount,
 }: {
@@ -67,10 +89,12 @@ function makeDb({
   members?: any[];
   invites?: any[];
   users?: any[];
+  usersById?: Record<string, any>;
   me?: any;
   memberCount?: number;
   callerId?: string;
 }) {
+  const roleOf = (m: any) => m.role ?? 'EDITOR';
   const db: any = {
     site: {
       // Mirrors siteAuthzSelect: members filtered to the caller.
@@ -81,7 +105,7 @@ function makeDb({
           ...site,
           members: members
             .filter((m) => m.userId === callerFilter)
-            .map((m) => ({ userId: m.userId, role: m.role ?? 'ADMIN' })),
+            .map((m) => ({ userId: m.userId, role: roleOf(m) })),
         };
       }),
     },
@@ -89,6 +113,7 @@ function makeDb({
       findMany: vi.fn(async () =>
         members.map((m) => ({
           userId: m.userId,
+          role: roleOf(m),
           createdAt: new Date('2026-01-01'),
           user: {
             username: m.username ?? m.userId,
@@ -100,15 +125,15 @@ function makeDb({
       count: vi.fn(async () => memberCount ?? members.length),
       findUnique: vi.fn(async ({ where }: any) => {
         const key = where.siteId_userId;
-        return members.find(
-          (m) =>
-            m.userId === key.userId && (m.siteId ?? 'site-1') === key.siteId,
-        )
-          ? { id: 'mem-1' }
-          : null;
+        const m = members.find(
+          (r) =>
+            r.userId === key.userId && (r.siteId ?? 'site-1') === key.siteId,
+        );
+        return m ? { id: 'mem-1', userId: m.userId, role: roleOf(m) } : null;
       }),
       create: vi.fn(async ({ data }: any) => ({ id: 'mem-new', ...data })),
       delete: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     siteInvite: {
@@ -134,16 +159,23 @@ function makeDb({
       create: vi.fn(async ({ data }: any) => ({
         id: 'inv-1',
         email: data.email,
+        role: data.role,
         expiresAt: data.expiresAt,
       })),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       findFirst: vi.fn(
         async ({ where }: any) =>
-          invites.find((i) => i.email === where.email) ?? null,
+          invites.find((i) =>
+            where.id
+              ? i.id === where.id && (i.siteId ?? 'site-1') === where.siteId
+              : i.email === where.email,
+          ) ?? null,
       ),
     },
     user: {
-      findUnique: vi.fn(async () => me),
+      findUnique: vi.fn(
+        async ({ where }: any) => me ?? usersById[where.id] ?? null,
+      ),
       findFirst: vi.fn(
         async ({ where }: any) =>
           users.find(
@@ -166,22 +198,77 @@ function createCallerAs(db: unknown, id: string) {
   });
 }
 
+const posthog = () => (PostHogClient as any)();
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 describe('siteMember.invite', () => {
-  it('invite writes role ADMIN explicitly', async () => {
+  it('admin invites an editor and an admin; the email names the role', async () => {
+    const db = makeDb({ site: premium, members: [admin()] });
+    const caller = createCallerAs(db, 'admin-1');
+
+    await expect(
+      caller.siteMember.invite({
+        siteId: 'site-1',
+        email: 'ed@example.com',
+        role: 'EDITOR',
+      }),
+    ).resolves.toMatchObject({ email: 'ed@example.com', role: 'EDITOR' });
+    let data = db.siteInvite.create.mock.calls[0][0].data;
+    expect(data.role).toBe('EDITOR');
+    expect(data.invitedBy).toBe('admin-1');
+    let arg = (sendTransactionalEmail as any).mock.calls[0][0];
+    expect(arg.subject).toBe(
+      'Ada Admin invited you to edit notes on Flowershow',
+    );
+    let html = await render(arg.react);
+    expect(html).toContain('invited you to edit');
+    expect(html).toContain('Ada Admin');
+
+    await caller.siteMember.invite({
+      siteId: 'site-1',
+      email: 'ad@example.com',
+      role: 'ADMIN',
+    });
+    data = db.siteInvite.create.mock.calls[1][0].data;
+    expect(data.role).toBe('ADMIN');
+    expect(data.invitedBy).toBe('admin-1');
+    arg = (sendTransactionalEmail as any).mock.calls[1][0];
+    expect(arg.subject).toBe(
+      'Ada Admin invited you to help run notes on Flowershow',
+    );
+    html = await render(arg.react);
+    expect(html).toContain('invited you to help run');
+    expect(html).not.toContain('Olu');
+  });
+
+  it('invite defaults to EDITOR', async () => {
     const db = makeDb({ site: premium });
     await createCallerAs(db, 'owner-1').siteMember.invite({
       siteId: 'site-1',
       email: 'ada@example.com',
     });
-    expect(db.siteInvite.create.mock.calls[0][0].data.role).toBe('ADMIN');
+    expect(db.siteInvite.create.mock.calls[0][0].data.role).toBe('EDITOR');
+  });
+
+  it('invite rejects VIEWER and COMMENTER in PR 1 (BAD_REQUEST from zod)', async () => {
+    const db = makeDb({ site: premium });
+    for (const role of ['VIEWER', 'COMMENTER', 'OWNER']) {
+      await expect(
+        createCallerAs(db, 'owner-1').siteMember.invite({
+          siteId: 'site-1',
+          email: 'ada@example.com',
+          role: role as any,
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    }
+    expect(db.siteInvite.create).not.toHaveBeenCalled();
   });
 
   it("normalises the email and refuses the owner's address in any case", async () => {
-    const db = makeDb({ site: premium });
+    const db = makeDb({ site: premium, members: [admin()] });
     await createCallerAs(db, 'owner-1').siteMember.invite({
       siteId: 'site-1',
       email: '  Ada@Example.COM ',
@@ -194,12 +281,14 @@ describe('siteMember.invite', () => {
         }),
       }),
     );
-    await expect(
-      createCallerAs(db, 'owner-1').siteMember.invite({
-        siteId: 'site-1',
-        email: 'OWNER@example.com',
-      }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    for (const caller of ['owner-1', 'admin-1']) {
+      await expect(
+        createCallerAs(db, caller).siteMember.invite({
+          siteId: 'site-1',
+          email: 'OWNER@example.com',
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    }
   });
 
   it('stores only the hash, sets a 14-day expiry and emails the raw link', async () => {
@@ -242,19 +331,25 @@ describe('siteMember.invite', () => {
     });
   });
 
-  it('editor cannot invite', async () => {
-    const db = makeDb({ site: premium, members: [{ userId: 'editor-1' }] });
+  it('editor cannot invite (NOT_FOUND)', async () => {
+    const db = makeDb({ site: premium, members: [editor()] });
     await expect(
       createCallerAs(db, 'editor-1').siteMember.invite({
         siteId: 'site-1',
         email: 'ada@example.com',
       }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      createCallerAs(db, 'stranger').siteMember.invite({
+        siteId: 'site-1',
+        email: 'ada@example.com',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(db.siteInvite.create).not.toHaveBeenCalled();
   });
 
-  it('requires Premium', async () => {
-    const db = makeDb({ site: { ...premium, plan: 'FREE' } });
+  it('requires Premium; a lapsed admin is NOT_FOUND', async () => {
+    const db = makeDb({ site: lapsedSite, members: [admin()] });
     await expect(
       createCallerAs(db, 'owner-1').siteMember.invite({
         siteId: 'site-1',
@@ -262,12 +357,18 @@ describe('siteMember.invite', () => {
       }),
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'Inviting editors requires a Premium plan',
+      message: 'Inviting members requires a Premium plan',
     });
+    await expect(
+      createCallerAs(db, 'admin-1').siteMember.invite({
+        siteId: 'site-1',
+        email: 'ada@example.com',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(db.siteInvite.create).not.toHaveBeenCalled();
   });
 
-  it('refuses an address that is already a member or already invited', async () => {
+  it('invite refuses an existing member with "Change their role in the list"', async () => {
     const withMember = makeDb({
       site: premium,
       users: [{ email: 'ada@example.com', memberOf: ['site-1'] }],
@@ -276,12 +377,18 @@ describe('siteMember.invite', () => {
       createCallerAs(withMember, 'owner-1').siteMember.invite({
         siteId: 'site-1',
         email: 'ada@example.com',
+        role: 'ADMIN',
       }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message:
+        'That person is already a member. Change their role in the list.',
+    });
+    expect(withMember.siteInvite.create).not.toHaveBeenCalled();
 
     const withInvite = makeDb({
       site: premium,
-      invites: [{ id: 'i', email: 'ada@example.com' }],
+      invites: [{ id: 'i', email: 'ada@example.com', role: 'EDITOR' }],
     });
     await expect(
       createCallerAs(withInvite, 'owner-1').siteMember.invite({
@@ -327,7 +434,8 @@ describe('siteMember.invite', () => {
 
   it('caps the inviter name at 80 characters in the subject and email', async () => {
     const db = makeDb({
-      site: { ...premium, user: { ...premium.user, name: 'N'.repeat(200) } },
+      site: premium,
+      usersById: { 'owner-1': { ...premium.user, name: 'N'.repeat(200) } },
     });
     await createCallerAs(db, 'owner-1').siteMember.invite({
       siteId: 'site-1',
@@ -336,6 +444,21 @@ describe('siteMember.invite', () => {
     const arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.subject).toBe(
       `${'N'.repeat(80)} invited you to edit notes on Flowershow`,
+    );
+  });
+
+  it('falls back to the username, then Someone, for the inviter name', async () => {
+    const db = makeDb({
+      site: premium,
+      members: [admin()],
+      usersById: { 'admin-1': { name: null, username: 'adaadmin' } },
+    });
+    await createCallerAs(db, 'admin-1').siteMember.invite({
+      siteId: 'site-1',
+      email: 'ada@example.com',
+    });
+    expect((sendTransactionalEmail as any).mock.calls[0][0].subject).toBe(
+      'adaadmin invited you to edit notes on Flowershow',
     );
   });
 
@@ -349,7 +472,7 @@ describe('siteMember.invite', () => {
       }),
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'This site already has 20 editors',
+      message: 'This site already has 20 members',
     });
 
     const invites = Array.from({ length: 20 }, (_, i) => ({
@@ -387,27 +510,191 @@ describe('siteMember.invite', () => {
   });
 });
 
-describe('siteMember.revokeInvite / remove / leave', () => {
-  it('owner can revoke and remove on a FREE site, scoped by siteId', async () => {
-    const db = makeDb({
-      site: { ...premium, plan: 'FREE' },
-      members: [{ userId: 'editor-1' }],
-    });
+describe('siteMember.setRole', () => {
+  it('owner sets any member to ADMIN or EDITOR', async () => {
+    const db = makeDb({ site: premium, members: [editor(), admin()] });
     const caller = createCallerAs(db, 'owner-1');
     await expect(
-      caller.siteMember.revokeInvite({ siteId: 'site-1', inviteId: 'inv-9' }),
+      caller.siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'ADMIN',
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(db.siteMember.updateMany).toHaveBeenLastCalledWith({
+      where: { siteId: 'site-1', userId: 'editor-1', role: 'EDITOR' },
+      data: { role: 'ADMIN' },
+    });
+    await expect(
+      caller.siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'admin-1',
+        role: 'EDITOR',
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(db.siteMember.updateMany).toHaveBeenLastCalledWith({
+      where: { siteId: 'site-1', userId: 'admin-1', role: 'ADMIN' },
+      data: { role: 'EDITOR' },
+    });
+    expect(posthog().capture).toHaveBeenCalledWith(
+      expect.objectContaining({
+        distinctId: 'owner-1',
+        event: 'site_members_changed',
+        properties: expect.objectContaining({
+          siteId: 'site-1',
+          change: 'role_changed',
+          role: 'EDITOR',
+        }),
+      }),
+    );
+  });
+
+  it('admin promotes an editor to admin', async () => {
+    const db = makeDb({ site: premium, members: [admin(), editor()] });
+    await expect(
+      createCallerAs(db, 'admin-1').siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'ADMIN',
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(db.siteMember.updateMany).toHaveBeenCalledWith({
+      where: { siteId: 'site-1', userId: 'editor-1', role: 'EDITOR' },
+      data: { role: 'ADMIN' },
+    });
+  });
+
+  it('admin cannot demote, remove or re-role another admin or themselves', async () => {
+    const db = makeDb({
+      site: premium,
+      members: [admin(), admin('admin-2'), editor()],
+    });
+    const caller = createCallerAs(db, 'admin-1');
+    for (const [userId, role] of [
+      ['admin-2', 'EDITOR'],
+      ['admin-2', 'ADMIN'],
+      ['admin-1', 'EDITOR'],
+      ['admin-1', 'ADMIN'],
+    ] as const) {
+      await expect(
+        caller.siteMember.setRole({ siteId: 'site-1', userId, role }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    await expect(
+      caller.siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'admin-2',
+        role: 'EDITOR',
+      }),
+    ).rejects.toMatchObject({
+      message: "Only the site owner can change an admin's role",
+    });
+    for (const userId of ['admin-2', 'admin-1']) {
+      await expect(
+        caller.siteMember.remove({ siteId: 'site-1', userId }),
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: 'Only the site owner can remove an admin',
+      });
+    }
+    expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+    expect(db.siteMember.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('setRole on the owner id is NOT_FOUND', async () => {
+    const db = makeDb({ site: premium, members: [admin()] });
+    for (const caller of ['admin-1', 'owner-1']) {
+      await expect(
+        createCallerAs(db, caller).siteMember.setRole({
+          siteId: 'site-1',
+          userId: 'owner-1',
+          role: 'EDITOR',
+        }),
+      ).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+        message: 'Not a member of this site',
+      });
+      await expect(
+        createCallerAs(db, caller).siteMember.remove({
+          siteId: 'site-1',
+          userId: 'owner-1',
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+    expect(db.siteMember.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('setRole rejects VIEWER and COMMENTER in PR 1 (BAD_REQUEST from zod)', async () => {
+    const db = makeDb({ site: premium, members: [editor()] });
+    for (const role of ['VIEWER', 'COMMENTER']) {
+      await expect(
+        createCallerAs(db, 'owner-1').siteMember.setRole({
+          siteId: 'site-1',
+          userId: 'editor-1',
+          role: role as any,
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    }
+    expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('editors and strangers cannot set roles (NOT_FOUND)', async () => {
+    const db = makeDb({ site: premium, members: [editor(), editor('ed-2')] });
+    for (const caller of ['editor-1', 'stranger']) {
+      await expect(
+        createCallerAs(db, caller).siteMember.setRole({
+          siteId: 'site-1',
+          userId: 'ed-2',
+          role: 'ADMIN',
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('setRole refuses when the target changed role meanwhile', async () => {
+    const db = makeDb({ site: premium, members: [admin(), editor()] });
+    db.siteMember.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      createCallerAs(db, 'admin-1').siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'ADMIN',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(posthog().capture).not.toHaveBeenCalled();
+  });
+});
+
+describe('siteMember.revokeInvite / remove / leave', () => {
+  it('owner manages members on a lapsed site', async () => {
+    const db = makeDb({
+      site: lapsedSite,
+      members: [admin(), editor()],
+      invites: [{ id: 'inv-9', email: 'x@example.com', role: 'ADMIN' }],
+    });
+    const owner = createCallerAs(db, 'owner-1');
+    await expect(
+      owner.siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'ADMIN',
+      }),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      owner.siteMember.revokeInvite({ siteId: 'site-1', inviteId: 'inv-9' }),
     ).resolves.toEqual({ ok: true });
     expect(db.siteInvite.deleteMany).toHaveBeenCalledWith({
       where: { id: 'inv-9', siteId: 'site-1' },
     });
     await expect(
-      caller.siteMember.remove({ siteId: 'site-1', userId: 'editor-1' }),
+      owner.siteMember.remove({ siteId: 'site-1', userId: 'admin-1' }),
     ).resolves.toEqual({ ok: true });
     expect(db.siteMember.deleteMany).toHaveBeenCalledWith({
-      where: { siteId: 'site-1', userId: 'editor-1' },
+      where: { siteId: 'site-1', userId: 'admin-1', role: 'ADMIN' },
     });
-    const posthog = (PostHogClient as any)();
-    expect(posthog.capture).toHaveBeenCalledWith(
+    expect(posthog().capture).toHaveBeenCalledWith(
       expect.objectContaining({
         distinctId: 'owner-1',
         event: 'site_members_changed',
@@ -417,23 +704,108 @@ describe('siteMember.revokeInvite / remove / leave', () => {
         }),
       }),
     );
+
+    vi.clearAllMocks();
+    const lapsedAdmin = createCallerAs(db, 'admin-1');
+    await expect(
+      lapsedAdmin.siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'ADMIN',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      lapsedAdmin.siteMember.remove({ siteId: 'site-1', userId: 'editor-1' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      lapsedAdmin.siteMember.revokeInvite({
+        siteId: 'site-1',
+        inviteId: 'inv-9',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+    expect(db.siteMember.deleteMany).not.toHaveBeenCalled();
+    expect(db.siteInvite.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('editor cannot remove or revoke', async () => {
-    const db = makeDb({ site: premium, members: [{ userId: 'editor-1' }] });
+  it('admin revokes an editor invite but not an admin invite', async () => {
+    const db = makeDb({
+      site: premium,
+      members: [admin()],
+      invites: [
+        { id: 'inv-e', email: 'e@example.com', role: 'EDITOR' },
+        { id: 'inv-a', email: 'a@example.com', role: 'ADMIN' },
+      ],
+    });
+    const caller = createCallerAs(db, 'admin-1');
+    await expect(
+      caller.siteMember.revokeInvite({ siteId: 'site-1', inviteId: 'inv-e' }),
+    ).resolves.toEqual({ ok: true });
+    expect(db.siteInvite.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'inv-e', siteId: 'site-1' },
+    });
+    await expect(
+      caller.siteMember.revokeInvite({ siteId: 'site-1', inviteId: 'inv-a' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(db.siteInvite.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('revoking an unknown invite is a no-op', async () => {
+    const db = makeDb({ site: premium, members: [admin()] });
+    await expect(
+      createCallerAs(db, 'admin-1').siteMember.revokeInvite({
+        siteId: 'site-1',
+        inviteId: 'nope',
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(db.siteInvite.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('admin removes an editor', async () => {
+    const db = makeDb({ site: premium, members: [admin(), editor()] });
+    await expect(
+      createCallerAs(db, 'admin-1').siteMember.remove({
+        siteId: 'site-1',
+        userId: 'editor-1',
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(db.siteMember.deleteMany).toHaveBeenCalledWith({
+      where: { siteId: 'site-1', userId: 'editor-1', role: 'EDITOR' },
+    });
+  });
+
+  it('remove of a non-member is NOT_FOUND', async () => {
+    const db = makeDb({ site: premium, members: [admin()] });
+    await expect(
+      createCallerAs(db, 'owner-1').siteMember.remove({
+        siteId: 'site-1',
+        userId: 'nobody',
+      }),
+    ).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Not a member of this site',
+    });
+  });
+
+  it('editor cannot remove or revoke (NOT_FOUND)', async () => {
+    const db = makeDb({
+      site: premium,
+      members: [editor(), editor('ed-2')],
+      invites: [{ id: 'inv-1', email: 'x@example.com', role: 'EDITOR' }],
+    });
     const caller = createCallerAs(db, 'editor-1');
     await expect(
-      caller.siteMember.remove({ siteId: 'site-1', userId: 'editor-1' }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      caller.siteMember.remove({ siteId: 'site-1', userId: 'ed-2' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(
       caller.siteMember.revokeInvite({ siteId: 'site-1', inviteId: 'inv-1' }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(db.siteMember.deleteMany).not.toHaveBeenCalled();
     expect(db.siteInvite.deleteMany).not.toHaveBeenCalled();
   });
 
   it('a stranger cannot remove or revoke', async () => {
-    const db = makeDb({ site: premium, members: [{ userId: 'editor-1' }] });
+    const db = makeDb({ site: premium, members: [editor()] });
     await expect(
       createCallerAs(db, 'stranger').siteMember.remove({
         siteId: 'site-1',
@@ -443,21 +815,20 @@ describe('siteMember.revokeInvite / remove / leave', () => {
     expect(db.siteMember.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('editor can leave, even on a FREE site', async () => {
-    const db = makeDb({
-      site: { ...premium, plan: 'FREE' },
-      members: [{ userId: 'editor-1' }],
-    });
-    await expect(
-      createCallerAs(db, 'editor-1').siteMember.leave({ siteId: 'site-1' }),
-    ).resolves.toEqual({ ok: true });
-    expect(db.siteMember.deleteMany).toHaveBeenCalledWith({
-      where: { siteId: 'site-1', userId: 'editor-1' },
-    });
+  it('any member can leave, even on a FREE site', async () => {
+    for (const member of [editor('m-1'), admin('m-1')]) {
+      const db = makeDb({ site: lapsedSite, members: [member] });
+      await expect(
+        createCallerAs(db, 'm-1').siteMember.leave({ siteId: 'site-1' }),
+      ).resolves.toEqual({ ok: true });
+      expect(db.siteMember.deleteMany).toHaveBeenCalledWith({
+        where: { siteId: 'site-1', userId: 'm-1' },
+      });
+    }
   });
 
   it('a non-member (and the owner) cannot leave', async () => {
-    const db = makeDb({ site: premium, members: [{ userId: 'editor-1' }] });
+    const db = makeDb({ site: premium, members: [editor()] });
     await expect(
       createCallerAs(db, 'stranger').siteMember.leave({ siteId: 'site-1' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -468,49 +839,91 @@ describe('siteMember.revokeInvite / remove / leave', () => {
   });
 });
 
+describe('siteMember.myRole', () => {
+  it("returns the caller's role, lapsed included; NOT_FOUND with no role", async () => {
+    const db = makeDb({ site: premium, members: [admin(), editor()] });
+    for (const [id, role] of [
+      ['owner-1', 'owner'],
+      ['admin-1', 'admin'],
+      ['editor-1', 'editor'],
+    ] as const) {
+      await expect(
+        createCallerAs(db, id).siteMember.myRole({ siteId: 'site-1' }),
+      ).resolves.toEqual({ role });
+    }
+    const lapsed = makeDb({ site: lapsedSite, members: [admin()] });
+    await expect(
+      createCallerAs(lapsed, 'admin-1').siteMember.myRole({ siteId: 'site-1' }),
+    ).resolves.toEqual({ role: 'lapsed' });
+    await expect(
+      createCallerAs(db, 'stranger').siteMember.myRole({ siteId: 'site-1' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      createCallerAs(makeDb({ site: null }), 'owner-1').siteMember.myRole({
+        siteId: 'x',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
 describe('siteMember.list', () => {
-  it('hides emails and invites from editors; shows both to the owner', async () => {
+  it('list is admin-only and returns roles and invite roles', async () => {
     const db = makeDb({
       site: premium,
-      members: [{ userId: 'editor-1', username: 'ed' }],
+      members: [admin(), editor()],
       invites: [
         {
           id: 'i1',
           email: 'p@example.com',
+          role: 'EDITOR',
+          invitedBy: 'admin-1',
           expiresAt: new Date(),
           createdAt: new Date(),
         },
       ],
     });
-    const asEditor = await createCallerAs(db, 'editor-1').siteMember.list({
+    const asAdmin = await createCallerAs(db, 'admin-1').siteMember.list({
       siteId: 'site-1',
     });
-    expect(asEditor.role).toBe('editor');
-    expect(asEditor.owner).toEqual({ username: 'olu' });
-    expect(asEditor.members[0]).not.toHaveProperty('email');
-    expect(asEditor).not.toHaveProperty('invites');
+    expect(asAdmin.role).toBe('admin');
+    expect(asAdmin.owner).toEqual({ username: 'olu' });
+    expect(asAdmin.members.map((m) => [m.userId, m.role, m.email])).toEqual([
+      ['admin-1', 'ADMIN', 'admin-1@example.com'],
+      ['editor-1', 'EDITOR', 'editor-1@example.com'],
+    ]);
+    expect(asAdmin.invites).toEqual([
+      expect.objectContaining({
+        id: 'i1',
+        role: 'EDITOR',
+        invitedBy: 'admin-1',
+      }),
+    ]);
+    expect(db.siteInvite.deleteMany).toHaveBeenCalled();
 
-    const asOwner: any = await createCallerAs(db, 'owner-1').siteMember.list({
+    const asOwner = await createCallerAs(db, 'owner-1').siteMember.list({
       siteId: 'site-1',
     });
     expect(asOwner.role).toBe('owner');
-    expect(asOwner.members[0].email).toBe('editor-1@example.com');
     expect(asOwner.invites).toHaveLength(1);
+
+    await expect(
+      createCallerAs(db, 'editor-1').siteMember.list({ siteId: 'site-1' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('refuses a removed editor, a lapsed editor and a missing site', async () => {
+  it('refuses a removed member, a lapsed admin and a missing site', async () => {
     const removed = makeDb({ site: premium, members: [] });
     await expect(
-      createCallerAs(removed, 'editor-1').siteMember.list({ siteId: 'site-1' }),
+      createCallerAs(removed, 'admin-1').siteMember.list({ siteId: 'site-1' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-    const lapsed = makeDb({
-      site: { ...premium, plan: 'FREE' },
-      members: [{ userId: 'editor-1' }],
-    });
+    const lapsed = makeDb({ site: lapsedSite, members: [admin()] });
     await expect(
-      createCallerAs(lapsed, 'editor-1').siteMember.list({ siteId: 'site-1' }),
+      createCallerAs(lapsed, 'admin-1').siteMember.list({ siteId: 'site-1' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      createCallerAs(lapsed, 'owner-1').siteMember.list({ siteId: 'site-1' }),
+    ).resolves.toMatchObject({ role: 'owner' });
 
     const missing = makeDb({ site: null });
     await expect(
@@ -525,6 +938,7 @@ describe('SiteInviteEmail', () => {
       SiteInviteEmail({
         inviterName: 'Olu',
         projectName: 'notes',
+        role: 'EDITOR',
         acceptUrl: 'https://cloud.example.com/invite/fs_inv_abc',
       }),
     );
@@ -533,6 +947,21 @@ describe('SiteInviteEmail', () => {
     expect(html).toContain('https://cloud.example.com/invite/fs_inv_abc');
     expect(html).toContain('Accept invite');
     expect(html).toContain('14 days');
+    expect(html).toContain('to edit a site');
+  });
+
+  it('says "help run" for an admin invite', async () => {
+    const html = await render(
+      SiteInviteEmail({
+        inviterName: 'Olu',
+        projectName: 'notes',
+        role: 'ADMIN',
+        acceptUrl: 'https://cloud.example.com/invite/fs_inv_abc',
+      }),
+    );
+    expect(html).toContain('to help run a site');
+    expect(html).toContain('invited you to help run');
+    expect(html).not.toContain('invited you to edit');
   });
 
   it('does not turn markdown in user-controlled names into links', async () => {
@@ -540,6 +969,7 @@ describe('SiteInviteEmail', () => {
       SiteInviteEmail({
         inviterName: 'Evil [x](http://e)',
         projectName: 'p [y](http://e)',
+        role: 'EDITOR',
         acceptUrl: 'https://cloud.example.com/invite/fs_inv_abc',
       }),
     );
@@ -553,6 +983,7 @@ const invite = (o = {}) => ({
   id: 'inv-1',
   siteId: 'site-1',
   email: 'ada@example.com',
+  role: 'EDITOR',
   tokenHash: hashInviteToken(token),
   expiresAt: new Date(Date.now() + 86400000),
   invitedBy: 'owner-1',
@@ -566,23 +997,35 @@ const ada = {
 };
 
 describe('siteMember.accept', () => {
-  it('accept writes role ADMIN', async () => {
-    const db = makeDb({ site: premium, invites: [invite()], me: ada });
-    await createCallerAs(db, 'ada-1').siteMember.accept({ token });
-    expect(db.siteMember.create.mock.calls[0][0].data.role).toBe('ADMIN');
+  it('accept copies the invite role to the member row', async () => {
+    for (const role of ['EDITOR', 'ADMIN']) {
+      const db = makeDb({
+        site: premium,
+        members: [admin()],
+        invites: [invite({ role, invitedBy: 'admin-1' })],
+        me: ada,
+      });
+      await createCallerAs(db, 'ada-1').siteMember.accept({ token });
+      expect(db.siteMember.create.mock.calls[0][0].data).toEqual({
+        siteId: 'site-1',
+        userId: 'ada-1',
+        role,
+        invitedBy: 'admin-1',
+      });
+    }
   });
 
   it('accept matches emails case-insensitively and creates the member in one transaction', async () => {
     const db = makeDb({ site: premium, invites: [invite()], me: ada });
     await expect(
       createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).resolves.toEqual({ siteId: 'site-1' });
+    ).resolves.toEqual({ siteId: 'site-1', access: 'editor' });
     expect(db.$transaction).toHaveBeenCalled();
     expect(db.siteMember.create).toHaveBeenCalledWith({
       data: {
         siteId: 'site-1',
         userId: 'ada-1',
-        role: 'ADMIN',
+        role: 'EDITOR',
         invitedBy: 'owner-1',
       },
     });
@@ -598,8 +1041,7 @@ describe('siteMember.accept', () => {
     expect(
       db.siteInvite.findUnique.mock.invocationCallOrder[reRead],
     ).toBeGreaterThan(txStart);
-    const posthog = (PostHogClient as any)();
-    expect(posthog.capture).toHaveBeenCalledWith(
+    expect(posthog().capture).toHaveBeenCalledWith(
       expect.objectContaining({
         distinctId: 'owner-1',
         event: 'site_members_changed',
@@ -609,6 +1051,71 @@ describe('siteMember.accept', () => {
         }),
       }),
     );
+  });
+
+  it('refuses an invite whose inviter is no longer an admin', async () => {
+    for (const [inviterRows, role] of [
+      [[editor('admin-1')], 'ADMIN'],
+      [[editor('admin-1')], 'EDITOR'],
+      [[], 'ADMIN'],
+    ] as const) {
+      const db = makeDb({
+        site: premium,
+        members: [...inviterRows],
+        invites: [invite({ role, invitedBy: 'admin-1' })],
+        me: ada,
+      });
+      await expect(
+        createCallerAs(db, 'ada-1').siteMember.accept({ token }),
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: 'This invite is no longer valid. Ask for a new invite.',
+      });
+      expect(db.siteInvite.delete).toHaveBeenCalledWith({
+        where: { id: 'inv-1' },
+      });
+      expect(db.siteMember.create).not.toHaveBeenCalled();
+      vi.clearAllMocks();
+    }
+  });
+
+  it('accepts a migrated invite sent by the owner (role ADMIN)', async () => {
+    const db = makeDb({
+      site: premium,
+      invites: [invite({ role: 'ADMIN', invitedBy: 'owner-1' })],
+      me: ada,
+    });
+    await expect(
+      createCallerAs(db, 'ada-1').siteMember.accept({ token }),
+    ).resolves.toEqual({ siteId: 'site-1', access: 'admin' });
+    expect(db.siteMember.create.mock.calls[0][0].data.role).toBe('ADMIN');
+  });
+
+  it('accept returns access so the caller lands on history (editor) or settings (admin)', async () => {
+    const landing: string[] = [];
+    for (const role of ['EDITOR', 'ADMIN']) {
+      const db = makeDb({
+        site: premium,
+        invites: [invite({ role })],
+        me: ada,
+      });
+      const res = await createCallerAs(db, 'ada-1').siteMember.accept({
+        token,
+      });
+      landing.push(dashboardSitePath(res.siteId, res.access));
+    }
+    expect(landing).toEqual(['/site/site-1/history', '/site/site-1/settings']);
+
+    const pending = makeDb({
+      site: premium,
+      invites: [invite({ role: 'ADMIN' })],
+      me: ada,
+    });
+    await expect(
+      createCallerAs(pending, 'ada-1').siteMember.acceptPending({
+        inviteId: 'inv-1',
+      }),
+    ).resolves.toEqual({ siteId: 'site-1', access: 'admin' });
   });
 
   it.each([
@@ -640,9 +1147,14 @@ describe('siteMember.accept', () => {
     [
       'a lapsed site',
       {
-        site: { ...premium, plan: 'FREE' },
-        invites: [invite({ site: { ...premium, plan: 'FREE' } })],
+        site: lapsedSite,
+        invites: [invite({ site: lapsedSite })],
       },
+      'FORBIDDEN',
+    ],
+    [
+      'an inviter who lost access',
+      { invites: [invite({ invitedBy: 'gone-1' })] },
       'FORBIDDEN',
     ],
     [
@@ -664,6 +1176,18 @@ describe('siteMember.accept', () => {
       }),
     ).rejects.toMatchObject({ code });
     expect(db.siteMember.create).not.toHaveBeenCalled();
+  });
+
+  it('accept refuses a full site with a members message', async () => {
+    const db = makeDb({
+      site: premium,
+      invites: [invite()],
+      me: ada,
+      memberCount: 20,
+    });
+    await expect(
+      createCallerAs(db, 'ada-1').siteMember.accept({ token }),
+    ).rejects.toMatchObject({ message: 'This site already has 20 members' });
   });
 
   it('accept deletes an expired invite and the delete is not rolled back', async () => {
@@ -710,13 +1234,13 @@ describe('siteMember.accept', () => {
   it('accept by an existing member drops the invite and succeeds without a second row', async () => {
     const db = makeDb({
       site: premium,
-      members: [{ userId: 'ada-1' }],
+      members: [admin('ada-1')],
       invites: [invite()],
       me: ada,
     });
     await expect(
       createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).resolves.toEqual({ siteId: 'site-1' });
+    ).resolves.toEqual({ siteId: 'site-1', access: 'admin' });
     expect(db.siteMember.create).not.toHaveBeenCalled();
     expect(db.siteInvite.delete).toHaveBeenCalledWith({
       where: { id: 'inv-1' },
@@ -738,6 +1262,7 @@ describe('siteMember.getInvite', () => {
       siteId: 'site-1',
       projectName: 'notes',
       ownerUsername: 'olu',
+      role: 'EDITOR',
       invitedEmail: 'ada@example.com',
     });
 
@@ -757,10 +1282,11 @@ describe('siteMember.getInvite', () => {
         'ada-1',
         'expired',
       ],
+      [{ invites: [invite({ site: lapsedSite })] }, 'ada-1', 'lapsed'],
       [
-        { invites: [invite({ site: { ...premium, plan: 'FREE' } })] },
+        { invites: [invite({ role: 'ADMIN', invitedBy: 'admin-1' })] },
         'ada-1',
-        'lapsed',
+        'inviter_lost_access',
       ],
       [{}, 'owner-1', 'owner'],
       [{ me: { ...ada, emailVerified: null } }, 'ada-1', 'email_untrusted'],
@@ -772,6 +1298,7 @@ describe('siteMember.getInvite', () => {
         token,
       });
       expect(res.state).toBe(state);
+      expect(res.role).toBe(o.invites?.[0]?.role ?? 'EDITOR');
       if (state === 'email_untrusted') {
         expect(res.invitedEmail).toBe('ada@example.com');
       } else {
@@ -797,7 +1324,11 @@ describe('siteMember.pendingForMe / acceptPending', () => {
     ).resolves.toEqual([]);
     expect(untrusted.siteInvite.findMany).not.toHaveBeenCalled();
 
-    const trusted = makeDb({ site: premium, invites: [invite()], me: ada });
+    const trusted = makeDb({
+      site: premium,
+      invites: [invite({ role: 'ADMIN' })],
+      me: ada,
+    });
     await expect(
       createCallerAs(trusted, 'ada-1').siteMember.pendingForMe(),
     ).resolves.toEqual([
@@ -806,6 +1337,7 @@ describe('siteMember.pendingForMe / acceptPending', () => {
         siteId: 'site-1',
         projectName: 'notes',
         ownerUsername: 'olu',
+        role: 'ADMIN',
       },
     ]);
     const where = trusted.siteInvite.findMany.mock.calls[0][0].where;
@@ -832,7 +1364,7 @@ describe('siteMember.pendingForMe / acceptPending', () => {
       createCallerAs(db, 'ada-1').siteMember.acceptPending({
         inviteId: 'inv-1',
       }),
-    ).resolves.toEqual({ siteId: 'site-1' });
+    ).resolves.toEqual({ siteId: 'site-1', access: 'editor' });
     expect(db.$transaction).toHaveBeenCalled();
     expect(db.siteMember.create).toHaveBeenCalledTimes(1);
   });

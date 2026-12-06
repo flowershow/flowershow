@@ -22,7 +22,8 @@ interface Invite {
 }
 
 interface MembersPanelProps {
-  role: 'owner' | 'editor';
+  // Only owners and admins reach this panel (`siteMember.list` is admin-only).
+  role: 'owner' | 'admin';
   owner: { username: string };
   members: Member[];
   invites: Invite[];
