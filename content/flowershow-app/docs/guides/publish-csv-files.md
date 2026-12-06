@@ -15,6 +15,8 @@ Publish a `.csv` or `.tsv` file and Flowershow gives it a page on your site. `ci
 
 A page with the file's name as its title, a line such as `CSV · 12.4 KB`, a **Download** button, and the rows in a table you can scroll, sort by clicking a column header, and filter.
 
+![A CSV page on a Flowershow site: the title "Cities", a line reading "CSV · 150 B", a Download button, and a table of cities sorted by population with a filter box above each column](/assets/changelog-publish-csv-files.webp)
+
 **You'll need:** a Flowershow site and a CSV or TSV file. **Time:** about 2 minutes.
 
 ## Step 1: Publish the file
