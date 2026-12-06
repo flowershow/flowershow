@@ -1,4 +1,4 @@
-import { canManageSite, siteAuthzSelect } from '@/lib/site-authz';
+import { canPublishToSite, siteAuthzSelect } from '@/lib/site-authz';
 import { type NextRequest } from 'next/server';
 import { consumeOwnerCode } from '@/lib/site-owner-code';
 import {
@@ -67,13 +67,13 @@ export async function GET(
 
   const userId = await consumeOwnerCode(params.get('code'), hostSite.id);
   if (!userId) return failed(returnPath);
-  // The code proves who signed in; they must still manage the site now
-  // (owner, or editor while Premium): removal or a lapse since authorize fails.
+  // The code proves who signed in; they must still be able to moderate the
+  // site now (owner, admin or editor): removal or a lapse since authorize fails.
   const site = await prisma.site.findUnique({
     where: { id: siteId },
     select: { id: true, ...siteAuthzSelect(userId) },
   });
-  if (!site || !canManageSite(userId, site)) return failed(returnPath);
+  if (!site || !canPublishToSite(userId, site)) return failed(returnPath);
 
   const token = await signOwnerToken({ siteId: site.id, userId, host });
   return new Response(null, {

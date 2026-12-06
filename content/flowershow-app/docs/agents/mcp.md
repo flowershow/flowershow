@@ -57,7 +57,7 @@ When it publishes, your AI tells you which files it is sending and to which site
 
 Your AI replies with the live link. To change the site, ask it to update the page: it republishes to the same address. An update sends only the files that changed and keeps the rest of the site as it is. To remove a page, ask your AI to delete it; to start the site over, ask it to replace the whole site (it checks with you first if that would remove existing files). If the site syncs from a GitHub repository, your AI tells you that the next push would overwrite its changes and publishes only if you confirm (see [If your site already syncs from GitHub](/docs/guides/publish-obsidian-vault#if-your-site-already-syncs-from-github)).
 
-**Signed in**, your AI can find your sites in any conversation, including sites shared with you as an [editor](/docs/reference/collaborators). Before changing a site it sees which files the site has and reads a page's current text, so it adds or edits pages and leaves the rest as it was.
+**Signed in**, your AI can find your sites in any conversation, including sites shared with you as an admin or [editor](/docs/reference/collaborators). Before changing a site it sees which files the site has and reads a page's current text, so it adds or edits pages and leaves the rest as it was.
 
 **Without an account**, your AI also gives you a claim link. A new conversation creates a new site, and once you've claimed a site with the claim link your AI can update it only after you sign in. So make your changes first, then claim the site when you're happy with it, or ask your AI to keep it.
 
@@ -105,7 +105,7 @@ With a token, the connector works as if you were signed in. In local agents with
 | Tool | What it does |
 |---|---|
 | `publish` | Publishes files (text, or base64 for binary). Without `siteId`: creates a new site, in your account when signed in; otherwise it returns `liveUrl`, `claimUrl`, `claimToken` and `expiresAt`. With `siteId` (plus `claimToken` when not signed in): adds or updates the files sent and keeps the others. `delete` lists paths to remove; `replaceWholeSite: true` makes the files sent the whole site, removing everything else. If that would remove existing files, the call is refused with the count and paths, and goes ahead only when repeated with `confirmDeleteCount` set to that count. A site that syncs from GitHub is refused with an explanation; `overwriteGithubSync: true` (signed in, set only after you confirm) publishes anyway. |
-| `list-sites` | Signed in: lists your sites, and sites shared with you as an editor, with their `siteId`, URL, `role` (`owner` or `editor`) and `owner` username. |
+| `list-sites` | Signed in: lists your sites, and sites shared with you as an admin or editor, with their `siteId`, URL, `access` (`owner`, `admin` or `editor`) and `owner` username. |
 | `list-files` | Signed in: lists the files on one of your sites or a site shared with you (`siteId`) with their size and last change. Returns up to 1,000 paths; `folder` lists one folder. |
 | `read-file` | Signed in: returns the current text of one file (`siteId`, `path`), so the AI can change a page without losing what's on it. Text files only (Markdown, HTML, CSS, JSON, …), up to 256 KB. |
 | `claim-site` | Signed in: moves a site published without an account earlier in the conversation (`siteId` and `claimToken`) into your account, so it no longer expires. The site is named after its home page's title or first heading; its URL stays the same. |

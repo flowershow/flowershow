@@ -19,7 +19,9 @@ import PostHogClient from '@/lib/server-posthog';
 import {
   PREMIUM_REQUIRED,
   PREMIUM_REQUIRED_MESSAGE,
-  isSiteOwner,
+  PUBLISH_ROLES,
+  restRole,
+  roleAllows,
   siteAuthzSelect,
   siteRole,
 } from '@/lib/site-authz';
@@ -98,21 +100,21 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 /**
- * Throw unless the user may manage the site. Missing and someone else's site
- * get the same 404, so the tools can't be used to probe which sites exist.
- * An editor of a lapsed site is told so (403 premium_required): they already
- * know the site exists.
+ * Throw unless the user may publish to the site. Missing and someone else's
+ * site get the same 404, so the tools can't be used to probe which sites
+ * exist. A member of a lapsed site is told so (403 premium_required): they
+ * already know the site exists.
  */
-async function assertCanManage(userId: string, siteId: string) {
+async function assertCanPublish(userId: string, siteId: string) {
   const site = await prisma.site.findUnique({
     where: { id: siteId },
     select: siteAuthzSelect(userId),
   });
   const role = siteRole(userId, site);
-  if (role === 'lapsed_editor') {
+  if (role === 'lapsed') {
     throw new ApiError(403, PREMIUM_REQUIRED, PREMIUM_REQUIRED_MESSAGE);
   }
-  if (role !== 'owner' && role !== 'editor') {
+  if (!roleAllows(role, 'publish')) {
     throw new ApiError(
       404,
       'not_found',
@@ -314,17 +316,21 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
 
     async listSites(userId) {
       const sites = await prisma.site.findMany({
-        // Lapsed shared sites are left out; only the dashboard shows them.
+        // Only publishing roles; lapsed sites are dropped below.
         where: {
           OR: [
             { userId },
-            { members: { some: { userId } }, plan: 'PREMIUM' as const },
+            {
+              members: {
+                some: { userId, role: { in: [...PUBLISH_ROLES] } },
+              },
+            },
           ],
         },
         orderBy: { updatedAt: 'desc' },
         select: {
+          ...siteAuthzSelect(userId),
           id: true,
-          userId: true,
           projectName: true,
           customDomain: true,
           subdomain: true,
@@ -336,18 +342,27 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           },
         },
       });
-      return sites.map((s) => ({
-        siteId: s.id,
-        name: s.projectName,
-        url: getSiteUrl(s),
-        lastPublishedAt: s.publishes[0]?.startedAt.toISOString() ?? null,
-        role: isSiteOwner(userId, s) ? ('owner' as const) : ('editor' as const),
-        owner: s.user.username,
-      }));
+      return sites.flatMap((s) => {
+        const access = siteRole(userId, s);
+        if (!access || access === 'lapsed' || !roleAllows(access, 'publish')) {
+          return [];
+        }
+        return [
+          {
+            siteId: s.id,
+            name: s.projectName,
+            url: getSiteUrl(s),
+            lastPublishedAt: s.publishes[0]?.startedAt.toISOString() ?? null,
+            role: restRole(access),
+            access,
+            owner: s.user.username,
+          },
+        ];
+      });
     },
 
     async listFiles(userId, siteId) {
-      await assertCanManage(userId, siteId);
+      await assertCanPublish(userId, siteId);
       // Same view of the site as the sync route diffs against.
       const { existingBlobs } = await loadServerFileState(siteId);
       return existingBlobs
@@ -360,7 +375,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
     },
 
     async readFile(userId, siteId, path) {
-      await assertCanManage(userId, siteId);
+      await assertCanPublish(userId, siteId);
       const notFound = new ApiError(
         404,
         'not_found',

@@ -1,7 +1,11 @@
 import { notFound } from 'next/navigation';
 import MembersPanel from '@/components/dashboard/members-panel';
+import { getEntitlements } from '@/lib/entitlements';
 import { toResult } from '@/lib/member-action-result';
+import type { INVITABLE_ROLES } from '@/lib/site-authz';
 import { api } from '@/trpc/server';
+
+type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 export default async function SiteMembersPage(props: {
   params: Promise<{ id: string }>;
@@ -13,9 +17,17 @@ export default async function SiteMembersPage(props: {
   if (!site) notFound();
   const data = await api.siteMember.list.query({ siteId });
 
-  const invite = async (email: string) => {
+  const invite = async (email: string, role: InvitableRole) => {
     'use server';
-    return toResult(() => api.siteMember.invite.mutate({ siteId, email }));
+    return toResult(() =>
+      api.siteMember.invite.mutate({ siteId, email, role }),
+    );
+  };
+  const setRole = async (userId: string, role: InvitableRole) => {
+    'use server';
+    return toResult(() =>
+      api.siteMember.setRole.mutate({ siteId, userId, role }),
+    );
   };
   const revokeInvite = async (inviteId: string) => {
     'use server';
@@ -39,8 +51,9 @@ export default async function SiteMembersPage(props: {
           Members
         </h2>
         <p className="mt-1 text-sm text-stone-500 dark:text-zinc-400">
-          Editors can change site settings, publish and manage annotations. Only
-          the owner can invite people, change billing or delete the site.
+          Admins manage settings and members and can invite people. Editors
+          publish and moderate annotations. Only the owner can change an admin,
+          billing, the domain or delete the site.
         </p>
       </div>
       <MembersPanel
@@ -48,8 +61,8 @@ export default async function SiteMembersPage(props: {
         owner={data.owner}
         members={data.members}
         invites={'invites' in data ? data.invites : []}
-        isPremium={site.plan === 'PREMIUM'}
-        actions={{ invite, revokeInvite, remove, leave }}
+        isPremium={getEntitlements(site).isPaid}
+        actions={{ invite, setRole, revokeInvite, remove, leave }}
       />
     </div>
   );

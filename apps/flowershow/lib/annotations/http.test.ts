@@ -1,3 +1,4 @@
+import type { SiteMemberRole } from '@prisma/client';
 import type { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,7 +28,7 @@ const SITE = {
   id: 'site-1',
   userId: 'owner-1',
   plan: 'FREE' as 'FREE' | 'PREMIUM',
-  members: [] as { userId: string }[],
+  members: [] as { userId: string; role: SiteMemberRole }[],
 };
 
 beforeEach(() => vi.clearAllMocks());
@@ -87,7 +88,7 @@ describe('authorizeSiteManager', () => {
     const loadSite = vi.fn().mockResolvedValue({
       ...SITE,
       plan: 'PREMIUM',
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' as const }],
     });
     const result = await authorizeSiteManager(request, 'site-1', loadSite);
     expect(loadSite).toHaveBeenCalledWith('ed-1');
@@ -99,7 +100,7 @@ describe('authorizeSiteManager', () => {
     const result = await authorizeSiteManager(request, 'site-1', async () => ({
       ...SITE,
       plan: 'FREE' as const,
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' as const }],
     }));
     if (!('response' in result)) throw new Error('expected a response');
     expect(result.response.status).toBe(403);

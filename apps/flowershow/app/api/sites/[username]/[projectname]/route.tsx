@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  restRole,
+  roleAllows,
   siteAuthzSelect,
   siteRole,
   type SiteAuthzFields,
@@ -84,21 +86,22 @@ export async function GET(
       ? siteRole(auth.userId, {
           userId: site.userId,
           plan: site.plan,
+          planSource: site.planSource,
           members: site.members,
         })
       : null;
 
-  // An editor of a lapsed site is told why (403 premium_required). Only call
-  // siteAccessDenied for lapsed_editor: it also returns 403 for a null role,
-  // and strangers and removed editors must keep getting the public fields.
-  if (role === 'lapsed_editor') {
+  // A member of a lapsed site is told why (403 premium_required). Only call
+  // siteAccessDenied for lapsed: it also returns 403 for a null role, and
+  // strangers and removed members must keep getting the public fields.
+  if (role === 'lapsed') {
     const denied = siteAccessDenied(role);
     if (denied) return denied;
   }
 
-  // If the caller may manage the site (owner or Premium editor), return
-  // extended data for CLI usage.
-  if (role === 'owner' || role === 'editor') {
+  // If the caller may publish to the site (owner, or a Premium admin or
+  // editor), return extended data for CLI usage.
+  if (role && role !== 'lapsed' && roleAllows(role, 'publish')) {
     const extendedSite = await prisma.site.findUnique({
       where: { id: site.id },
       select: {
@@ -155,7 +158,8 @@ export async function GET(
           totalSize,
           updatedAt: extendedSite.updatedAt.toISOString(),
           createdAt: extendedSite.createdAt.toISOString(),
-          role,
+          role: restRole(role),
+          access: role,
           owner: { username: extendedSite.user.username },
         },
       } satisfies SiteLookupResponse);

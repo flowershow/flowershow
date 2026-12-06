@@ -14,7 +14,14 @@ import { generatePatToken, hashToken } from '@/lib/cli-auth';
 import { listConnectedApps, revokeUserGrant } from '@/lib/oauth/grants';
 import { TRPCError } from '@trpc/server';
 import type { Plan, PrivacyMode } from '@prisma/client';
-import { isSiteOwner } from '@/lib/site-authz';
+import { getEntitlements } from '@/lib/entitlements';
+import {
+  isSiteOwner,
+  memberAccess,
+  PUBLISH_ROLES,
+  type SiteAccess,
+  siteAuthzSelect,
+} from '@/lib/site-authz';
 
 export type DashboardSite = {
   id: string;
@@ -22,7 +29,9 @@ export type DashboardSite = {
   subdomain: string;
   customDomain: string | null;
   plan: Plan;
-  role: 'owner' | 'editor';
+  /** The caller's access: owner, or a member's role as granted on a paid site. */
+  role: SiteAccess;
+  /** A member of an unpaid site: the row stays, but grants nothing. */
   lapsed: boolean;
   ownerUsername: string;
   privacyMode: PrivacyMode;
@@ -73,7 +82,11 @@ export const userRouter = createTRPCRouter({
         where: {
           OR: [
             { userId: callerId },
-            { members: { some: { userId: callerId } } },
+            {
+              members: {
+                some: { userId: callerId, role: { in: [...PUBLISH_ROLES] } },
+              },
+            },
           ],
         },
         select: {
@@ -81,31 +94,41 @@ export const userRouter = createTRPCRouter({
           projectName: true,
           subdomain: true,
           customDomain: true,
-          plan: true,
           privacyMode: true,
-          userId: true,
           user: { select: { username: true } },
+          ...siteAuthzSelect(callerId),
         },
       });
-      const sites: DashboardSite[] = rows.map((row) => {
-        // List presentation only; not an authorization decision.
+      const sites: DashboardSite[] = rows.flatMap((row) => {
+        // List presentation only; not an authorization decision. A member's
+        // role comes from the row itself, not `siteRole` (which collapses an
+        // unpaid site to `lapsed`), so a lapsed card keeps its badge.
         const owned = isSiteOwner(callerId, row);
-        return {
-          id: row.id,
-          projectName: row.projectName,
-          subdomain: row.subdomain,
-          customDomain: row.customDomain,
-          plan: row.plan,
-          role: owned ? 'owner' : 'editor',
-          lapsed: !owned && row.plan !== 'PREMIUM',
-          ownerUsername: row.user.username,
-          privacyMode: row.privacyMode,
-        };
+        const member = row.members[0];
+        const role: SiteAccess | null = owned
+          ? 'owner'
+          : member
+            ? memberAccess(member.role)
+            : null;
+        if (!role) return [];
+        return [
+          {
+            id: row.id,
+            projectName: row.projectName,
+            subdomain: row.subdomain,
+            customDomain: row.customDomain,
+            plan: row.plan,
+            role,
+            lapsed: !owned && !getEntitlements(row).isPaid,
+            ownerUsername: row.user.username,
+            privacyMode: row.privacyMode,
+          },
+        ];
       });
       // Owned first, then shared; each group by name.
       sites.sort(
         (a, b) =>
-          Number(a.role === 'editor') - Number(b.role === 'editor') ||
+          Number(a.role !== 'owner') - Number(b.role !== 'owner') ||
           a.projectName.localeCompare(b.projectName),
       );
       return input?.limit ? sites.slice(0, input.limit) : sites;

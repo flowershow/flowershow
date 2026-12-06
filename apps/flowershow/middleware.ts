@@ -117,6 +117,13 @@ export default async function middleware(req: NextRequest) {
         phBootstrap,
       );
     }
+    const legacy = legacyDashboardRedirect(pathname);
+    if (legacy) {
+      return withPHBootstrapCookie(
+        NextResponse.redirect(new URL(legacy, req.url)),
+        phBootstrap,
+      );
+    }
     if (pathname === '/login') {
       if (session) {
         return withPHBootstrapCookie(
@@ -354,6 +361,16 @@ const OAUTH_ENDPOINTS = new Set([
   '/oauth/register',
   '/oauth/revoke',
 ]);
+
+/**
+ * Old dashboard URLs on the cloud domain that now live elsewhere. Handled here
+ * rather than as a page under `settings/`, because that layout needs admin and
+ * would 404 an editor before the redirect ran.
+ */
+export function legacyDashboardRedirect(pathname: string): string | null {
+  const m = pathname.match(/^\/site\/([^/]+)\/settings\/history\/?$/);
+  return m ? `/site/${m[1]}/history` : null;
+}
 
 /**
  * MCP OAuth authorization server on the home domain (flowershow-3fr): map

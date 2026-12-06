@@ -174,7 +174,10 @@ describe('GET /api/sites/id/:siteId/status — claim token', () => {
 });
 
 describe('GET /api/sites/id/:siteId/status — editors', () => {
-  const siteFor = (plan: string, members: { userId: string }[]) => ({
+  const siteFor = (
+    plan: string,
+    members: { userId: string; role: string }[],
+  ) => ({
     id: 'site-1',
     userId: 'owner-1',
     plan,
@@ -187,14 +190,18 @@ describe('GET /api/sites/id/:siteId/status — editors', () => {
   });
 
   it('gives an editor of a Premium site the detailed status', async () => {
-    findUnique.mockResolvedValue(siteFor('PREMIUM', [{ userId: 'ed-1' }]));
+    findUnique.mockResolvedValue(
+      siteFor('PREMIUM', [{ userId: 'ed-1', role: 'ADMIN' }]),
+    );
     const res = await GET(makeReq('fs_pat_x'), makeParams());
     expect(res.status).toBe(200);
     expect((await res.json()).siteId).toBe('site-1');
   });
 
   it('refuses an editor of a FREE site with premium_required', async () => {
-    findUnique.mockResolvedValue(siteFor('FREE', [{ userId: 'ed-1' }]));
+    findUnique.mockResolvedValue(
+      siteFor('FREE', [{ userId: 'ed-1', role: 'ADMIN' }]),
+    );
     const res = await GET(makeReq('fs_pat_x'), makeParams());
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('premium_required');

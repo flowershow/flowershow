@@ -1,25 +1,25 @@
 ---
-title: Invite editors to a site
-description: Invite people by email to publish to your Flowershow site and change its settings, while you stay in charge of billing, the domain and who has access.
+title: Invite people to a site
+description: Invite people by email as admins or editors to help run or publish to your Flowershow site, while you stay in charge of billing, the domain and ownership.
 ---
 
 > [!tip] Using an AI assistant?
 > Give it this page as Markdown: https://flowershow.app/docs/reference/collaborators.md. For all of Flowershow, point it at https://flowershow.app/llms.txt, or install the Flowershow skill: tell your agent "Install the Flowershow skill from https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md" (or see [[skills|Skills]]).
 
 > [!note]
-> Editors need the site to be on Premium. There's no charge per editor.
+> Sharing a site needs it to be on Premium. There's no charge per person.
 
-Run a site with other people, each using their own account, so nobody has to share a login. Once someone accepts your invite, the site appears in their dashboard under **Shared with me**, and they can change its settings and publish to it with `fl`. You stay the site's only owner.
+Run a site with other people, each using their own account, so nobody has to share a login. Once someone accepts your invite, the site appears in their dashboard under **Shared with me**, and they can publish to it with `fl`, and admins can also change its settings. You stay the site's only owner.
 
 ## Invite someone
 
 1. Go to your [Flowershow dashboard](https://cloud.flowershow.app) and open your site
 2. Open the **Members** tab
-3. Enter the person's email address and click **Invite**
+3. Enter the person's email address, choose a role (**Editor** or **Admin**) and click **Invite**
 
 They get an email with a link to accept. The link lasts 14 days. To send a new one, click **Revoke** next to the pending invite and invite the same address again.
 
-A site can have up to 20 editors and 20 pending invites.
+A site can have up to 20 members and 20 pending invites.
 
 ## Accept an invite
 
@@ -29,31 +29,47 @@ Your account's email must match the invite and be verified. If you're signed in 
 
 If your account already has that address, verified, the invite also appears on your dashboard with an **Accept** button.
 
-## What editors can do
+## What each role can do
 
-| Action | Owner | Editor |
-| --- | --- | --- |
-| Publish to the site | Yes | Yes |
-| See publish history | Yes | Yes |
-| Change site settings and site config (search, comments, branding) | Yes | Yes |
-| Turn password protection on or off | Yes | Yes |
-| Moderate annotations | Yes | Yes |
-| Leave the site | n/a | Yes |
-| Custom domain | Yes | No |
-| Root directory | Yes | No |
-| Rename the site | Yes | No |
-| Connect or disconnect GitHub | Yes | No |
-| Invite and remove people | Yes | No |
-| Billing | Yes | No |
-| Delete the site | Yes | No |
+| Action | Owner | Admin | Editor |
+| --- | --- | --- | --- |
+| Publish to the site (`fl`, your AI, REST, dashboard) | Yes | Yes | Yes |
+| See publish history | Yes | Yes | Yes |
+| Moderate annotations | Yes | Yes | Yes |
+| Change dashboard settings (search, comments, branding) | Yes | Yes | No |
+| Turn password protection on or off | Yes | Yes | No |
+| See analytics | Yes | Yes | No |
+| See members and their emails | Yes | Yes | No |
+| Invite people as editors or admins | Yes | Yes | No |
+| Change the role of, or remove, editors | Yes | Yes | No |
+| Change the role of, or remove, admins | Yes | No | No |
+| Leave the site | n/a | Yes | Yes |
+| Custom domain | Yes | No | No |
+| Root directory | Yes | No | No |
+| Rename the site | Yes | No | No |
+| Connect or disconnect GitHub | Yes | No | No |
+| Billing | Yes | No | No |
+| Delete the site | Yes | No | No |
 
-Editors can add custom head code, which runs scripts for every visitor, so invite only people you trust.
+An admin can't act on other admins, the owner or their own role. They can leave the site.
 
-## Publish as an editor
+Editors can't change settings in the dashboard or with `fl settings`, but editors and admins can both publish a `config.json`, which carries custom head code, analytics and annotation settings, and head code runs scripts for every visitor. Invite only people you trust.
+
+## Choose a role
+
+Pick the role when you invite someone. To change it later, use the role dropdown next to their name on the **Members** tab. Admins can invite other admins and make editors admins. Only the owner can change or remove an admin.
+
+Make someone an **admin** to help run the site: settings, password protection, people and analytics. Make them an **editor** to limit them to publishing and moderating annotations.
+
+## Existing editors
+
+Editors invited before 6 December 2026 are now admins, so nobody lost access. To limit someone to publishing, change their role to **Editor** on the **Members** tab.
+
+## Publish as an admin or editor
 
 ### From the terminal
 
-Sharing needs the latest `fl`, so [update it](/docs/reference/cli#upgrade) first, then run `fl login` with the account that accepted the invite. `fl list` shows sites shared with you as `owner/name`.
+Sharing needs the latest `fl`, so [update it](/docs/reference/cli#upgrade) first, then run `fl login` with the account that accepted the invite. `fl list` shows sites shared with you as `owner/name`, with `Role: editor` whether you are an admin or an editor.
 
 **Publishing replaces the whole site.** Anything on the site that isn't in your folder is deleted, so start from a folder that has the site's current content. Then run:
 
@@ -64,7 +80,7 @@ fl --name owner/name --overwrite ./my-folder
 `--overwrite` is required the first time. After that the folder is linked to the site, and `fl ./my-folder` is enough.
 
 - A bare name only ever means your own site. `fl --name notes` never publishes to a site called `notes` that someone shared with you.
-- Other commands that take a site name, such as `fl settings` and `fl annotations`, accept `owner/name` too.
+- Other commands that take a site name, such as `fl settings` and `fl annotations`, accept `owner/name` too. Editors are refused for settings changes (`fl settings`), which need an admin or the owner.
 - `fl sync` doesn't support shared sites.
 
 ### From your AI
@@ -81,21 +97,21 @@ Publishing a folder with `fl` replaces the whole site: files that aren't in the 
 
 Agree on one source for the site, such as a folder you all sync. The site's **History** tab shows who published each `fl` or AI run.
 
-- **GitHub-connected sites:** being an editor doesn't give access to the repository, so ask the owner for that separately. An editor can still publish with `fl`, but the next push to the repository replaces what they published.
+- **GitHub-connected sites:** being an admin or editor doesn't give access to the repository, so ask the owner for that separately. An admin or editor can still publish with `fl`, but the next push to the repository replaces what they published.
 - **Your AI:** the connector changes only the files it sends, unless you ask it to replace the whole site.
 
 ## Leave a site or remove someone
 
-- **To leave:** as an editor, open the site's **Members** tab and click **Leave site**.
-- **To remove an editor:** as the owner, open the **Members** tab and click **Remove**.
+- **To leave:** as an editor, click **Leave site** on the site's **History** tab. As an admin, click it on the **Members** tab.
+- **To remove someone:** open the **Members** tab and click **Remove**. Admins can remove editors, and only the owner can remove an admin.
 
 Either way, the person loses access at once, though a publish already running can finish.
 
 ## If Premium lapses
 
-Editors lose access until the owner renews. Memberships are kept, so nobody needs inviting again.
+Admins and editors lose access until the owner renews. Memberships are kept, so nobody needs inviting again.
 
-While the site is lapsed, it shows greyed out under **Shared with me**, editors can't open it or leave it from the dashboard, `fl` and your AI can't publish to it, and invites can't be sent or accepted. The owner can still remove editors and revoke invites.
+While the site is lapsed, it shows greyed out under **Shared with me**, members can't open it or leave it from the dashboard, `fl` and your AI can't publish to it, and invites can't be sent or accepted. The owner can still remove members and revoke invites.
 
 ## Change the owner
 
@@ -104,9 +120,10 @@ A site has one owner, and you can't transfer ownership yourself yet. Write to [s
 ## Troubleshooting
 
 - **"This invite was sent to …"** → You're signed in with a different account. Click the **Sign in with** button and use the email link.
-- **"This invite has expired."** → Ask the owner to invite you again.
+- **"This invite has expired."** → Ask the owner or an admin to invite you again.
+- **"This invite is no longer valid. Ask for a new invite."** → The person who invited you lost access to the site, so the invite no longer counts. Ask the owner or an admin for a new one.
 - **"This invite link is not valid. It may have been revoked."** → The invite was revoked, replaced, expired or already used. If the site is under **Shared with me**, you're already in. Otherwise ask the owner for a new invite.
-- **The invite form is disabled and says "Inviting editors needs Premium"** → Put the site on Premium, then invite again.
+- **The invite form is disabled and says "Inviting people needs Premium"** → Put the site on Premium, then invite again.
 - **"That address already has a pending invite"** → Click **Revoke** next to it, then invite again.
 - **`fl` says a site "is shared with you" and publishes nothing** → The folder isn't linked to that site. Check that you mean to replace its content, then add `--overwrite`.
 - **A shared site is missing from `fl list`** → [Update `fl`](/docs/reference/cli#upgrade). If it's still missing, the site's Premium may have lapsed: ask the owner.

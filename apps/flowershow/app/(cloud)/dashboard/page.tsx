@@ -10,6 +10,7 @@ import {
   getPeopleBySite,
   loadBlobCountsBySite,
 } from '@/lib/site-analytics/people-by-site';
+import { roleAllows } from '@/lib/site-authz';
 import type { DashboardSite } from '@/server/api/routers/user';
 import { getSession } from '@/server/auth';
 import { api } from '@/trpc/server';
@@ -58,13 +59,16 @@ export default async function AllSites() {
 
   const sites = await api.user.getSites.query({});
   const owned = sites.filter((s) => s.role === 'owner');
-  const shared = sites.filter((s) => s.role === 'editor');
-  const ids = sites.map((s) => s.id);
+  const shared = sites.filter((s) => s.role !== 'owner');
+  // Reader numbers are analytics, which only admins and the owner may see.
+  const ids = sites
+    .filter((s) => !s.lapsed && roleAllows(s.role, 'admin'))
+    .map((s) => s.id);
   // Not awaited: the grid renders now and the people lines stream in.
   // Neither call throws.
   const numbers: CardNumbers = Promise.all([
-    sites.length === 0 ? Promise.resolve(null) : getPeopleBySite(ids),
-    sites.length === 0 ? Promise.resolve({}) : loadBlobCountsBySite(ids),
+    ids.length === 0 ? Promise.resolve(null) : getPeopleBySite(ids),
+    ids.length === 0 ? Promise.resolve({}) : loadBlobCountsBySite(ids),
   ]);
 
   return (

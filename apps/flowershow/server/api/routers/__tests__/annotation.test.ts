@@ -52,7 +52,7 @@ const ROW = {
 
 function makeDb(
   owner = 'user-1',
-  { plan = 'FREE', members = [] as { userId: string }[] } = {},
+  { plan = 'FREE', members = [] as { userId: string; role: string }[] } = {},
 ) {
   return {
     site: {
@@ -100,7 +100,7 @@ describe('annotation router', () => {
   it('lets an editor of a Premium site list annotations', async () => {
     const db = makeDb('owner-1', {
       plan: 'PREMIUM',
-      members: [{ userId: 'user-1' }],
+      members: [{ userId: 'user-1', role: 'ADMIN' }],
     });
     await expect(
       caller(db).annotation.listForSite({ siteId: 'site-1' }),
@@ -109,7 +109,10 @@ describe('annotation router', () => {
       expect.objectContaining({
         select: expect.objectContaining({
           plan: true,
-          members: { where: { userId: 'user-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'user-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
@@ -118,7 +121,7 @@ describe('annotation router', () => {
   it('denies an editor once the site is no longer Premium', async () => {
     const db = makeDb('owner-1', {
       plan: 'FREE',
-      members: [{ userId: 'user-1' }],
+      members: [{ userId: 'user-1', role: 'ADMIN' }],
     });
     await expect(
       caller(db).annotation.listForSite({ siteId: 'site-1' }),
@@ -179,6 +182,48 @@ describe('annotation router', () => {
     expect(db.annotation.updateMany).not.toHaveBeenCalled();
     expect(db.annotation.delete).not.toHaveBeenCalled();
     expect(db.annotation.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('editor can moderate; viewer cannot (NOT_FOUND)', async () => {
+    const editorDb = makeDb('owner-1', {
+      plan: 'PREMIUM',
+      members: [{ userId: 'user-1', role: 'EDITOR' }],
+    });
+    const asEditor = caller(editorDb);
+    await expect(
+      asEditor.annotation.listForSite({ siteId: 'site-1' }),
+    ).resolves.toHaveLength(1);
+    await asEditor.annotation.setStatus({ id: 'ann-1', status: 'resolved' });
+    expect(editorDb.annotation.updateMany).toHaveBeenCalled();
+    await expect(asEditor.annotation.delete({ id: 'ann-1' })).resolves.toEqual({
+      success: true,
+    });
+    await expect(
+      asEditor.annotation.deleteAll({ siteId: 'site-1' }),
+    ).resolves.toEqual({ count: 4 });
+
+    for (const role of ['VIEWER', 'COMMENTER']) {
+      const db = makeDb('owner-1', {
+        plan: 'PREMIUM',
+        members: [{ userId: 'user-1', role }],
+      });
+      const c = caller(db);
+      await expect(
+        c.annotation.listForSite({ siteId: 'site-1' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(
+        c.annotation.setStatus({ id: 'ann-1', status: 'resolved' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(c.annotation.delete({ id: 'ann-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      await expect(
+        c.annotation.deleteAll({ siteId: 'site-1' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(db.annotation.updateMany).not.toHaveBeenCalled();
+      expect(db.annotation.delete).not.toHaveBeenCalled();
+      expect(db.annotation.deleteMany).not.toHaveBeenCalled();
+    }
   });
 
   it('deletes one, and all, for the owner', async () => {

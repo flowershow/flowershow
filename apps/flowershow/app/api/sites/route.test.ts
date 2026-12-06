@@ -254,7 +254,7 @@ describe('GET /api/sites', () => {
         _count: { blobs: 2 },
         userId: 'bob-1',
         plan: 'PREMIUM',
-        members: [{ userId: 'ada-1' }],
+        members: [{ userId: 'ada-1', role: 'ADMIN' }],
         user: { username: 'bob' },
       },
     ]);
@@ -269,17 +269,102 @@ describe('GET /api/sites', () => {
         where: {
           OR: [
             { userId: 'ada-1' },
-            { members: { some: { userId: 'ada-1' } }, plan: 'PREMIUM' },
+            {
+              members: {
+                some: { userId: 'ada-1', role: { in: ['ADMIN', 'EDITOR'] } },
+              },
+            },
           ],
         },
       }),
     );
     expect(
-      json.sites.map((s: any) => [s.projectName, s.role, s.owner.username]),
+      json.sites.map((s: any) => [
+        s.projectName,
+        s.role,
+        s.access,
+        s.owner.username,
+      ]),
     ).toEqual([
-      ['mine', 'owner', 'ada'],
-      ['notes', 'editor', 'bob'],
+      ['mine', 'owner', 'owner', 'ada'],
+      ['notes', 'editor', 'admin', 'bob'],
     ]);
     expect(ListSitesResponseSchema.safeParse(json).success).toBe(true);
+  });
+
+  describe('shared sites with includeShared=true', () => {
+    const d = new Date(0);
+    const shared = (over: Record<string, unknown>) => ({
+      id: 's2',
+      projectName: 'notes',
+      subdomain: 'notes-bob',
+      customDomain: null,
+      createdAt: d,
+      updatedAt: d,
+      _count: { blobs: 2 },
+      userId: 'bob-1',
+      plan: 'PREMIUM',
+      members: [{ userId: 'ada-1', role: 'EDITOR' }],
+      user: { username: 'bob' },
+      ...over,
+    });
+    const list = async (rows: unknown[]) => {
+      (validateAccessToken as ReturnType<typeof vi.fn>).mockResolvedValue({
+        userId: 'ada-1',
+      });
+      (prisma.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+        username: 'ada',
+      });
+      (prisma.site.findMany as ReturnType<typeof vi.fn>).mockResolvedValue(
+        rows,
+      );
+      const res = await GET(
+        new NextRequest('http://localhost/api/sites?includeShared=true', {
+          method: 'GET',
+        }),
+      );
+      return res.json();
+    };
+
+    it("lists an admin's shared site with role editor and access admin", async () => {
+      const json = await list([
+        shared({ members: [{ userId: 'ada-1', role: 'ADMIN' }] }),
+      ]);
+      expect(json.sites[0]).toMatchObject({ role: 'editor', access: 'admin' });
+    });
+
+    it('lists an EDITOR row as role editor, access editor', async () => {
+      const json = await list([shared({})]);
+      expect(json.sites[0]).toMatchObject({ role: 'editor', access: 'editor' });
+    });
+
+    it('filters shared sites by publishing roles', async () => {
+      await list([]);
+      const where = (prisma.site.findMany as ReturnType<typeof vi.fn>).mock
+        .calls[0]![0].where;
+      expect(where.OR[1].members.some).toEqual({
+        userId: 'ada-1',
+        role: { in: ['ADMIN', 'EDITOR'] },
+      });
+    });
+
+    it('leaves out lapsed shared sites', async () => {
+      const json = await list([
+        shared({
+          plan: 'FREE',
+          members: [{ userId: 'ada-1', role: 'ADMIN' }],
+        }),
+      ]);
+      expect(json.sites).toEqual([]);
+    });
+
+    it('drops viewer, commenter and role-less rows even if the query returns them', async () => {
+      const json = await list([
+        shared({ members: [{ userId: 'ada-1', role: 'VIEWER' }] }),
+        shared({ id: 's3', members: [{ userId: 'ada-1', role: 'COMMENTER' }] }),
+        shared({ id: 's4', members: [] }),
+      ]);
+      expect(json.sites).toEqual([]);
+    });
   });
 });

@@ -81,7 +81,10 @@ describe('GET /api/sites/id/:siteId editor access', () => {
       }),
       { params: Promise.resolve({ siteId: 'site-1' }) },
     );
-  const withSite = (plan: string, members: { userId: string }[]) => {
+  const withSite = (
+    plan: string,
+    members: { userId: string; role: string }[],
+  ) => {
     (prisma.site.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       id: 'site-1',
       projectName: 'notes',
@@ -105,13 +108,13 @@ describe('GET /api/sites/id/:siteId editor access', () => {
 
   it('lets an editor of a Premium site read it', async () => {
     vi.mocked(validateAccessToken).mockResolvedValueOnce({ userId: 'ed-1' });
-    withSite('PREMIUM', [{ userId: 'ed-1' }]);
+    withSite('PREMIUM', [{ userId: 'ed-1', role: 'ADMIN' }]);
     expect((await call()).status).toBe(200);
   });
 
   it('refuses an editor of a FREE site with premium_required', async () => {
     vi.mocked(validateAccessToken).mockResolvedValueOnce({ userId: 'ed-1' });
-    withSite('FREE', [{ userId: 'ed-1' }]);
+    withSite('FREE', [{ userId: 'ed-1', role: 'ADMIN' }]);
     const res = await call();
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('premium_required');
@@ -134,7 +137,7 @@ describe('DELETE /api/sites/id/:siteId', () => {
       userId: 'owner-1',
       customDomain: null,
       plan: 'PREMIUM',
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' }],
       _count: { blobs: 0 },
     });
     const res = await DELETE(

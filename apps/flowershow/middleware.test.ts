@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { describe, expect, it } from 'vitest';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
 import {
+  legacyDashboardRedirect,
   rewriteRawIfNeeded,
   rewriteSocialCardIfNeeded,
   siteFileRoute,
@@ -292,5 +293,23 @@ describe('siteFileRoute — per-site generated files', () => {
     expect(siteFileRoute('/docs/llms.txt', 'victim/notes')).toBeNull();
     expect(siteFileRoute('/llms-full.txt', 'victim/notes')).toBeNull();
     expect(siteFileRoute('/', 'victim/notes')).toBeNull();
+  });
+});
+
+describe('legacyDashboardRedirect', () => {
+  it('sends the old Settings > History URL to the History tab', () => {
+    expect(legacyDashboardRedirect('/site/abc/settings/history')).toBe(
+      '/site/abc/history',
+    );
+    expect(legacyDashboardRedirect('/site/abc/settings/history/')).toBe(
+      '/site/abc/history',
+    );
+  });
+
+  it('leaves every other path alone', () => {
+    expect(legacyDashboardRedirect('/site/abc/settings')).toBeNull();
+    expect(legacyDashboardRedirect('/site/abc/history')).toBeNull();
+    expect(legacyDashboardRedirect('/site/a/b/settings/history')).toBeNull();
+    expect(legacyDashboardRedirect('/site/abc/settings/historyx')).toBeNull();
   });
 });

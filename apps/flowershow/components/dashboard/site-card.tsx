@@ -1,7 +1,16 @@
 import Link from 'next/link';
 import Star from '@/components/icons/star';
 import { env } from '@/env.mjs';
+import { dashboardSitePath, roleAllows } from '@/lib/site-authz';
 import type { DashboardSite } from '@/server/api/routers/user';
+
+/** Badge on a shared site's card; viewer and commenter arrive with PR 2. */
+const ROLE_BADGE: Record<Exclude<DashboardSite['role'], 'owner'>, string> = {
+  admin: 'Admin',
+  editor: 'Editor',
+  commenter: 'Commenter',
+  viewer: 'Viewer',
+};
 
 export default function SiteCard({
   data: site,
@@ -27,11 +36,14 @@ export default function SiteCard({
 
   const displayedUrl = site.customDomain || new URL(url).host;
 
+  const badge = site.role === 'owner' ? null : ROLE_BADGE[site.role];
+  const isAdmin = roleAllows(site.role, 'admin');
+
   const ownerLine =
-    site.role === 'editor' ? (
+    site.role !== 'owner' ? (
       <p className="mb-0 mt-1 flex items-center gap-2 text-sm text-stone-500 dark:text-zinc-400">
         <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600 dark:bg-zinc-800 dark:text-zinc-300">
-          Editor
+          {badge}
         </span>
         <span className="truncate">by {site.ownerUsername}</span>
       </p>
@@ -60,7 +72,7 @@ export default function SiteCard({
         </div>
       ) : (
         <Link
-          href={`/site/${site.id}/settings`}
+          href={dashboardSitePath(site.id, site.role)}
           className="flex flex-col overflow-hidden rounded-lg"
         >
           <div className="p-4">
@@ -71,7 +83,7 @@ export default function SiteCard({
           </div>
         </Link>
       )}
-      {!site.lapsed && people !== undefined && (
+      {!site.lapsed && isAdmin && people !== undefined && (
         <Link
           href={`/site/${site.id}/analytics`}
           className="block px-4 pb-2 text-sm text-stone-500 hover:text-stone-700 dark:text-zinc-400 dark:hover:text-zinc-200"

@@ -565,7 +565,7 @@ describe('stripe.getSiteBillingStatus', () => {
     userId: 'owner-1',
     plan: 'PREMIUM',
     planSource: 'ACCOUNT',
-    members: [{ userId: 'editor-1' }],
+    members: [{ userId: 'admin-1', role: 'ADMIN' }],
     ...over,
   });
   const dbFor = (site: unknown, account: unknown = null) => {
@@ -573,11 +573,11 @@ describe('stripe.getSiteBillingStatus', () => {
     return db;
   };
 
-  it('gives an editor null and reads no plan data, without calling Stripe', async () => {
+  it('gives an admin null and reads no plan data, without calling Stripe', async () => {
     const db = dbFor(siteRow(), { plan: 'UNLIMITED', status: 'active' });
     const result = await createCaller(
       db,
-      'editor-1',
+      'admin-1',
     ).stripe.getSiteBillingStatus({
       siteId: 'site-1',
     });

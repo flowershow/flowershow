@@ -495,11 +495,26 @@ describe('realMcpDeps', () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it.each(['VIEWER', 'COMMENTER'])(
+      'a %s member cannot listFiles (404 not_found)',
+      async (role) => {
+        findSite.mockResolvedValue({
+          userId: 'owner',
+          plan: 'PREMIUM',
+          members: [{ userId: 'u1', role }],
+        });
+        await expect(
+          realMcpDeps().listFiles('u1', 'site-1'),
+        ).rejects.toMatchObject(NOT_FOUND);
+        expect(findBlobs).not.toHaveBeenCalled();
+      },
+    );
+
     it('lets a Premium editor list files', async () => {
       findSite.mockResolvedValue({
         userId: 'owner',
         plan: 'PREMIUM',
-        members: [{ userId: 'u1' }],
+        members: [{ userId: 'u1', role: 'ADMIN' }],
       });
       await expect(
         realMcpDeps().listFiles('u1', 'site-1'),
@@ -510,7 +525,7 @@ describe('realMcpDeps', () => {
       findSite.mockResolvedValue({
         userId: 'owner',
         plan: 'FREE',
-        members: [{ userId: 'u1' }],
+        members: [{ userId: 'u1', role: 'ADMIN' }],
       });
       await expect(
         realMcpDeps().readFile('u1', 'site-1', 'index.md'),
@@ -561,7 +576,7 @@ describe('realMcpDeps', () => {
     });
   });
   describe('listSites', () => {
-    it('returns owned and Premium shared sites with role and owner', async () => {
+    it('listSites returns access and keeps role owner|editor', async () => {
       const findMany = prisma.site.findMany as ReturnType<typeof vi.fn>;
       findMany.mockResolvedValue([
         {
@@ -570,6 +585,8 @@ describe('realMcpDeps', () => {
           projectName: 'notes',
           customDomain: null,
           subdomain: 'notes-alice',
+          plan: 'FREE',
+          members: [],
           user: { username: 'alice' },
           publishes: [],
         },
@@ -579,8 +596,32 @@ describe('realMcpDeps', () => {
           projectName: 'notes',
           customDomain: null,
           subdomain: 'notes-bob',
+          plan: 'PREMIUM',
+          members: [{ userId: 'u1', role: 'ADMIN' }],
           user: { username: 'bob' },
           publishes: [{ startedAt: new Date('2026-10-18T09:00:00.000Z') }],
+        },
+        {
+          id: 's3',
+          userId: 'u3',
+          projectName: 'lapsed',
+          customDomain: null,
+          subdomain: 'lapsed-cy',
+          plan: 'FREE',
+          members: [{ userId: 'u1', role: 'ADMIN' }],
+          user: { username: 'cy' },
+          publishes: [],
+        },
+        {
+          id: 's4',
+          userId: 'u4',
+          projectName: 'readonly',
+          customDomain: null,
+          subdomain: 'readonly-di',
+          plan: 'PREMIUM',
+          members: [{ userId: 'u1', role: 'VIEWER' }],
+          user: { username: 'di' },
+          publishes: [],
         },
       ]);
       const sites = await realMcpDeps().listSites('u1');
@@ -589,7 +630,11 @@ describe('realMcpDeps', () => {
           where: {
             OR: [
               { userId: 'u1' },
-              { members: { some: { userId: 'u1' } }, plan: 'PREMIUM' },
+              {
+                members: {
+                  some: { userId: 'u1', role: { in: ['ADMIN', 'EDITOR'] } },
+                },
+              },
             ],
           },
         }),
@@ -598,12 +643,14 @@ describe('realMcpDeps', () => {
         expect.objectContaining({
           siteId: 's1',
           role: 'owner',
+          access: 'owner',
           owner: 'alice',
           lastPublishedAt: null,
         }),
         expect.objectContaining({
           siteId: 's2',
           role: 'editor',
+          access: 'admin',
           owner: 'bob',
           lastPublishedAt: '2026-10-18T09:00:00.000Z',
         }),

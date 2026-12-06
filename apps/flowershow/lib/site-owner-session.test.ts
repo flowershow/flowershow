@@ -160,7 +160,7 @@ describe('getSiteManagerFromRequest', () => {
     const loader = vi.fn().mockResolvedValue({
       userId: 'owner-1',
       plan: 'PREMIUM',
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' }],
     });
     expect(
       await getSiteManagerFromRequest(
@@ -189,7 +189,7 @@ describe('getSiteManagerFromRequest', () => {
     const loader = vi.fn().mockResolvedValue({
       userId: 'owner-1',
       plan: 'FREE',
-      members: [{ userId: 'ed-1' }],
+      members: [{ userId: 'ed-1', role: 'ADMIN' }],
     });
     expect(
       await getSiteManagerFromRequest(

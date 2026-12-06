@@ -1,4 +1,9 @@
-import { canManageSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
+import {
+  canAdminSite,
+  canPublishToSite,
+  isSiteOwner,
+  siteAuthzSelect,
+} from '@/lib/site-authz';
 import {
   FILE_PAGE_EXTENSIONS,
   isConvertiblePath,
@@ -210,9 +215,17 @@ export const siteRouter = createTRPCRouter({
         where: { id: input.id },
         select: { ...fullSiteSelect, ...siteAuthzSelect(uid) },
       });
-      if (!site || !canManageSite(uid, site)) return null;
+      // Publish, not admin: editors get the sensitive fields too (the History
+      // page and header need `ghRepository`; REST already shows publishers the
+      // same metadata). None is a secret or a setting they can change.
+      if (!site || !canPublishToSite(uid, site)) return null;
       // Strip the authz-only fields so the output matches FullSite.
-      const { members: _members, userId: _userId, ...rest } = site;
+      const {
+        members: _members,
+        userId: _userId,
+        planSource: _planSource,
+        ...rest
+      } = site;
       return rest;
     }),
   getMany: publicProcedure
@@ -348,7 +361,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canManageSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -574,7 +587,7 @@ export const siteRouter = createTRPCRouter({
         include: { members: siteAuthzSelect(ctx.session.user.id).members },
       });
 
-      if (!site || !canManageSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -707,7 +720,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canManageSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -762,7 +775,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canManageSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -792,7 +805,7 @@ export const siteRouter = createTRPCRouter({
         select: { id: true, ...siteAuthzSelect(ctx.session.user.id) },
       });
 
-      if (!site || !canManageSite(ctx.session.user.id, site)) {
+      if (!site || !canAdminSite(ctx.session.user.id, site)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -868,7 +881,7 @@ export const siteRouter = createTRPCRouter({
           select: { id: true, ...siteAuthzSelect(ctx.session.user.id) },
         });
 
-        if (!site || !canManageSite(ctx.session.user.id, site)) {
+        if (!site || !canPublishToSite(ctx.session.user.id, site)) {
           throw new TRPCError({
             code: 'NOT_FOUND',
             message: 'Site not found',
@@ -949,7 +962,7 @@ export const siteRouter = createTRPCRouter({
         select: { id: true, ...siteAuthzSelect(ctx.session.user.id) },
       });
 
-      if (!site || !canManageSite(ctx.session.user.id, site)) {
+      if (!site || !canPublishToSite(ctx.session.user.id, site)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
       }
 

@@ -41,7 +41,7 @@ const SITE = {
 const EDITED = {
   ...SITE,
   plan: 'PREMIUM' as const,
-  members: [{ userId: 'ed-1' }],
+  members: [{ userId: 'ed-1', role: 'ADMIN' }],
 };
 const CANNOT_MANAGE = 'You are signed in, but you cannot manage this site.';
 const params = (siteId = 'site-1') => ({
@@ -124,7 +124,10 @@ describe('GET owner/authorize (cloud)', () => {
     expect(siteFind).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
@@ -136,6 +139,29 @@ describe('GET owner/authorize (cloud)', () => {
     const res = await authorize(get(CLOUD, path), params());
     expect(res.status).toBe(403);
     expect(await res.text()).toBe(CANNOT_MANAGE);
+    expect(createCode).not.toHaveBeenCalled();
+  });
+
+  it('authorize admits an editor and refuses a commenter', async () => {
+    session.mockResolvedValue({ user: { id: 'ed-1' } });
+    siteFind.mockResolvedValue({
+      ...EDITED,
+      members: [{ userId: 'ed-1', role: 'EDITOR' }],
+    });
+    const ok = await authorize(get(CLOUD, path), params());
+    expect(ok.status).toBe(302);
+    expect(createCode).toHaveBeenCalledWith('site-1', 'ed-1');
+
+    createCode.mockClear();
+    for (const role of ['COMMENTER', 'VIEWER']) {
+      siteFind.mockResolvedValue({
+        ...EDITED,
+        members: [{ userId: 'ed-1', role }],
+      });
+      const res = await authorize(get(CLOUD, path), params());
+      expect(res.status).toBe(403);
+      expect(await res.text()).toBe(CANNOT_MANAGE);
+    }
     expect(createCode).not.toHaveBeenCalled();
   });
 
@@ -210,6 +236,27 @@ describe('GET owner/callback (site host)', () => {
     expect(res.headers.get('set-cookie')).toMatch(
       new RegExp(`^${ownerCookieName()}=`),
     );
+  });
+
+  it('callback sets the cookie for an editor and refuses a commenter', async () => {
+    consumeCode.mockResolvedValue('ed-1');
+    siteFind.mockResolvedValue({
+      ...EDITED,
+      members: [{ userId: 'ed-1', role: 'EDITOR' }],
+    });
+    const ok = await callback(get(SITE_HOST, path), params());
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get('set-cookie')).toMatch(
+      new RegExp(`^${ownerCookieName()}=`),
+    );
+
+    siteFind.mockResolvedValue({
+      ...EDITED,
+      members: [{ userId: 'ed-1', role: 'COMMENTER' }],
+    });
+    const refused = await callback(get(SITE_HOST, path), params());
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get('set-cookie')).toBeNull();
   });
 
   it('callback rejects a code whose user was removed as editor', async () => {
@@ -315,7 +362,10 @@ describe('GET owner/me (editors)', () => {
       expect.objectContaining({
         where: { id: 'site-1' },
         select: expect.objectContaining({
-          members: { where: { userId: 'ed-1' }, select: { userId: true } },
+          members: {
+            where: { userId: 'ed-1' },
+            select: { userId: true, role: true },
+          },
         }),
       }),
     );
