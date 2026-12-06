@@ -277,7 +277,7 @@ async function uploadFixturesForSite(
     let metadata: Record<string, unknown> = filePage
       ? {
           title: path.basename(filePath, path.extname(filePath)),
-          description: 'A sample PDF used by the e2e tests.',
+          description: `A sample ${ext.toUpperCase()} file used by the e2e tests.`,
         }
       : {};
     let permalink: string | null = null;

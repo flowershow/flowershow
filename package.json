@@ -33,7 +33,8 @@
   "packageManager": "pnpm@10.12.1",
   "pnpm": {
     "patchedDependencies": {
-      "gray-matter@4.0.3": "apps/flowershow/patches/gray-matter@4.0.3.patch"
+      "gray-matter@4.0.3": "apps/flowershow/patches/gray-matter@4.0.3.patch",
+      "@githubocto/flat-ui@0.14.1": "patches/@githubocto__flat-ui.patch"
     },
     "overrides": {
       "@types/react": "19.2.2",

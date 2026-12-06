@@ -1,10 +1,11 @@
-// Files published as pages (PDF now, CSV later): the stored file is the Blob,
+// Files published as pages (PDF, CSV, TSV): the stored file is the Blob,
 // and its page is available as soon as the Blob is written, with a title taken
 // from the file name. One page per address: when several files share an
 // address, the highest-priority one (lowest `pageRank`) keeps it and the rest
 // are plain downloads.
 
 import { pageRank } from '@flowershow/core';
+import Papa from 'papaparse';
 import { hashGitBlobStream } from './github.js';
 import {
   computeAppPath,
@@ -24,6 +25,66 @@ export function humanisedTitle(path) {
     .replace(/\.[^.]+$/, '')
     .replace(/[_-]+/g, ' ')
     .trim();
+}
+
+const TABLE_HEAD_BYTES = 64 * 1024;
+const MAX_DESCRIPTION_LENGTH = 200;
+
+function isTablePath(path) {
+  return /\.(csv|tsv)$/i.test(path);
+}
+
+/**
+ * Page metadata for a file page: the title from the file name and, for a
+ * CSV/TSV, a description listing the header row's columns. `head` is the
+ * file's first bytes; a head cut mid-row is fine since only row 1 is read.
+ * Unreadable content gives a title-only result.
+ */
+export function filePageMetadata(path, head) {
+  const metadata = { title: humanisedTitle(path) };
+  if (!isTablePath(path) || !head?.length) return metadata;
+  let columns;
+  try {
+    // A NUL byte means binary content.
+    let text = head.includes(0)
+      ? null
+      : new TextDecoder('utf-8', { fatal: false })
+          // `stream` holds back a multi-byte character cut by the end of the head.
+          .decode(head, { stream: true });
+    // Not UTF-8 (e.g. a Latin-1 export from Excel): read it as Windows-1252.
+    if (text?.includes('\uFFFD')) {
+      text = new TextDecoder('windows-1252').decode(head);
+    }
+    if (text === null) {
+      console.warn('Table file is not text; no description:', { path });
+      return metadata;
+    }
+    text = text.replace(/^\uFEFF/, '');
+    const delimiter = path.toLowerCase().endsWith('.tsv') ? '\t' : '';
+    const { data } = Papa.parse(text, { preview: 1, delimiter });
+    columns = (data?.[0] ?? [])
+      .map((cell) => String(cell ?? '').trim())
+      .filter(Boolean);
+  } catch (err) {
+    console.warn('Could not read table header:', { path, error: err?.message });
+    return metadata;
+  }
+  const description = describeColumns(columns);
+  return description ? { ...metadata, description } : metadata;
+}
+
+function describeColumns(columns) {
+  if (columns.length === 0) return null;
+  const prefix = 'Table with columns: ';
+  let text = prefix + columns.join(', ');
+  if (text.length <= MAX_DESCRIPTION_LENGTH) return text;
+  text = prefix;
+  for (const [i, column] of columns.entries()) {
+    const next = i === 0 ? text + column : `${text}, ${column}`;
+    if (next.length > MAX_DESCRIPTION_LENGTH) break;
+    text = next;
+  }
+  return `${text}…`;
 }
 
 /**
@@ -52,7 +113,12 @@ export async function processFilePage({
     throw err;
   }
   const { size, stream } = opened;
-  const { sha } = await hashGitBlobStream(stream, size, 0);
+  const { sha, head } = await hashGitBlobStream(
+    stream,
+    size,
+    isTablePath(path) ? TABLE_HEAD_BYTES : 0,
+  );
+  const metadata = filePageMetadata(path, head);
 
   const [existing] = await sql`
     SELECT id, sha, metadata FROM "Blob"
@@ -78,7 +144,7 @@ export async function processFilePage({
     sha,
     size,
     appPath: slug,
-    metadata: unchanged ? existing.metadata : { title: humanisedTitle(path) },
+    metadata: unchanged ? existing.metadata : metadata,
   });
   if (existing && existing.sha !== sha) {
     await removeFromTypesense({ typesense, env, siteId, blobId, path });
@@ -108,7 +174,7 @@ export async function processFilePage({
       blobId,
       path,
       body: '',
-      metadata: { title: humanisedTitle(path) },
+      metadata,
     });
   }
   await updatePublishFile(sql, publishId, path, 'success');

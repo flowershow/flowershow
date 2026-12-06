@@ -7,8 +7,8 @@ Flowershow themes start with [custom properties](/docs/reference/custom-styles),
 then use semantic classes when a component needs more specific treatment. This
 page is generated from
 [`default-theme.css`](https://github.com/flowershow/flowershow/blob/main/apps/flowershow/styles/default-theme.css)
-and currently documents **382 styled class selectors**:
-**380 stable semantic hooks** and **2 non-contract
+and currently documents **383 styled class selectors**:
+**381 stable semantic hooks** and **2 non-contract
 compatibility utilities**.
 
 ## Stability contract
@@ -686,11 +686,12 @@ Graph panels/modals and document/media rendering surfaces.
 ├─ .pdf-header
 └─ .pdf-scroll-area
    └─ .pdf-page
-.file-page (PDF file page)
+.file-page (PDF, CSV or TSV file page)
 ├─ .file-page-header
 │  ├─ .file-page-meta
 │  └─ .file-page-download
-└─ .pdf-viewer
+├─ .file-page-note (CSV/TSV cut at 5 MB)
+└─ .pdf-viewer (PDF) / table (CSV, TSV)
 ```
 
 | Class | Kind |
@@ -706,6 +707,7 @@ Graph panels/modals and document/media rendering surfaces.
 | <code>.file-page-download</code> | Hook |
 | <code>.file-page-header</code> | Hook |
 | <code>.file-page-meta</code> | Hook |
+| <code>.file-page-note</code> | Hook |
 | <code>.graph-mini-panel</code> | Hook |
 | <code>.graph-mini-panel__action-btn</code> | Element |
 | <code>.graph-mini-panel__actions</code> | Element |

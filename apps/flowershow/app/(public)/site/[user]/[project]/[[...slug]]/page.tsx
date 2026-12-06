@@ -18,7 +18,7 @@ import PageAnnotations from '@/components/public/annotations/page-annotations';
 import CanvasEnhancer from '@/components/public/canvas-enhancer';
 import { PageScripts } from '@/components/public/page-scripts';
 import Comments from '@/components/public/comments';
-import { PdfFilePage } from '@/components/public/file-page';
+import { CsvFilePage, PdfFilePage } from '@/components/public/file-page';
 import Hero from '@/components/public/hero';
 import { PageActions } from '@/components/public/page-actions';
 import { PageChromeMarker } from '@/components/public/page-chrome-marker';
@@ -218,7 +218,7 @@ export async function generateMetadata(props: {
     (bodyPromise ??= blob
       ? api.site.getBlobContent.query({ id: blob.id }).catch(() => null)
       : Promise.resolve(null));
-  // A file page (PDF) has no Markdown body: never a listing, never loaded.
+  // A file page (PDF, CSV, TSV) has no Markdown body: never a listing, never loaded.
   const listingCandidate =
     !(blob && isFilePagePath(blob.path)) &&
     mayBeListingRoute({
@@ -590,9 +590,16 @@ export default async function SitePage(props: {
         )
       : Promise.resolve(null);
 
-  // A file page (PDF): the file is the page, shown in a viewer. It has no
+  // A file page (PDF, CSV, TSV): the file is the page, shown in a viewer. It has no
   // Markdown body, so none is loaded or rendered (no ToC, listing, raw link).
   const isFilePage = isFilePagePath(blob.path);
+  const filePage = isFilePage
+    ? {
+        extension: blob.path.split('.').pop()!.toLowerCase(),
+        // The file's own URL, as `![[x.pdf]]` embeds use it
+        src: resolveContentLink({ target: blob.path, siteHostname }),
+      }
+    : null;
 
   // getBlob is cached, so it can still return a page whose Blob row was just
   // deleted (unpublished or deleted in the last minute: the publish can
@@ -1152,16 +1159,22 @@ export default async function SitePage(props: {
               </ListingPage>
             ) : (
               <BlogLayout {...pageHeaderProps} actions={pageActions}>
-                {isFilePage ? (
-                  <PdfFilePage
-                    title={pageTitle ?? ''}
-                    size={blob.size}
-                    // The file's own URL, as `![[x.pdf]]` embeds use it
-                    src={resolveContentLink({
-                      target: blob.path,
-                      siteHostname,
-                    })}
-                  />
+                {filePage ? (
+                  filePage.extension === 'pdf' ? (
+                    <PdfFilePage
+                      title={pageTitle ?? ''}
+                      size={blob.size}
+                      src={filePage.src}
+                    />
+                  ) : filePage.extension === 'csv' ||
+                    filePage.extension === 'tsv' ? (
+                    <CsvFilePage
+                      title={pageTitle ?? ''}
+                      size={blob.size}
+                      src={filePage.src}
+                      delimiter={filePage.extension === 'tsv' ? '\t' : ','}
+                    />
+                  ) : null
                 ) : (
                   <>
                     {showToc && (
