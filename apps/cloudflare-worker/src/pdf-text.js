@@ -2,7 +2,6 @@
 // (kind 'pdf-text') after the PDF's page already exists, so a PDF with no
 // extractable text (a scan) or one over the size cap simply keeps its page.
 
-import { Buffer as NodeBuffer } from 'node:buffer';
 import { extractText, getDocumentProxy, getMeta } from 'unpdf';
 import { humanisedTitle } from './file-page.js';
 import { computeGitBlobSha } from './github.js';
@@ -20,12 +19,6 @@ const MAX_SEARCH_CHARS = 100_000;
  * A PDF with no text layer gives `text: ''`.
  */
 export async function extractPdfText(bytes) {
-  // unpdf and pdf.js use `globalThis.Buffer` when it is defined
-  // (`Buffer.isBuffer`, `instanceof Buffer`), and the deployed bundle has a
-  // `Buffer` global without `isBuffer`: put Node's Buffer there instead.
-  if (typeof globalThis.Buffer?.isBuffer !== 'function') {
-    globalThis.Buffer = NodeBuffer;
-  }
   const pdf = await getDocumentProxy(bytes);
   const { text } = await extractText(pdf, { mergePages: true });
   let title = null;

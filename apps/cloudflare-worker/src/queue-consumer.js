@@ -1,3 +1,4 @@
+import { Buffer as NodeBuffer } from 'node:buffer';
 import {
   derivedPrefix,
   extractDescription,
@@ -560,20 +561,10 @@ async function processNonMarkdownFile({
   }
 }
 
-// Polyfill Buffer for browser environment
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-globalThis.Buffer = globalThis.Buffer || {
-  from: (data) => {
-    if (typeof data === 'string') {
-      return textEncoder.encode(data);
-    }
-    return data;
-  },
-  toString: (buffer) => {
-    return textDecoder.decode(buffer);
-  },
-};
+// Our compatibility date predates workerd's global Buffer, and gray-matter,
+// unpdf and pdf.js expect one: use Node's (nodejs_compat), not a partial
+// polyfill (unpdf calls Buffer.isBuffer, pdf.js uses instanceof Buffer).
+globalThis.Buffer = globalThis.Buffer || NodeBuffer;
 
 /**
  * Parse the R2/S3 object key into its components.
