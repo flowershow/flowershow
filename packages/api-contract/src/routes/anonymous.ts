@@ -55,7 +55,7 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
     operationId: 'publishAnonymous',
     summary: 'Publish anonymously',
     description:
-      'Create an anonymous site without authentication. Returns presigned upload URLs. Sites expire in 7 days if not claimed.',
+      'Create an anonymous site without authentication. Returns presigned upload URLs. Sites expire in 7 days if not claimed. A PDF on its own is accepted: it becomes a page of its own, and liveUrl then points at that PDF page.',
     tags: ['Anonymous Publishing'],
     security: [],
     request: {

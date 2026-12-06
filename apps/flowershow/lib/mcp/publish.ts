@@ -5,6 +5,7 @@ import {
   type SyncMode,
   type SyncResponse,
 } from '@flowershow/api-contract';
+import { onlyFilePageSlug } from '@flowershow/core';
 import { PREMIUM_REQUIRED } from '@/lib/site-authz';
 import { validateSiteName } from '@/lib/validate-site-name';
 import { gitBlobSha } from './git-sha';
@@ -389,6 +390,11 @@ export async function publish(
       claimToken: created.claimToken,
       expiresAt: created.expiresAt,
     };
+  }
+
+  // A new site made only of file pages (a PDF) has no home page: link to it.
+  if (createdNow) {
+    target.liveUrl += onlyFilePageSlug(files.map((f) => f.path));
   }
 
   // From here on the site exists: never lose its claim link.

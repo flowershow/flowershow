@@ -128,3 +128,15 @@ export function pageSlugFromPath(path: string): string | null {
   }
   return null;
 }
+
+/**
+ * Path to append to a new site's URL so it opens on a page. A site made only
+ * of file pages (a lone PDF) has no home page, so the link goes to the first
+ * file page. Returns '' when any Markdown, Word or HTML page is present (they
+ * can serve the home page) or when there is no file page.
+ */
+export function onlyFilePageSlug(paths: string[]): string {
+  if (paths.some((p) => /\.(md|mdx|docx|html)$/i.test(p))) return '';
+  const first = paths.find(isFilePagePath);
+  return (first && pageSlugFromPath(first)) || '';
+}

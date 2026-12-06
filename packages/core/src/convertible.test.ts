@@ -10,6 +10,7 @@ import {
   isFilePagePath,
   isMarkdownLikePage,
   MARKDOWN_LIKE_EXTENSIONS,
+  onlyFilePageSlug,
   PAGE_EXTENSIONS,
   pageRank,
   pageSlugFromPath,
@@ -113,5 +114,14 @@ describe('file page helpers', () => {
 
   test('isMarkdownLikePage is false for pdf', () => {
     expect(isMarkdownLikePage('a.pdf')).toBe(false);
+  });
+
+  test('onlyFilePageSlug', () => {
+    expect(onlyFilePageSlug(['docs/My Report.pdf', 'a.png'])).toBe(
+      '/docs/My+Report',
+    );
+    expect(onlyFilePageSlug(['a.pdf', 'index.md'])).toBe('');
+    expect(onlyFilePageSlug(['a.pdf', 'index.html'])).toBe('');
+    expect(onlyFilePageSlug(['a.png'])).toBe('');
   });
 });

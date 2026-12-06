@@ -12,6 +12,7 @@ export {
   isFilePagePath,
   isMarkdownLikePage,
   MARKDOWN_LIKE_EXTENSIONS,
+  onlyFilePageSlug,
   PAGE_EXTENSIONS,
   pageRank,
   pageSlugFromPath,

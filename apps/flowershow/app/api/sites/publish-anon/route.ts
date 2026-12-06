@@ -2,7 +2,7 @@ import {
   AnonPublishRequestSchema,
   type AnonPublishResponse,
 } from '@flowershow/api-contract';
-import { isFilePagePath, pageSlugFromPath } from '@flowershow/core';
+import { isFilePagePath, onlyFilePageSlug } from '@flowershow/core';
 import { NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
 import {
@@ -250,10 +250,7 @@ export async function POST(request: NextRequest) {
 
     // Construct live URL. A PDF never becomes the home page, so with no other
     // page the link goes to the PDF's own page.
-    const filePageSlug =
-      !hasMarkdownFile && firstFilePage
-        ? (pageSlugFromPath(firstFilePage) ?? '')
-        : '';
+    const filePageSlug = onlyFilePageSlug(files.map((f) => f.fileName));
     const liveUrl = `${protocol}://${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}${filePageSlug}`;
 
     // Track analytics
