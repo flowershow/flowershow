@@ -148,50 +148,80 @@ describe('user.deleteAccount', () => {
 });
 
 describe('user.getSites', () => {
-  it('returns owned sites first, then shared ones with role and owner, and flags lapsed shares', async () => {
-    const row = (
-      id: string,
-      userId: string,
-      plan: string,
-      username: string,
-    ) => ({
-      id,
-      projectName: id,
-      subdomain: id,
-      customDomain: null,
-      plan,
-      userId,
-      user: { username },
-    });
+  const row = (
+    id: string,
+    userId: string,
+    plan: string,
+    username: string,
+    members: { userId: string; role: string }[] = [],
+  ) => ({
+    id,
+    projectName: id,
+    subdomain: id,
+    customDomain: null,
+    plan,
+    planSource: null,
+    userId,
+    user: { username },
+    members,
+  });
+
+  it('getSites returns access roles and filters members to publishing roles', async () => {
     const db = {
       site: {
         findMany: vi
           .fn()
           .mockResolvedValue([
-            row('b-shared', 'owner-2', 'PREMIUM', 'bob'),
+            row('b-shared', 'owner-2', 'PREMIUM', 'bob', [
+              { userId: 'user-1', role: 'EDITOR' },
+            ]),
+            row('a-admin', 'owner-4', 'PREMIUM', 'dan', [
+              { userId: 'user-1', role: 'ADMIN' },
+            ]),
             row('mine', 'user-1', 'FREE', 'ada'),
-            row('c-lapsed', 'owner-3', 'FREE', 'cat'),
+            row('c-lapsed', 'owner-3', 'FREE', 'cat', [
+              { userId: 'user-1', role: 'EDITOR' },
+            ]),
           ]),
       },
     };
     const sites = await createCaller(db).user.getSites({});
-    expect(db.site.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          OR: [
-            { userId: 'user-1' },
-            { members: { some: { userId: 'user-1' } } },
-          ],
-        },
-      }),
-    );
+    const arg = db.site.findMany.mock.calls[0]![0];
+    expect(arg.where.OR[0]).toEqual({ userId: 'user-1' });
+    expect(arg.where.OR[1]).toEqual({
+      members: {
+        some: { userId: 'user-1', role: { in: ['ADMIN', 'EDITOR'] } },
+      },
+    });
+    expect(arg.select.members).toEqual({
+      where: { userId: 'user-1' },
+      select: { userId: true, role: true },
+    });
     expect(sites.map((s) => [s.id, s.role, s.lapsed, s.ownerUsername])).toEqual(
       [
         ['mine', 'owner', false, 'ada'],
+        ['a-admin', 'admin', false, 'dan'],
         ['b-shared', 'editor', false, 'bob'],
         ['c-lapsed', 'editor', true, 'cat'],
       ],
     );
     expect(sites[0]).not.toHaveProperty('accessPasswordHash');
+    expect(sites[0]).not.toHaveProperty('members');
+  });
+
+  it('a lapsed admin row is role admin with lapsed true', async () => {
+    const db = {
+      site: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            row('x', 'owner-2', 'FREE', 'bob', [
+              { userId: 'user-1', role: 'ADMIN' },
+            ]),
+          ]),
+      },
+    };
+    const [site] = await createCaller(db).user.getSites({});
+    expect(site).toMatchObject({ role: 'admin', lapsed: true });
   });
 });

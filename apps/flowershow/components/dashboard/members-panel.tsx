@@ -1,22 +1,29 @@
 'use client';
 
+import type { SiteMemberRole } from '@prisma/client';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import LeaveSiteButton from '@/components/dashboard/leave-site-button';
 import type { MemberActionResult } from '@/lib/member-action-result';
+import { canManageMember, INVITABLE_ROLES } from '@/lib/site-authz';
+
+type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 interface Member {
   userId: string;
   username: string;
   name: string | null;
   email?: string | null;
+  role: SiteMemberRole;
   createdAt: Date | string;
 }
 
 interface Invite {
   id: string;
   email: string;
+  role: SiteMemberRole;
   expiresAt: Date | string;
   createdAt: Date | string;
 }
@@ -29,15 +36,32 @@ interface MembersPanelProps {
   invites: Invite[];
   isPremium: boolean;
   actions: {
-    invite: (email: string) => Promise<MemberActionResult>;
+    invite: (email: string, role: InvitableRole) => Promise<MemberActionResult>;
+    setRole: (
+      userId: string,
+      role: InvitableRole,
+    ) => Promise<MemberActionResult>;
     revokeInvite: (inviteId: string) => Promise<MemberActionResult>;
     remove: (userId: string) => Promise<MemberActionResult>;
     leave: () => Promise<MemberActionResult>;
   };
 }
 
+const ROLE_LABEL: Record<SiteMemberRole, string> = {
+  ADMIN: 'Admin',
+  EDITOR: 'Editor',
+  COMMENTER: 'Commenter',
+  VIEWER: 'Viewer',
+};
+
+const isInvitable = (r: string): r is InvitableRole =>
+  (INVITABLE_ROLES as readonly string[]).includes(r);
+
 const buttonClass =
   'rounded-md border border-stone-300 px-3 py-1 text-sm hover:bg-stone-50 disabled:opacity-50 dark:border-zinc-600 dark:hover:bg-zinc-900';
+
+const selectClass =
+  'rounded-md border border-stone-300 px-2 py-1 text-sm disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-950';
 
 const listClass =
   'divide-y divide-stone-100 rounded-md border border-stone-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-950';
@@ -61,6 +85,7 @@ export default function MembersPanel({
 }: MembersPanelProps) {
   const router = useRouter();
   const [email, setEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<InvitableRole>('EDITOR');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,51 +121,65 @@ export default function MembersPanel({
 
   return (
     <div className="flex flex-col space-y-8">
-      {isOwner && (
-        <section className="flex flex-col space-y-2">
-          <h3 className="text-sm font-semibold text-stone-800 dark:text-zinc-100">
-            Invite an editor
-          </h3>
-          {!isPremium && (
-            <p className="text-sm text-stone-500 dark:text-zinc-400">
-              Inviting editors needs Premium. You can still remove editors and
-              revoke invites.
-            </p>
-          )}
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(
-                'invite',
-                () => actions.invite(email),
-                'Invite sent',
-                () => {
-                  setEmail('');
-                  router.refresh();
-                },
-              );
+      <section className="flex flex-col space-y-2">
+        <h3 className="text-sm font-semibold text-stone-800 dark:text-zinc-100">
+          Invite someone
+        </h3>
+        {!isPremium && (
+          <p className="text-sm text-stone-500 dark:text-zinc-400">
+            Inviting people needs Premium. You can still remove members and
+            revoke invites.
+          </p>
+        )}
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(
+              'invite',
+              () => actions.invite(email, inviteRole),
+              'Invite sent',
+              () => {
+                setEmail('');
+                setInviteRole('EDITOR');
+                router.refresh();
+              },
+            );
+          }}
+        >
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@example.com"
+            disabled={!isPremium}
+            className="w-72 rounded-md border border-stone-300 px-3 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-950"
+          />
+          <select
+            aria-label="Role"
+            value={inviteRole}
+            onChange={(e) => {
+              if (isInvitable(e.target.value)) setInviteRole(e.target.value);
             }}
+            disabled={!isPremium}
+            className={selectClass}
           >
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@example.com"
-              disabled={!isPremium}
-              className="w-72 rounded-md border border-stone-300 px-3 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-950"
-            />
-            <button
-              type="submit"
-              className={buttonClass}
-              disabled={!isPremium || busy === 'invite'}
-            >
-              Invite
-            </button>
-          </form>
-        </section>
-      )}
+            {INVITABLE_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            className={buttonClass}
+            disabled={!isPremium || busy === 'invite'}
+          >
+            Invite
+          </button>
+        </form>
+      </section>
 
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
@@ -157,43 +196,73 @@ export default function MembersPanel({
             <span>{owner.username}</span>
             <span className={mutedClass}>Owner</span>
           </li>
-          {sorted.map((m) => (
-            <li
-              key={m.userId}
-              className="flex items-center justify-between px-4 py-3 text-sm"
-            >
-              <span>
-                {m.username}
-                {m.name ? ` (${m.name})` : ''}
-                {isOwner && m.email ? (
-                  <span className={`ml-2 ${mutedClass}`}>{m.email}</span>
-                ) : null}
-              </span>
-              <span className="flex items-center gap-3">
-                <span className={mutedClass}>Editor</span>
-                {isOwner && (
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={busy === `remove:${m.userId}`}
-                    onClick={() =>
-                      run(
-                        `remove:${m.userId}`,
-                        () => actions.remove(m.userId),
-                        'Editor removed',
-                      )
-                    }
-                  >
-                    Remove
-                  </button>
-                )}
-              </span>
-            </li>
-          ))}
+          {sorted.map((m) => {
+            const manageable = canManageMember(role, m.role);
+            const options = INVITABLE_ROLES.filter((r) =>
+              canManageMember(role, m.role, r),
+            );
+            return (
+              <li
+                key={m.userId}
+                className="flex items-center justify-between px-4 py-3 text-sm"
+              >
+                <span>
+                  {m.username}
+                  {m.name ? ` (${m.name})` : ''}
+                  {isOwner && m.email ? (
+                    <span className={`ml-2 ${mutedClass}`}>{m.email}</span>
+                  ) : null}
+                </span>
+                <span className="flex items-center gap-3">
+                  {manageable && isInvitable(m.role) ? (
+                    <select
+                      aria-label={`Role for ${m.username}`}
+                      value={m.role}
+                      disabled={busy === `role:${m.userId}`}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (!isInvitable(next) || next === m.role) return;
+                        run(
+                          `role:${m.userId}`,
+                          () => actions.setRole(m.userId, next),
+                          'Role changed',
+                        );
+                      }}
+                      className={selectClass}
+                    >
+                      {options.map((r) => (
+                        <option key={r} value={r}>
+                          {ROLE_LABEL[r]}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className={mutedClass}>{ROLE_LABEL[m.role]}</span>
+                  )}
+                  {manageable && (
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      disabled={busy === `remove:${m.userId}`}
+                      onClick={() =>
+                        run(
+                          `remove:${m.userId}`,
+                          () => actions.remove(m.userId),
+                          'Member removed',
+                        )
+                      }
+                    >
+                      Remove
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </section>
 
-      {isOwner && invites.length > 0 && (
+      {invites.length > 0 && (
         <section className="flex flex-col space-y-2">
           <h3 className="text-sm font-semibold text-stone-800 dark:text-zinc-100">
             Pending invites
@@ -207,47 +276,32 @@ export default function MembersPanel({
                 <span>
                   {i.email}
                   <span className={`ml-2 ${mutedClass}`}>
-                    expires {formatDate(i.expiresAt)}
+                    {ROLE_LABEL[i.role]}, expires {formatDate(i.expiresAt)}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  disabled={busy === `revoke:${i.id}`}
-                  onClick={() =>
-                    run(
-                      `revoke:${i.id}`,
-                      () => actions.revokeInvite(i.id),
-                      'Invite revoked',
-                    )
-                  }
-                >
-                  Revoke
-                </button>
+                {canManageMember(role, i.role) && (
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={busy === `revoke:${i.id}`}
+                    onClick={() =>
+                      run(
+                        `revoke:${i.id}`,
+                        () => actions.revokeInvite(i.id),
+                        'Invite revoked',
+                      )
+                    }
+                  >
+                    Revoke
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         </section>
       )}
 
-      {!isOwner && (
-        <div>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={busy === 'leave'}
-            onClick={() => {
-              if (!window.confirm('Leave this site? You will lose access.'))
-                return;
-              run('leave', actions.leave, 'You left the site', () => {
-                window.location.assign('/');
-              });
-            }}
-          >
-            Leave site
-          </button>
-        </div>
-      )}
+      {!isOwner && <LeaveSiteButton leave={actions.leave} />}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { notFound } from 'next/navigation';
+import LeaveSiteButton from '@/components/dashboard/leave-site-button';
 import PublishHistory from '@/components/dashboard/publish-history';
+import { toResult } from '@/lib/member-action-result';
 import { api } from '@/trpc/server';
 
 export default async function PublishHistoryPage(props: {
@@ -10,6 +12,13 @@ export default async function PublishHistoryPage(props: {
 
   const site = await api.site.getById.query({ id: siteId });
   if (!site) notFound();
+  // Editors have no Members tab, so this is where any member can leave.
+  const { role } = await api.siteMember.myRole.query({ siteId });
+
+  const leave = async () => {
+    'use server';
+    return toResult(() => api.siteMember.leave.mutate({ siteId }));
+  };
 
   return (
     <div className="mt-6 flex flex-col space-y-6">
@@ -23,6 +32,7 @@ export default async function PublishHistoryPage(props: {
         </p>
       </div>
       <PublishHistory siteId={siteId} ghRepository={site.ghRepository} />
+      {role !== 'owner' && <LeaveSiteButton leave={leave} />}
     </div>
   );
 }
