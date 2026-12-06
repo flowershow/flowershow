@@ -13,7 +13,7 @@ showEditLink: false
 showComments: false
 ---
 
-<img src="/assets/blog/cms-is-over/wordpress-melting.webp" alt="A melting ice cube with the WordPress logo frozen inside it, sitting in its own puddle, in black and white" width="2400" height="1260" className="cms-cover" />
+<img src="/assets/blog/cms-is-over/wordpress-melting.webp" alt="A melting ice cube with the WordPress logo frozen inside it, sitting in its own puddle, in black and white" width="2400" height="1260" />
 
 The CMS is over.
 
@@ -35,13 +35,15 @@ Making things has never been easier. Putting them into the world, properly, as s
 
 Deploying code used to mean a server, SSH, `git clone`, install, restart and hope. Heroku made it `git push`. Then Zeit, the company that became Vercel, cut it to one word: type `now`, get a URL. The config disappeared because the host knew what you were shipping. Today a developer putting a site on Vercel is a non-event.
 
+<img src="/assets/blog/cms-is-over/vercel-for-content.webp" alt="Two terminals. Code, 2016: $ now, Ready! https://my-app.now.sh. Content, now: $ fl publish ./wiki, https://wiki.example.org. Vercel made deploy a command. Flowershow makes publish one." width="2400" height="1260" />
+
 Content watched all this from the next room. You could run a place (WordPress, plugins and all) or rent one (Substack, Medium, Notion), which is easy, but in their format and at their address. Developers got preview links, a full history and a deploy that is a single command. Writers got a Publish button and a settings page.
 
 Files did get some love. We're big fans of the static site generators, Jekyll, Hugo and Astro, and of Obsidian Publish. They proved a folder of files can be a website, and we stand on their shoulders. But most of them make you the build engineer: you install, configure, deploy and host it yourself, and search, lists of posts, maths and diagrams are yours to wire up. Obsidian Publish is easy, but it's one app, one vault, and a monthly fee from day one. Nobody made publish a word anyone could say, for free.
 
 The CMS has been ending for years, one static site at a time. What held it back was that writing in files was a chore for most people. Then AI started helping us write them.
 
-<img src="/assets/blog/cms-is-over/vercel-for-content.webp" alt="Two terminals. Code, 2016: $ now, Ready! https://my-app.now.sh. Content, now: $ fl publish ./wiki, https://wiki.example.org. Vercel made deploy a command. Flowershow makes publish one." width="2400" height="1260" className="cms-figure" />
+Vercel made deploy a command. Flowershow makes publish one.
 
 ## Everyone is a files person now
 
