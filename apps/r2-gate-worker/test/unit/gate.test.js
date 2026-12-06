@@ -8,6 +8,8 @@ describe('parseObjectPath', () => {
       siteId: 'site1',
       gated: true,
     }));
+  it('everything but assets is gated, including old raw/ layouts', () =>
+    expect(parseObjectPath('/site1/master/raw/x.md').gated).toBe(true));
   it('assets are not gated', () =>
     expect(parseObjectPath('/site1/assets/logo.png').gated).toBe(false));
   it('encoded id is decoded; double slash, dot segments and bad encoding are rejected', () => {
@@ -39,19 +41,21 @@ const fake = (ct) => ({
 });
 
 describe('responseHeaders', () => {
-  it('sandboxes everything but PDFs and marks versioned objects immutable', () => {
-    const h = responseHeaders(fake('text/html'), { versioned: true });
+  it('sandboxes everything but PDFs, uses a one-hour TTL and CORS', () => {
+    const h = responseHeaders(fake('text/html'), );
     expect(h.get('Content-Security-Policy')).toBe(SANDBOX_CSP);
     expect(h.get('X-Content-Type-Options')).toBe('nosniff');
     expect(h.get('ETag')).toBe('"abc"');
     expect(h.get('Accept-Ranges')).toBe('bytes');
-    expect(h.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
-    const pdf = responseHeaders(fake('application/pdf'), { versioned: false });
+    expect(h.get('Cache-Control')).toBe('public, max-age=3600');
+    expect(h.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(h.get('Access-Control-Expose-Headers')).toBe('Content-Range, Content-Length, ETag, Accept-Ranges');
+    const pdf = responseHeaders(fake('application/pdf'));
     expect(pdf.get('Content-Security-Policy')).toBeNull();
     expect(pdf.get('Cache-Control')).toBe('public, max-age=3600');
   });
   it('falls back to octet-stream', () =>
-    expect(responseHeaders(fake(''), { versioned: false }).get('Content-Type')).toBe(
+    expect(responseHeaders(fake('')).get('Content-Type')).toBe(
       'application/octet-stream',
     ));
 });

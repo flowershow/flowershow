@@ -8,6 +8,18 @@ const text = (body, status, cacheControl, extra = {}) =>
 
 export default {
   async fetch(request, env, ctx) {
+    if (request.method === 'OPTIONS') {
+      // CORS preflight reveals nothing, so no KV check.
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'Access-Control-Allow-Headers': 'Range, If-None-Match, If-Modified-Since, Content-Type',
+          'Access-Control-Max-Age': '86400',
+        },
+      });
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return text('Method not allowed', 405, 'no-store', { Allow: 'GET, HEAD' });
     }
@@ -47,7 +59,7 @@ export default {
     }
     if (object === null) return text('Not found', 404, 'public, max-age=60');
 
-    const headers = responseHeaders(object, { versioned: url.searchParams.has('v') });
+    const headers = responseHeaders(object);
     if (!isHead && object.body === undefined) {
       return new Response(null, { status: failedPreconditionStatus(request.headers), headers });
     }

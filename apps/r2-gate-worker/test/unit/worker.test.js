@@ -55,9 +55,27 @@ describe('r2 gate worker', () => {
     expect(r.status).toBe(405);
     expect(r.headers.get('allow')).toBe('GET, HEAD');
   });
-  it('versioned URL is immutable', async () => {
+  it('versioned URL also gets the one-hour TTL, no immutable', async () => {
     const r = await get('/pub/main/raw/a.md?v=abc');
-    expect(r.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(r.headers.get('cache-control')).toBe('public, max-age=3600');
+  });
+  it('GET carries CORS headers', async () => {
+    const r = await get('/pub/main/raw/a.md?cors=1');
+    expect(r.headers.get('access-control-allow-origin')).toBe('*');
+  });
+  it('OPTIONS answers 204 with CORS headers', async () => {
+    const r = await get('/priv/main/raw/a.md', { method: 'OPTIONS' });
+    expect(r.status).toBe(204);
+    expect(r.headers.get('access-control-allow-origin')).toBe('*');
+    expect(r.headers.get('access-control-allow-methods')).toBe('GET, HEAD, OPTIONS');
+    expect(r.headers.get('access-control-allow-headers')).toBe('Range, If-None-Match, If-Modified-Since, Content-Type');
+    expect(r.headers.get('access-control-max-age')).toBe('86400');
+  });
+  it('404s legacy raw/ objects of a restricted site under other branches', async () => {
+    await env.BUCKET.put('priv/master/raw/x.md', 'old', { httpMetadata: { contentType: 'text/markdown' } });
+    const r = await get('/priv/master/raw/x.md');
+    expect(r.status).toBe(404);
+    expect(r.headers.get('cache-control')).toBe('no-store');
   });
   it('encoded public id serves the object; dot segments 404', async () => {
     expect((await get('/%70ub/main/raw/a.md')).status).toBe(200);
