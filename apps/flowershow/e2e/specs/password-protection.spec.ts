@@ -121,7 +121,10 @@ test.describe('Password-protected site', () => {
     test('login form ignores an external returnTo', async ({ page }) => {
       await page.context().clearCookies();
       await page.goto('/_login?returnTo=https%3A%2F%2Fexample.com%2F');
-      await page.getByLabel('Visitor password').fill(PASSWORD_SITE_PASSWORD);
+      // By name, not label: getByLabel('Visitor password') never resolved in
+      // CI although the label is rendered (association after hydration to be
+      // checked separately, flowershow-dbg.20). The test is about returnTo.
+      await page.locator('input[name="password"]').fill(PASSWORD_SITE_PASSWORD);
       await page.getByRole('button', { name: 'Login' }).click();
       await expect(page).not.toHaveURL(/\/_login/);
       expect(new URL(page.url()).host).toBe(
