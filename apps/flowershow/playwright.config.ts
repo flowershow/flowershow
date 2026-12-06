@@ -10,6 +10,9 @@ import {
 
 dotenv.config();
 
+// The dashboard host (read after dotenv, unlike the seed constants).
+const CLOUD = `http://${process.env.NEXT_PUBLIC_CLOUD_DOMAIN || 'cloud.flowershow.local:3000'}`;
+
 export default defineConfig({
   testDir: './e2e/specs',
   fullyParallel: true,
@@ -49,6 +52,8 @@ export default defineConfig({
         '**/password-protection-custom-domain.spec.ts',
         // List blocks run against their own seeded site (the listings project).
         '**/listings*.spec.ts',
+        // Site roles run on the dashboard host (the site-roles project).
+        '**/site-roles.spec.ts',
       ],
       dependencies: ['setup'],
     },
@@ -115,6 +120,16 @@ export default defineConfig({
       dependencies: ['setup'],
     },
     {
+      name: 'site-roles',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: CLOUD,
+        basePath: '',
+      } as any,
+      testMatch: ['**/site-roles.spec.ts'],
+      dependencies: ['setup'],
+    },
+    {
       name: 'teardown',
       testDir: './e2e',
       testMatch: 'teardown.ts',
@@ -124,6 +139,7 @@ export default defineConfig({
         'password-protection',
         'password-custom-domain',
         'listings',
+        'site-roles',
       ],
     },
   ],

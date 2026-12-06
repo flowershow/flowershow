@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
-import { encode } from 'next-auth/jwt';
+import { CLOUD, signInAs } from '../helpers/auth';
 import { expect, test } from '../helpers/fixtures';
 import { TEST_USER } from '../helpers/seed';
 
@@ -9,36 +9,14 @@ import { TEST_USER } from '../helpers/seed';
 // client with code + state + iss. Needs MCP_OAUTH_ENABLED=true on the server.
 
 const HOME = `http://${process.env.NEXT_PUBLIC_HOME_DOMAIN || 'flowershow.local:3000'}`;
-const CLOUD = `http://${process.env.NEXT_PUBLIC_CLOUD_DOMAIN || 'cloud.flowershow.local:3000'}`;
 // A loopback redirect URI that nothing listens on: the test intercepts it.
 const REDIRECT = 'http://127.0.0.1:47123/callback';
 
 const verifier = randomBytes(32).toString('base64url');
 const challenge = createHash('sha256').update(verifier).digest('base64url');
 
-async function signIn(context: BrowserContext) {
-  const token = await encode({
-    token: {
-      sub: TEST_USER.id,
-      id: TEST_USER.id,
-      name: TEST_USER.name,
-      email: TEST_USER.email,
-      username: TEST_USER.username,
-      role: 'USER',
-    },
-    secret: process.env.NEXTAUTH_SECRET as string,
-  });
-  const cookieDomain = `.${new URL(CLOUD).hostname.split('.').slice(-2).join('.')}`;
-  await context.addCookies([
-    {
-      name: 'next-auth.session-token',
-      value: token,
-      domain: cookieDomain,
-      path: '/',
-      httpOnly: true,
-      sameSite: 'Lax',
-    },
-  ]);
+function signIn(context: BrowserContext) {
+  return signInAs(context, TEST_USER);
 }
 
 async function registerClient(page: Page, name = 'E2E MCP client') {
