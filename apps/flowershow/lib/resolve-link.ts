@@ -2,6 +2,7 @@ import {
   encodeSlug,
   filePathToSlug,
   isConvertiblePath,
+  isFilePagePath,
   PAGE_FILE_EXTENSIONS,
   pageSlugFromPath,
 } from '@flowershow/core';
@@ -127,11 +128,12 @@ export const resolveWikiLinkUrl = ({
 };
 
 /**
- * URL for a search hit's `path` (the indexed file path). A Word document's
- * hit links to its converted page, not to the file itself.
+ * URL for a search hit's `path` (the indexed file path). A Word document's or
+ * file page's (PDF) hit links to its page, not to the file itself (only pages
+ * are indexed: a PDF demoted to a download has no search document).
  */
 export const searchHitUrl = (filePath: string) => {
-  if (isConvertiblePath(filePath)) {
+  if (isConvertiblePath(filePath) || isFilePagePath(filePath)) {
     const urlPath = pageSlugFromPath(ensureLeadingSlash(filePath));
     if (urlPath) return urlPath;
   }

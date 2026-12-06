@@ -1,3 +1,4 @@
+import { Buffer as NodeBuffer } from 'node:buffer';
 import {
   derivedPrefix,
   extractDescription,
@@ -5,6 +6,7 @@ import {
   frontmatterTags,
   isConvertiblePath,
   isDraft,
+  isFilePagePath,
   mergePageTags,
   normalizeAuthors,
   pageSlugFromPath,
@@ -12,6 +14,7 @@ import {
 } from '@flowershow/core';
 import matter from 'gray-matter';
 import { imageSize, types as supportedImageTypes } from 'image-size';
+import { claimAddress, humanisedTitle, processFilePage } from './file-page.js';
 import { computeGitBlobSha, hashGitBlobStream } from './github.js';
 import {
   deleteFile,
@@ -82,9 +85,43 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
       return msg.ack();
     }
 
+    if (isFilePagePath(path)) {
+      try {
+        await processFilePage({
+          storage,
+          sql,
+          typesense,
+          env,
+          siteId,
+          path,
+          key,
+          publishId,
+        });
+        await revalidateIfPublishDone({ sql, env, siteId, publishId });
+      } catch (e) {
+        console.error('Error processing file page:', {
+          siteId,
+          path,
+          error: { message: e.message, stack: e.stack, name: e.name },
+        });
+        await updatePublishFile(sql, publishId, path, 'error', e.message);
+        await revalidateIfPublishDone({ sql, env, siteId, publishId });
+        await captureError(env, {
+          siteId,
+          path,
+          error_message: e.message,
+          error_name: e.name,
+          source: 'worker_file_page',
+        });
+      }
+      return msg.ack();
+    }
+
     if (!isMarkdownPage(path)) {
       try {
         await processNonMarkdownFile({
+          typesense,
+          env,
           storage,
           sql,
           siteId,
@@ -199,7 +236,7 @@ async function startDocConversion({
   }
 }
 
-async function sha1Hex(text) {
+export async function sha1Hex(text) {
   const digest = await crypto.subtle.digest(
     'SHA-1',
     new TextEncoder().encode(text),
@@ -435,6 +472,14 @@ export async function indexMarkdownPage({
     metadata: pageMetadata,
     permalink,
   });
+  await claimAddress({
+    sql,
+    typesense,
+    env,
+    siteId,
+    appPath: computeAppPath(path),
+    path,
+  });
   await syncLinks(sql, siteId, blobId, markdown);
   const tags = extractTags(body, metadata);
   await syncTags(sql, siteId, blobId, tags);
@@ -461,6 +506,8 @@ export async function indexMarkdownPage({
 }
 
 async function processNonMarkdownFile({
+  typesense,
+  env,
   storage,
   sql,
   siteId,
@@ -498,6 +545,15 @@ async function processNonMarkdownFile({
       width,
       height,
     });
+    // A canvas is a page: it outranks a PDF at the same address.
+    await claimAddress({
+      sql,
+      typesense,
+      env,
+      siteId,
+      appPath: computeAppPath(path),
+      path,
+    });
     await updatePublishFile(sql, publishId, path, 'success');
   } catch (e) {
     await updatePublishFile(sql, publishId, path, 'error', e.message);
@@ -505,20 +561,10 @@ async function processNonMarkdownFile({
   }
 }
 
-// Polyfill Buffer for browser environment
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-globalThis.Buffer = globalThis.Buffer || {
-  from: (data) => {
-    if (typeof data === 'string') {
-      return textEncoder.encode(data);
-    }
-    return data;
-  },
-  toString: (buffer) => {
-    return textDecoder.decode(buffer);
-  },
-};
+// Our compatibility date predates workerd's global Buffer, and gray-matter,
+// unpdf and pdf.js expect one: use Node's (nodejs_compat), not a partial
+// polyfill (unpdf calls Buffer.isBuffer, pdf.js uses instanceof Buffer).
+globalThis.Buffer = globalThis.Buffer || NodeBuffer;
 
 /**
  * Parse the R2/S3 object key into its components.
@@ -686,13 +732,8 @@ export async function parseMarkdown({ markdown, path }) {
  * converted Word file's name is humanised (`Q3_report-final` → "Q3 report final").
  */
 function titleFromFileName(path) {
+  if (isConvertiblePath(path)) return humanisedTitle(path);
   const name = path.split('/').pop() ?? '';
-  if (isConvertiblePath(path)) {
-    return name
-      .replace(/\.[^.]+$/, '')
-      .replace(/[_-]+/g, ' ')
-      .trim();
-  }
   return name.replace(/\.(mdx|md)$/, '');
 }
 
@@ -901,7 +942,13 @@ export async function clearPageData({
  * Remove a page's search document. 404 means it was never indexed (e.g. a draft
  * from the start); any other failure leaves a deleted or draft page findable.
  */
-async function removeFromTypesense({ typesense, env, siteId, blobId, path }) {
+export async function removeFromTypesense({
+  typesense,
+  env,
+  siteId,
+  blobId,
+  path,
+}) {
   if (!typesense) return;
   try {
     await typesense.deleteDocument(siteId, `${blobId}`);
@@ -920,7 +967,7 @@ async function removeFromTypesense({ typesense, env, siteId, blobId, path }) {
  * Typesense rejects the document itself (400, e.g. a frontmatter field of the
  * wrong type), which only the author can fix; null otherwise.
  */
-async function indexInTypesense({
+export async function indexInTypesense({
   typesense,
   env,
   siteId,

@@ -11,6 +11,8 @@ import {
   settleSupersededConversion,
 } from './converted-document.js';
 import { DocxRejectedError } from './docx/convert.js';
+import { indexPdfText } from './pdf-text.js';
+import { captureError } from './utils.js';
 
 const RETRY = {
   retries: { limit: 2, delay: '5 seconds', backoff: 'exponential' },
@@ -22,7 +24,9 @@ const RETRY = {
  * upload is converted once, in its own invocation, away from the shared queue
  * batch.
  *
- * payload: { siteId, path, sha, size, publishId }
+ * payload: { siteId, path, sha, size, publishId, kind? }. With `kind:
+ * 'pdf-text'` it instead extracts a PDF page's text for search and its
+ * description (the page already exists; see pdf-text.js).
  */
 export class DocConversionWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -31,6 +35,26 @@ export class DocConversionWorkflow extends WorkflowEntrypoint {
     const storage = getStorageClient(env);
     const sql = getPostgresClient(env);
     const typesense = getTypesenseClient(env);
+
+    if (event.payload.kind === 'pdf-text') {
+      try {
+        await step.do('pdf-text', RETRY, () =>
+          indexPdfText({ storage, sql, typesense, env, siteId, path, sha }),
+        );
+      } catch (err) {
+        // Retries are used up. The page stays as it is, just without text.
+        await captureError(env, {
+          siteId,
+          path,
+          size,
+          error_message: err?.message,
+          error_name: err?.name,
+          source: 'worker_pdf_text',
+        });
+      }
+      return;
+    }
+
     const fail = (name, error) =>
       step.do(name, () =>
         recordConversionFailure({

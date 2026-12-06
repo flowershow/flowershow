@@ -1,18 +1,23 @@
 export { normalizeAuthors } from './authors';
+export type { ContentType } from './content-type';
+export { CONTENT_TYPE_EXTENSIONS, getContentType } from './content-type';
 export {
   CONVERTIBLE_EXTENSIONS,
   derivedAssetKey,
   derivedAssetUrlPath,
   derivedMarkdownKey,
   derivedPrefix,
+  FILE_PAGE_EXTENSIONS,
   isConvertiblePath,
+  isFilePagePath,
   isMarkdownLikePage,
   MARKDOWN_LIKE_EXTENSIONS,
+  onlyFilePageSlug,
+  PAGE_EXTENSIONS,
+  pageRank,
   pageSlugFromPath,
   parseDerivedUrlPath,
 } from './convertible';
-export type { ContentType } from './content-type';
-export { CONTENT_TYPE_EXTENSIONS, getContentType } from './content-type';
 export { extractDescription, markdownToPlainText } from './description';
 export { isDraft } from './draft';
 export {

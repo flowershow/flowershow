@@ -7,8 +7,8 @@ Flowershow themes start with [custom properties](/docs/reference/custom-styles),
 then use semantic classes when a component needs more specific treatment. This
 page is generated from
 [`default-theme.css`](https://github.com/flowershow/flowershow/blob/main/apps/flowershow/styles/default-theme.css)
-and currently documents **377 styled class selectors**:
-**375 stable semantic hooks** and **2 non-contract
+and currently documents **383 styled class selectors**:
+**381 stable semantic hooks** and **2 non-contract
 compatibility utilities**.
 
 ## Stability contract
@@ -671,7 +671,7 @@ Blocks rendered after the main page content.
 | <code>.page-edit-button</code> | Hook |
 | <code>.page-edit-button-container</code> | Hook |
 
-## Graph, canvas, PDF, image lightbox, and media embeds
+## Graph, canvas, PDF, file pages, image lightbox, and media embeds
 
 Graph panels/modals and document/media rendering surfaces.
 
@@ -686,6 +686,12 @@ Graph panels/modals and document/media rendering surfaces.
 ├─ .pdf-header
 └─ .pdf-scroll-area
    └─ .pdf-page
+.file-page (PDF, CSV or TSV file page)
+├─ .file-page-header
+│  ├─ .file-page-meta
+│  └─ .file-page-download
+├─ .file-page-note (CSV/TSV cut at 5 MB)
+└─ .pdf-viewer (PDF) / table (CSV, TSV)
 ```
 
 | Class | Kind |
@@ -697,6 +703,11 @@ Graph panels/modals and document/media rendering surfaces.
 | <code>.canvas-node-content</code> | Hook |
 | <code>.canvas-page</code> | Hook |
 | <code>.canvas-world</code> | Hook |
+| <code>.file-page</code> | Hook |
+| <code>.file-page-download</code> | Hook |
+| <code>.file-page-header</code> | Hook |
+| <code>.file-page-meta</code> | Hook |
+| <code>.file-page-note</code> | Hook |
 | <code>.graph-mini-panel</code> | Hook |
 | <code>.graph-mini-panel__action-btn</code> | Element |
 | <code>.graph-mini-panel__actions</code> | Element |
@@ -717,6 +728,7 @@ Graph panels/modals and document/media rendering surfaces.
 | <code>.pdf-page</code> | Hook |
 | <code>.pdf-page-count</code> | Hook |
 | <code>.pdf-scroll-area</code> | Hook |
+| <code>.pdf-scroll-area-fill</code> | Hook |
 | <code>.pdf-viewer</code> | Hook |
 
 ## Error and not-found pages

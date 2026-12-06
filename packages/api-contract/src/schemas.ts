@@ -388,7 +388,11 @@ export const AnonPublishResponseSchema = z.object({
       uploadUrl: z.string(),
     }),
   ),
-  liveUrl: z.string(),
+  liveUrl: z
+    .string()
+    .describe(
+      'URL of the published site, or of the PDF page when a PDF is the only page.',
+    ),
   ownershipToken: z.string(),
 });
 export type AnonPublishResponse = z.infer<typeof AnonPublishResponseSchema>;

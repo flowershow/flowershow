@@ -3,9 +3,9 @@
 A Cloudflare Worker that drives the Flowershow publish pipeline. It combines:
 
 - **`GitHubSyncWorkflow`** — orchestrates GitHub-triggered publishes: fetches the GitHub tree, diffs against stored `Blob` records, creates `Publish`/`PublishFile` records, and uploads files to R2.
-- **`DocConversionWorkflow`** — converts one uploaded Word document (`.docx`) to a page. See [Word documents](#word-documents-docx).
+- **`DocConversionWorkflow`** — converts one uploaded Word document (`.docx`) to a page, or (`kind: 'pdf-text'`) extracts a PDF page's text for search. See [Word documents](#word-documents-docx) and [PDF file pages](#pdf-file-pages-pdf).
 - **`PublishFinalizerWorkflow`** — shared by all publish paths. Polls until all `PublishFile` rows reach a terminal state, then sets `Publish.completedAt` and revalidates Next.js cache tags.
-- A **Queue consumer** that fires on every R2 event: on **PUT**, parses frontmatter, extracts image dimensions, upserts `Blob` records, and indexes in Typesense (a `draft: true` page is stored but not indexed, and loses any earlier search document); on **DELETE**, removes the `Blob` record and Typesense document. Only `.md`/`.mdx` files are processed as pages (`.docx` files are handed to `DocConversionWorkflow`); everything else, including `.html` files such as the reserved root `_footer.html` and `_navbar.html` (custom footer and navbar), is stored as a plain, non-page `Blob` (no `app_path`, metadata, links, tags or search index). See `SITE_CHROME_FILES` in `@flowershow/core`.
+- A **Queue consumer** that fires on every R2 event: on **PUT**, parses frontmatter, extracts image dimensions, upserts `Blob` records, and indexes in Typesense (a `draft: true` page is stored but not indexed, and loses any earlier search document); on **DELETE**, removes the `Blob` record and Typesense document. Only `.md`/`.mdx` files are processed as pages (`.docx` files are handed to `DocConversionWorkflow`; `.pdf` files become [file pages](#pdf-file-pages-pdf)); everything else, including `.html` files such as the reserved root `_footer.html` and `_navbar.html` (custom footer and navbar), is stored as a plain, non-page `Blob` (no `app_path`, metadata, links, tags or search index). See `SITE_CHROME_FILES` in `@flowershow/core`.
 - **HTTP endpoints** for triggering workflows and a dev-mode adapter for MinIO webhook events.
 - A **daily cron** that purges deleted sites from storage, database, and Typesense.
 
@@ -62,6 +62,16 @@ A `.docx` is published as a page at its slug (`My Notes/Q3 Report.docx` → `/My
 Conversion limits: the `.docx` must be at most 10 MB; its zip may hold at most 500 entries and 200 images, with `word/document.xml` at most 20 MB and 60 MB uncompressed in total. Only PNG, JPEG, GIF and WebP images are kept; equations are dropped (reported to PostHog, not to the author); links other than http(s), mailto, fragments and relative ones are removed.
 
 Deploy order: the app first, then the worker (a worker that converts before the app can render converted pages makes the old app serve raw `.docx` bytes as pages). Roll back in reverse: the worker first, then the app. See the rollout section of `docs/plans/2026-11-18-docx-conversion-design.md`.
+
+### PDF file pages (`.pdf`)
+
+A `.pdf` is a file page: the file is the page and the app shows it in a viewer; nothing is converted or derived (ADR 0018, `docs/plans/2026-12-05-file-pages-design.md`). `src/file-page.js` and `src/pdf-text.js`.
+
+1. On a PUT, the queue consumer hashes the file and stores its Blob with `app_path` from the slug (`report.pdf` → `/report`, never a folder index) and `metadata.title` from the file name (`Q3_report-final` → "Q3 report final"), then sets the `PublishFile` to `success`. When the sha changed it deletes the old search document.
+2. One page per address, by `pageRank` in `@flowershow/core` (md/mdx/canvas > docx > pdf > csv > tsv): a PDF with a higher-ranked Blob at its address is stored as a plain download (checked before and after the write, so parallel publishes end with one page), and a PDF that takes an address clears `app_path`, metadata and the search document of any lower-ranked Blob there.
+3. It then starts a `DocConversionWorkflow` (`kind: 'pdf-text'`, id `sha1("{siteId}:{path}:{sha}:{publishId}")`). The workflow reads the PDF (skipped above 25 MB), extracts its text and own title with unpdf, merges `metadata.title` (the PDF's title if sensible, else the file-name title) and `metadata.description` (first ~200 characters) with an UPDATE guarded by `sha` and `app_path IS NOT NULL`, and only if a row matched writes the Typesense document (text capped at 100 KB) and purges the site cache. A replaced, deleted or demoted file matches no row and the workflow stops. Failures go to PostHog (`source: worker_pdf_text`) and never fail the publish; a scanned PDF is indexed by title only.
+
+Deploy order: the app first, then the worker. Rollback SQL: see the design's rollout section.
 
 ### HTTP endpoints
 

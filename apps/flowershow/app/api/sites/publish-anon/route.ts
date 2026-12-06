@@ -2,6 +2,7 @@ import {
   AnonPublishRequestSchema,
   type AnonPublishResponse,
 } from '@flowershow/api-contract';
+import { isFilePagePath, onlyFilePageSlug } from '@flowershow/core';
 import { NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
 import {
@@ -52,13 +53,13 @@ interface FileUploadInfo {
  *   projectName: string,
  *   publishId: string,
  *   files: Array<{ fileName: string, uploadUrl: string }>,
- *   liveUrl: string,  // Absolute URL to the published site
+ *   liveUrl: string,  // Absolute URL to the published site (or to the PDF's page when it is the only page)
  *   ownershipToken: string  // For claiming the site later
  * }
  *
  * Limitations:
  * - Max 5 files per site
- * - At least one page file (.md, .mdx or .docx) required
+ * - At least one page file (.md, .mdx, .docx or .pdf) required
  * - Sites expire in 7 days if not claimed
  */
 export async function POST(request: NextRequest) {
@@ -103,8 +104,10 @@ export async function POST(request: NextRequest) {
 
     // Validate each file
     // Pages: Markdown, or Word documents (converted to a page on upload).
+    // A PDF on its own is a page too (a file page), just never the home page.
     const markdownExtensions = ['md', 'mdx', 'docx'];
     let hasMarkdownFile = false;
+    let firstFilePage: string | undefined;
 
     for (const file of files) {
       if (!file.fileName || typeof file.fileName !== 'string') {
@@ -124,6 +127,8 @@ export async function POST(request: NextRequest) {
 
       if (markdownExtensions.includes(extension)) {
         hasMarkdownFile = true;
+      } else if (!firstFilePage && isFilePagePath(file.fileName)) {
+        firstFilePage = file.fileName;
       }
 
       if (
@@ -156,10 +161,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Require at least one markdown file
-    if (!hasMarkdownFile) {
+    // Require at least one page file
+    if (!hasMarkdownFile && !firstFilePage) {
       return NextResponse.json(
-        { error: 'At least one page file (.md, .mdx or .docx) is required' },
+        {
+          error:
+            'At least one page file (.md, .mdx, .docx or .pdf) is required',
+        },
         { status: 400 },
       );
     }
@@ -240,8 +248,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Construct live URL
-    const liveUrl = `${protocol}://${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
+    // Construct live URL. A PDF never becomes the home page, so with no other
+    // page the link goes to the PDF's own page.
+    const filePageSlug = onlyFilePageSlug(files.map((f) => f.fileName));
+    const liveUrl = `${protocol}://${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}${filePageSlug}`;
 
     // Track analytics
     const posthog = PostHogClient();

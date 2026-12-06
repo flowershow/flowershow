@@ -1,6 +1,11 @@
 // @ts-check
 import { env } from './env.mjs';
 
+// Editing this file invalidates Next's webpack build cache (it is a build
+// dependency). Vercel restores that cache, and after the flat-ui pnpm patch
+// (patches/@githubocto__flat-ui.patch) the cached build kept bundling the
+// unpatched copy; this note forced a clean compile (2026-12-06).
+
 /**
  * @type {import('next').NextConfig}
  */
