@@ -110,7 +110,7 @@ export async function indexPdfText({
 
   const rows = await sql`
     UPDATE "Blob"
-    SET metadata = COALESCE(metadata, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
+    SET metadata = COALESCE(metadata, '{}'::jsonb) || ${patch}::jsonb
     WHERE site_id = ${siteId} AND path = ${path} AND sha = ${sha}
       AND app_path IS NOT NULL
     RETURNING id
