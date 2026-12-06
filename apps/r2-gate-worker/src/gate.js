@@ -27,7 +27,7 @@ export function responseHeaders(object, { versioned }) {
   headers.set('ETag', object.httpEtag);
   headers.set('Accept-Ranges', 'bytes');
   headers.set('X-Content-Type-Options', 'nosniff');
-  if (!headers.get('Content-Type').toLowerCase().startsWith('application/pdf')) {
+  if (headers.get('Content-Type').split(';')[0].trim().toLowerCase() !== 'application/pdf') {
     headers.set('Content-Security-Policy', SANDBOX_CSP);
   }
   headers.set(

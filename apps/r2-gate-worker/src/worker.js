@@ -6,6 +6,13 @@ const text = (body, status, cacheControl, extra = {}) =>
     headers: { 'Content-Type': 'text/plain', 'Cache-Control': cacheControl, ...extra },
   });
 
+/** 412 when only If-Match / If-Unmodified-Since failed, else 304. */
+export function failedPreconditionStatus(h) {
+  const unsafe = h.has('If-Match') || h.has('If-Unmodified-Since');
+  const safe = h.has('If-None-Match') || h.has('If-Modified-Since');
+  return unsafe && !safe ? 412 : 304;
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -32,25 +39,38 @@ export default {
       if (hit) return hit;
     }
 
-    const object = await env.BUCKET.get(parsed.key, {
-      onlyIf: request.headers,
-      range: request.headers,
-    });
+    const isHead = request.method === 'HEAD';
+    const hasRange = request.headers.has('Range');
+    let object;
+    try {
+      object = isHead
+        ? await env.BUCKET.head(parsed.key)
+        : await env.BUCKET.get(parsed.key, { onlyIf: request.headers, range: request.headers });
+    } catch {
+      // R2 throws on an unsatisfiable or malformed Range; anything else is a storage error.
+      return hasRange && !isHead
+        ? text('Range not satisfiable', 416, 'no-store')
+        : text('Storage error', 500, 'no-store');
+    }
     if (object === null) return text('Not found', 404, 'public, max-age=60');
 
     const headers = responseHeaders(object, { versioned: url.searchParams.has('v') });
-    if (object.body === undefined) return new Response(null, { status: 304, headers });
+    if (!isHead && object.body === undefined) {
+      return new Response(null, { status: failedPreconditionStatus(request.headers), headers });
+    }
 
     let status = 200;
     // R2 reports a full-object `range` even when the request had no Range header.
-    if (object.range && request.headers.has('Range')) {
+    if (!isHead && object.range && hasRange) {
       const { offset = 0, length, suffix } = object.range;
       const start = suffix !== undefined ? Math.max(object.size - suffix, 0) : offset;
-      const end = suffix !== undefined ? object.size - 1 : start + (length ?? object.size - start) - 1;
+      const rawEnd = suffix !== undefined ? object.size - 1 : start + (length ?? object.size - start) - 1;
+      const end = Math.min(rawEnd, object.size - 1);
       headers.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
       status = 206;
     }
-    const body = request.method === 'HEAD' ? null : object.body;
+    if (isHead) headers.set('Content-Length', String(object.size));
+    const body = isHead ? null : object.body;
     const response = new Response(body, { status, headers });
     if (cache && status === 200) ctx.waitUntil(cache.put(request, response.clone()));
     return response;

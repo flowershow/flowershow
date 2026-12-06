@@ -1,7 +1,10 @@
 import { env, SELF } from 'cloudflare:test';
+import worker from '../../src/worker.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const get = (path, init) => SELF.fetch(`https://r2.flowershow.app${path}`, init);
+
+const ctx = () => ({ waitUntil() {}, passThroughOnException() {} });
 
 beforeAll(async () => {
   const md = { httpMetadata: { contentType: 'text/markdown' } };
@@ -64,5 +67,59 @@ describe('r2 gate worker', () => {
     const r = await get('/pub/main/raw/missing.md');
     expect(r.status).toBe(404);
     expect(r.headers.get('cache-control')).toBe('public, max-age=60');
+  });
+
+  it('gate runs before the cache: restricting a cached site 404s immediately', async () => {
+    await env.BUCKET.put('pub2/main/raw/a.md', 'x', { httpMetadata: { contentType: 'text/markdown' } });
+    expect((await get('/pub2/main/raw/a.md')).status).toBe(200);
+    await env.RESTRICTED_SITES.put('pub2', '1');
+    const r = await get('/pub2/main/raw/a.md');
+    expect(r.status).toBe(404);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+  it('503 when KV throws', async () => {
+    const orig = env.RESTRICTED_SITES.get;
+    env.RESTRICTED_SITES.get = async () => {
+      throw new Error('kv down');
+    };
+    try {
+      const r = await worker.fetch(new Request('https://r2.flowershow.app/pub/main/raw/a.md'), env, ctx());
+      expect(r.status).toBe(503);
+      expect(r.headers.get('cache-control')).toBe('no-store');
+    } finally {
+      env.RESTRICTED_SITES.get = orig;
+    }
+  });
+  it('416 when R2 throws on a Range request, 500 otherwise', async () => {
+    const fakeEnv = { RESTRICTED_SITES: env.RESTRICTED_SITES, BUCKET: { get: async () => { throw new Error('boom'); } } };
+    const ranged = await worker.fetch(
+      new Request('https://r2.flowershow.app/pub/assets/x', { headers: { Range: 'bytes=99-' } }),
+      fakeEnv,
+      ctx(),
+    );
+    expect(ranged.status).toBe(416);
+    const plain = await worker.fetch(new Request('https://r2.flowershow.app/pub/assets/x'), fakeEnv, ctx());
+    expect(plain.status).toBe(500);
+    expect(await plain.text()).toBe('Storage error');
+    expect(plain.headers.get('cache-control')).toBe('no-store');
+  });
+  it('412 on a failed If-Match, 304 on If-None-Match', async () => {
+    const etag = (await get('/pub/main/raw/a.md?x=3')).headers.get('etag');
+    const r = await get('/pub/main/raw/a.md?x=4', { headers: { 'If-Match': '"nope"' } });
+    expect(r.status).toBe(412);
+    const ok = await get('/pub/main/raw/a.md?x=5', { headers: { 'If-None-Match': etag } });
+    expect(ok.status).toBe(304);
+  });
+  it('HEAD returns headers and Content-Length, no body', async () => {
+    const r = await get('/pub/main/raw/a.md', { method: 'HEAD' });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-length')).toBe('5');
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await r.text()).toBe('');
+  });
+  it('404s double-slash and encoded-slash paths', async () => {
+    expect((await get('//priv/main/raw/a.md')).status).toBe(404);
+    expect((await get('/priv/main/raw//a.md')).status).toBe(404);
+    expect((await get('/priv%2Fmain/raw/a.md')).status).toBe(404);
   });
 });

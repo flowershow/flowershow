@@ -20,9 +20,13 @@ Paths are decoded once and rejected if they contain empty segments, `.`/`..` or 
 5. Run the reconciliation script from the restricted-sites KV task so every existing restricted site is in the namespace.
 6. Switch off the bucket's `r2.dev` public URL, otherwise it bypasses the Worker.
 
-The Transform Rules from ADR 0013 can stay (the headers are just duplicated) or be removed once the Worker's headers are verified.
+The Transform Rules from ADR 0013 can stay (the Worker overwrites them with identical values) or be removed once the Worker's headers are verified.
 
-Staging (`pnpm deploy:staging`) has no route because the staging bucket has no hostname yet.
+Staging (`pnpm deploy:staging`) has no route because the staging bucket has no hostname yet. If you deploy it, create its own namespace first (`wrangler kv namespace create RESTRICTED_SITES --env staging`) and paste the id into `[[env.staging.kv_namespaces]]`.
+
+## Caching and restricting a site
+
+The restricted check runs before the Worker's own cache, so once a site is in KV its files return 404 straight away. Responses are `public` (1 hour, or 1 year immutable for `?v=` URLs), so a browser or shared proxy that fetched a file while the site was still public can keep serving it until its TTL runs out. Only files fetched before the switch are affected. We keep `public` because the Cache API does not store `private` responses, so switching would remove edge caching for every public file.
 
 ## Verify
 
