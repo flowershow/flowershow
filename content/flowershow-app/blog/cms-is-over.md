@@ -5,7 +5,7 @@ date: 2026-11-17
 authors:
   - rufuspollock
   - olayway
-image: /assets/blog/cms-is-over/cms-is-over-share.jpg
+image: /assets/blog/cms-is-over/cms-is-over-card.jpg
 imageAlt: A melting ice cube with the WordPress logo frozen inside it, in black and white
 showImage: false
 showToc: false
