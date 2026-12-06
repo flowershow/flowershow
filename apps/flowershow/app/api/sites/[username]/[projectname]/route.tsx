@@ -101,7 +101,7 @@ export async function GET(
 
   // If the caller may publish to the site (owner, or a Premium admin or
   // editor), return extended data for CLI usage.
-  if (role && roleAllows(role, 'publish')) {
+  if (role && role !== 'lapsed' && roleAllows(role, 'publish')) {
     const extendedSite = await prisma.site.findUnique({
       where: { id: site.id },
       select: {
@@ -159,6 +159,7 @@ export async function GET(
           updatedAt: extendedSite.updatedAt.toISOString(),
           createdAt: extendedSite.createdAt.toISOString(),
           role: restRole(role),
+          access: role,
           owner: { username: extendedSite.user.username },
         },
       } satisfies SiteLookupResponse);

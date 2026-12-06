@@ -1,4 +1,4 @@
-import { canPublishToSite, type SiteAuthzFields } from '@/lib/site-authz';
+import { roleAllows, siteRole, type SiteAuthzFields } from '@/lib/site-authz';
 import { jwtVerify, SignJWT } from 'jose';
 import { env } from '@/env.mjs';
 import { normalizeHost } from '@/lib/site-host';
@@ -130,6 +130,7 @@ export async function getSiteManagerFromRequest(
   request: Request,
   siteId: string,
   loadSite: (userId: string) => Promise<SiteAuthzFields | null>,
+  need: 'publish' | 'admin' = 'publish',
 ): Promise<string | null> {
   const token = readOwnerCookie(request.headers);
   if (!token) return null;
@@ -139,7 +140,7 @@ export async function getSiteManagerFromRequest(
   });
   if (!userId) return null;
   const site = await loadSite(userId);
-  return canPublishToSite(userId, site) ? userId : null;
+  return roleAllows(siteRole(userId, site), need) ? userId : null;
 }
 
 /**

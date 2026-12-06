@@ -55,6 +55,7 @@ function deps(over: Partial<McpDeps> = {}): McpDeps {
         url: 'https://notes-alice.flowershow.me',
         lastPublishedAt: '2026-10-18T09:00:00.000Z',
         role: 'owner',
+        access: 'owner',
         owner: 'alice',
       },
     ]),
@@ -195,6 +196,7 @@ describe('Flowershow MCP server', () => {
           url: 'https://notes-alice.flowershow.me',
           lastPublishedAt: '2026-10-18T09:00:00.000Z',
           role: 'owner',
+          access: 'owner',
           owner: 'alice',
         },
       ],
@@ -210,6 +212,7 @@ describe('Flowershow MCP server', () => {
         url: 'https://notes-bob.flowershow.me',
         lastPublishedAt: null,
         role: 'editor',
+        access: 'admin',
         owner: 'bob',
       },
     ]);
@@ -218,11 +221,11 @@ describe('Flowershow MCP server', () => {
     expect(res.content).toEqual([
       {
         type: 'text',
-        text: 'bob/notes (s2): https://notes-bob.flowershow.me (editor)',
+        text: 'bob/notes (s2): https://notes-bob.flowershow.me (admin)',
       },
     ]);
     expect(res.structuredContent).toMatchObject({
-      sites: [{ siteId: 's2', role: 'editor', owner: 'bob' }],
+      sites: [{ siteId: 's2', role: 'editor', access: 'admin', owner: 'bob' }],
     });
   });
 

@@ -191,6 +191,27 @@ describe('POST /api/sites/id/[siteId]/files', () => {
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('forbidden');
     });
+
+    it.each(['VIEWER', 'COMMENTER'])(
+      'a %s member publishes nothing (403 forbidden)',
+      async (role) => {
+        vi.mocked(prisma.site.findUnique).mockResolvedValueOnce({
+          id: SITE_ID,
+          userId: 'other-user',
+          plan: 'PREMIUM',
+          members: [{ userId: USER_ID, role }],
+        } as any);
+
+        const res = await POST(
+          makePostRequest({ files: [aFile] }),
+          makeParams(SITE_ID),
+        );
+
+        expect(res.status).toBe(403);
+        expect((await res.json()).error).toBe('forbidden');
+        expect(prisma.publish.create).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('site that syncs from GitHub', () => {

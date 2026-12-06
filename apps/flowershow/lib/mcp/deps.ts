@@ -19,7 +19,8 @@ import PostHogClient from '@/lib/server-posthog';
 import {
   PREMIUM_REQUIRED,
   PREMIUM_REQUIRED_MESSAGE,
-  isSiteOwner,
+  PUBLISH_ROLES,
+  restRole,
   roleAllows,
   siteAuthzSelect,
   siteRole,
@@ -315,17 +316,21 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
 
     async listSites(userId) {
       const sites = await prisma.site.findMany({
-        // Lapsed shared sites are left out; only the dashboard shows them.
+        // Only publishing roles; lapsed sites are dropped below.
         where: {
           OR: [
             { userId },
-            { members: { some: { userId } }, plan: 'PREMIUM' as const },
+            {
+              members: {
+                some: { userId, role: { in: [...PUBLISH_ROLES] } },
+              },
+            },
           ],
         },
         orderBy: { updatedAt: 'desc' },
         select: {
+          ...siteAuthzSelect(userId),
           id: true,
-          userId: true,
           projectName: true,
           customDomain: true,
           subdomain: true,
@@ -337,14 +342,23 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           },
         },
       });
-      return sites.map((s) => ({
-        siteId: s.id,
-        name: s.projectName,
-        url: getSiteUrl(s),
-        lastPublishedAt: s.publishes[0]?.startedAt.toISOString() ?? null,
-        role: isSiteOwner(userId, s) ? ('owner' as const) : ('editor' as const),
-        owner: s.user.username,
-      }));
+      return sites.flatMap((s) => {
+        const access = siteRole(userId, s);
+        if (!access || access === 'lapsed' || !roleAllows(access, 'publish')) {
+          return [];
+        }
+        return [
+          {
+            siteId: s.id,
+            name: s.projectName,
+            url: getSiteUrl(s),
+            lastPublishedAt: s.publishes[0]?.startedAt.toISOString() ?? null,
+            role: restRole(access),
+            access,
+            owner: s.user.username,
+          },
+        ];
+      });
     },
 
     async listFiles(userId, siteId) {

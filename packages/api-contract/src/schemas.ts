@@ -4,6 +4,15 @@ import { z } from 'zod';
 // SiteSummary / ListSitesResponse
 // GET /api/sites
 // ---------------------------------------------------------------------------
+export const SiteAccessSchema = z.enum([
+  'owner',
+  'admin',
+  'editor',
+  'commenter',
+  'viewer',
+]);
+export type SiteAccess = z.infer<typeof SiteAccessSchema>;
+
 export const SiteSummarySchema = z.object({
   id: z.string(),
   projectName: z.string(),
@@ -13,6 +22,9 @@ export const SiteSummarySchema = z.object({
   updatedAt: z.string(),
   createdAt: z.string(),
   role: z.enum(['owner', 'editor']),
+  access: SiteAccessSchema.describe(
+    'Your full role on this site. role stays owner|editor for older clients.',
+  ),
   owner: z.object({ username: z.string() }),
 });
 export type SiteSummary = z.infer<typeof SiteSummarySchema>;
@@ -81,6 +93,9 @@ export const SiteLookupResponseSchema = z.object({
     updatedAt: z.string(),
     createdAt: z.string(),
     role: z.enum(['owner', 'editor']),
+    access: SiteAccessSchema.describe(
+      'Your full role on this site. role stays owner|editor for older clients.',
+    ),
     owner: z.object({ username: z.string() }),
   }),
 });

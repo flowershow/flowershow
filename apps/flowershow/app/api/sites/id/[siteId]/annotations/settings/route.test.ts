@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +9,9 @@ vi.mock('next/cache', () => ({
 vi.mock('@/lib/cli-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cli-auth')>()),
   validateAccessToken: vi.fn(),
+}));
+vi.mock('@/env.mjs', () => ({
+  env: { SITE_ACCESS_JWT_SECRET: 'test-secret-for-owner-cookie' },
 }));
 vi.mock('@/lib/content-store', () => ({ fetchFile: vi.fn() }));
 vi.mock('@/server/db', () => ({
@@ -20,6 +24,7 @@ vi.mock('@/server/db', () => ({
 import { revalidateTag } from 'next/cache';
 import { validateAccessToken } from '@/lib/cli-auth';
 import { fetchFile } from '@/lib/content-store';
+import { ownerCookieName, signOwnerToken } from '@/lib/site-owner-session';
 import prisma from '@/server/db';
 import { GET, PATCH } from './route';
 
@@ -104,5 +109,58 @@ describe('annotation settings', () => {
       (await PATCH(req('PATCH', { annotations: 'yes' }), params())).status,
     ).toBe(400);
     expect(siteUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('roles', () => {
+    const memberSite = (role: string) => ({
+      ...SITE,
+      plan: 'PREMIUM',
+      members: [{ userId: 'mem-1', role }],
+    });
+
+    it('editor may GET settings but PATCH is 403 forbidden, by token and by site cookie', async () => {
+      validateToken.mockResolvedValue({ userId: 'mem-1' });
+      siteFind.mockResolvedValue(memberSite('EDITOR'));
+      expect((await GET(req('GET'), params())).status).toBe(200);
+      const res = await PATCH(req('PATCH', { annotations: true }), params());
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('forbidden');
+
+      const token = await signOwnerToken({
+        siteId: 'site-1',
+        userId: 'mem-1',
+        host: 'localhost',
+      });
+      const cookieReq = (method: string, body?: unknown) =>
+        new NextRequest(
+          'http://localhost/api/sites/id/site-1/annotations/settings',
+          {
+            method,
+            headers: {
+              cookie: `${ownerCookieName()}=${token}`,
+              host: 'localhost',
+              origin: 'http://localhost',
+              'content-type': 'application/json',
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          },
+        );
+      expect((await GET(cookieReq('GET'), params())).status).toBe(200);
+      const cookieRes = await PATCH(
+        cookieReq('PATCH', { annotations: true }),
+        params(),
+      );
+      expect(cookieRes.status).toBe(403);
+      expect((await cookieRes.json()).error).toBe('forbidden');
+      expect(siteUpdate).not.toHaveBeenCalled();
+    });
+
+    it('admin may PATCH settings', async () => {
+      validateToken.mockResolvedValue({ userId: 'mem-1' });
+      siteFind.mockResolvedValue(memberSite('ADMIN'));
+      const res = await PATCH(req('PATCH', { annotations: true }), params());
+      expect(res.status).toBe(200);
+      expect(siteUpdate).toHaveBeenCalled();
+    });
   });
 });

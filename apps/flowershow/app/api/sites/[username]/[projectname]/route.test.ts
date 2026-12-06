@@ -318,9 +318,61 @@ describe('GET /api/sites/:username/:projectname — authenticated lookup', () =>
       await GET(makeRequest('bob', 'notes'), makeParams('bob', 'notes'))
     ).json();
     expect(json.site.role).toBe('editor');
+    expect(json.site.access).toBe('admin');
     expect(json.site.owner).toEqual({ username: 'bob' });
     expect(SiteLookupResponseSchema.safeParse(json).success).toBe(true);
   });
+
+  it('admin gets the extended form with role editor and access admin', async () => {
+    validate.mockResolvedValue({ userId: 'ed-1' });
+    findFirst.mockResolvedValue(BOB_SITE);
+    findUnique.mockResolvedValue(EXTENDED);
+    const json = await (
+      await GET(makeRequest('bob', 'notes'), makeParams('bob', 'notes'))
+    ).json();
+    expect(json.site).toMatchObject({ role: 'editor', access: 'admin' });
+  });
+
+  it('an editor gets access editor', async () => {
+    validate.mockResolvedValue({ userId: 'ed-1' });
+    findFirst.mockResolvedValue({
+      ...BOB_SITE,
+      members: [{ userId: 'ed-1', role: 'EDITOR' }],
+    });
+    findUnique.mockResolvedValue(EXTENDED);
+    const json = await (
+      await GET(makeRequest('bob', 'notes'), makeParams('bob', 'notes'))
+    ).json();
+    expect(json.site).toMatchObject({ role: 'editor', access: 'editor' });
+  });
+
+  it('lapsed admin gets 403 premium_required', async () => {
+    validate.mockResolvedValue({ userId: 'ed-1' });
+    findFirst.mockResolvedValue({ ...BOB_SITE, plan: 'FREE' });
+    const res = await GET(
+      makeRequest('bob', 'notes'),
+      makeParams('bob', 'notes'),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe('premium_required');
+  });
+
+  it.each(['VIEWER', 'COMMENTER'])(
+    '%s gets the public fields only',
+    async (role) => {
+      validate.mockResolvedValue({ userId: 'ed-1' });
+      findFirst.mockResolvedValue({
+        ...BOB_SITE,
+        members: [{ userId: 'ed-1', role }],
+      });
+      findUnique.mockResolvedValue(EXTENDED);
+      const json = await (
+        await GET(makeRequest('bob', 'notes'), makeParams('bob', 'notes'))
+      ).json();
+      expect(json).not.toHaveProperty('site');
+      expect(findUnique).not.toHaveBeenCalled();
+    },
+  );
 
   it('still returns extended data to the owner', async () => {
     validate.mockResolvedValue({ userId: 'owner-1' });
@@ -333,5 +385,6 @@ describe('GET /api/sites/:username/:projectname — authenticated lookup', () =>
     const json = await res.json();
     expect(json.site.id).toBe('site-1');
     expect(json.site.role).toBe('owner');
+    expect(json.site.access).toBe('owner');
   });
 });

@@ -224,3 +224,13 @@ describe('siteAuthzSelect', () => {
     });
   });
 });
+
+describe('PUBLISH_ROLES', () => {
+  it('is exactly the stored roles whose access allows publishing', () => {
+    const all: SiteMemberRole[] = ['VIEWER', 'COMMENTER', 'EDITOR', 'ADMIN'];
+    const publishing = all.filter((r) =>
+      roleAllows(memberAccess(r), 'publish'),
+    );
+    expect([...PUBLISH_ROLES].sort()).toEqual([...publishing].sort());
+  });
+});

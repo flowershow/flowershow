@@ -17,7 +17,13 @@ import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
 } from '@/lib/site-create-limit';
-import { restRole, siteAuthzSelect, siteRole } from '@/lib/site-authz';
+import {
+  PUBLISH_ROLES,
+  restRole,
+  roleAllows,
+  siteAuthzSelect,
+  siteRole,
+} from '@/lib/site-authz';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
@@ -297,10 +303,14 @@ export async function GET(request: NextRequest) {
           ? {
               OR: [
                 { userId: auth.userId },
-                // Lapsed shared sites are left out; only the dashboard shows them.
+                // Only publishing roles; lapsed sites are dropped below.
                 {
-                  members: { some: { userId: auth.userId } },
-                  plan: 'PREMIUM' as const,
+                  members: {
+                    some: {
+                      userId: auth.userId,
+                      role: { in: [...PUBLISH_ROLES] },
+                    },
+                  },
                 },
               ],
             }
@@ -322,21 +332,29 @@ export async function GET(request: NextRequest) {
       orderBy: { updatedAt: 'desc' },
     });
 
-    // Format response
-    const formattedSites = sites.map((site) => ({
-      id: site.id,
-      projectName: site.projectName,
-      subdomain: site.subdomain,
-      url: site.customDomain
-        ? `https://${site.customDomain}`
-        : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`,
-      fileCount: site._count.blobs,
-      updatedAt: site.updatedAt.toISOString(),
-      createdAt: site.createdAt.toISOString(),
-      // Never null here: the query only returns sites the caller owns or edits.
-      role: restRole(siteRole(auth.userId, site) ?? 'editor'),
-      owner: { username: site.user.username },
-    }));
+    // Keep owned sites and shared sites the caller may publish to right now
+    // (drops lapsed plans and any non-publishing row).
+    const formattedSites = sites.flatMap((site) => {
+      const access = siteRole(auth.userId, site);
+      if (!access || access === 'lapsed' || !roleAllows(access, 'publish'))
+        return [];
+      return [
+        {
+          id: site.id,
+          projectName: site.projectName,
+          subdomain: site.subdomain,
+          url: site.customDomain
+            ? `https://${site.customDomain}`
+            : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`,
+          fileCount: site._count.blobs,
+          updatedAt: site.updatedAt.toISOString(),
+          createdAt: site.createdAt.toISOString(),
+          role: restRole(access),
+          access,
+          owner: { username: site.user.username },
+        },
+      ];
+    });
 
     const response: ListSitesResponse = {
       sites: formattedSites,
