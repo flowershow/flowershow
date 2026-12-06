@@ -15,7 +15,7 @@ Publish a PDF and Flowershow gives it a page on your site. `report.pdf` gets the
 
 A page with the PDF's title, a line such as `PDF · 14 pages · 2.3 MB`, a **Download** button, and the PDF shown in a viewer. The pages fit the width of the screen, on phones too, and you can select and copy the text. You'll also learn how to link to the page and which file gets an address when two files share it.
 
-<!-- screenshot: added after deploy -->
+![A PDF page on a Flowershow site: the site sidebar, the title, a line reading "PDF · 1 page · 18.4 KB", a Download button, and the first page of the PDF in a viewer](/assets/changelog-publish-pdf-files.webp)
 
 **You'll need:** a Flowershow site and a PDF file. **Time:** about 2 minutes.
 
