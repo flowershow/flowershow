@@ -35,11 +35,13 @@ describe('setSiteRestricted', () => {
       method: 'PUT',
       headers: { Authorization: 'Bearer tok', 'Content-Type': 'text/plain' },
       body: '1',
+      signal: expect.any(AbortSignal),
     });
     await setSiteRestricted('s1', false, f as any);
     expect(f).toHaveBeenLastCalledWith(`${BASE}/values/s1`, {
       method: 'DELETE',
       headers: { Authorization: 'Bearer tok' },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -58,6 +60,16 @@ describe('setSiteRestricted', () => {
     await expect(setSiteRestricted('s1', false, f as any)).rejects.toThrow(
       /500/,
     );
+  });
+
+  it('passes a timeout signal and throws when the fetch aborts', async () => {
+    const f = vi.fn(async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    });
+    await expect(setSiteRestricted('s1', true, f as any)).rejects.toThrow(
+      'timed out',
+    );
+    expect((f.mock.calls[0] as any)[1].signal).toBeInstanceOf(AbortSignal);
   });
 
   it('throws in production when the token is missing, warns once elsewhere', async () => {

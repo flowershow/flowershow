@@ -64,10 +64,19 @@ export async function setSiteRestricted(
   };
   if (restricted) {
     headers['Content-Type'] = 'text/plain';
-    const res = await fetchImpl(url, { method: 'PUT', headers, body: '1' });
+    const res = await fetchImpl(url, {
+      method: 'PUT',
+      headers,
+      body: '1',
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) throw await failure('PUT', res);
   } else {
-    const res = await fetchImpl(url, { method: 'DELETE', headers });
+    const res = await fetchImpl(url, {
+      method: 'DELETE',
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok && res.status !== 404) throw await failure('DELETE', res);
   }
 }
@@ -84,6 +93,7 @@ export async function listRestrictedSiteIds(
     const url = `${cfg.base}/keys${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`;
     const res = await fetchImpl(url, {
       headers: { Authorization: `Bearer ${cfg.token}` },
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw await failure('list', res);
     const body = (await res.json()) as {

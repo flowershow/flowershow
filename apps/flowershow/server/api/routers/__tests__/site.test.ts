@@ -2587,29 +2587,28 @@ describe('site.setPasswordProtection KV', () => {
     vi.mocked(setSiteRestricted).mockReset().mockResolvedValue(undefined);
   });
 
-  it('writes KV after the DB update, true on enable and false on disable', async () => {
+  it('enable writes KV before the DB update; disable writes KV after it', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
     (db.site as any).update = vi.fn(async () => makeSite());
     const c = createCallerAs(db, 'user-1');
+    const kvOrder = () =>
+      vi.mocked(setSiteRestricted).mock.invocationCallOrder.at(-1)!;
+    const updateOrder = () =>
+      (db.site as any).update.mock.invocationCallOrder.at(-1)!;
     await c.site.setPasswordProtection({
       id: 'site-1',
       enabled: true,
       password: 'correct horse',
     });
     expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', true);
-    expect((db.site as any).update.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(setSiteRestricted).mock.invocationCallOrder[0]!,
-    );
+    expect(kvOrder()).toBeLessThan(updateOrder());
     await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
     expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', false);
+    expect(updateOrder()).toBeLessThan(kvOrder());
   });
 
-  it('reverts the DB when the KV write fails on enable', async () => {
-    const prev = makeSite({
-      plan: 'PREMIUM',
-      accessPasswordHash: null,
-      accessPasswordUpdatedAt: null,
-    });
+  it('KV failure on enable leaves the DB untouched', async () => {
+    const prev = makeSite({ plan: 'PREMIUM' });
     const db = createMockDb({ site: prev });
     (db.site as any).update = vi.fn(async () => prev);
     vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
@@ -2620,17 +2619,11 @@ describe('site.setPasswordProtection KV', () => {
         enabled: true,
         password: 'correct horse',
       }),
-    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
-    const calls = (db.site as any).update.mock.calls;
-    expect(calls).toHaveLength(2);
-    expect(calls[1][0]).toMatchObject({
-      where: { id: 'site-1' },
-      data: {
-        privacyMode: 'PUBLIC',
-        accessPasswordHash: null,
-        tokenVersion: 1,
-      },
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
     });
+    expect((db.site as any).update).not.toHaveBeenCalled();
   });
 
   it('reverts the DB when the KV write fails on disable', async () => {
@@ -2641,12 +2634,38 @@ describe('site.setPasswordProtection KV', () => {
     const c = createCallerAs(db, 'user-1');
     await expect(
       c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
-    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
     expect((db.site as any).update.mock.calls[1][0].data).toMatchObject({
       privacyMode: 'PASSWORD',
       accessPasswordHash: 'oldhash',
       accessPasswordUpdatedAt: new Date(1000),
       tokenVersion: 4,
     });
+  });
+
+  it('a failed revert logs drift and still throws the friendly error', async () => {
+    const prev = protectedSite();
+    const db = createMockDb({ site: prev });
+    (db.site as any).update = vi
+      .fn()
+      .mockResolvedValueOnce(prev)
+      .mockRejectedValueOnce(new Error('prisma: secret detail'));
+    vi.mocked(setSiteRestricted).mockRejectedValue(new Error('kv down'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      'DB/KV drift for site site-1: run scripts/sync-restricted-sites-kv.ts',
+      expect.any(Error),
+    );
+    errSpy.mockRestore();
   });
 });

@@ -592,6 +592,17 @@ export const siteRouter = createTRPCRouter({
           });
         } else {
           const hash = await bcrypt.hash(input.password, 12);
+          // Gate first: if KV fails nothing was written, and if the DB update
+          // then fails the files are just restricted early (fails closed).
+          try {
+            await setSiteRestricted(input.id, isRestricted('PASSWORD'));
+          } catch (e) {
+            console.error('Restricted-sites KV write failed', e);
+            throw new TRPCError({
+              code: 'INTERNAL_SERVER_ERROR',
+              message: "Couldn't update file protection. Please try again.",
+            });
+          }
           await ctx.db.site.update({
             where: { id: input.id },
             data: {
@@ -615,26 +626,34 @@ export const siteRouter = createTRPCRouter({
         });
       }
 
-      // Tell the r2.flowershow.app gate Worker. If that fails, restore the
-      // previous protection state so the DB and the gate never disagree.
-      const newPrivacyMode = input.enabled ? 'PASSWORD' : 'PUBLIC';
-      try {
-        await setSiteRestricted(input.id, isRestricted(newPrivacyMode));
-      } catch (e) {
-        console.error('Restricted-sites KV write failed', e);
-        await ctx.db.site.update({
-          where: { id: input.id },
-          data: {
-            privacyMode: site.privacyMode,
-            accessPasswordHash: site.accessPasswordHash,
-            accessPasswordUpdatedAt: site.accessPasswordUpdatedAt,
-            tokenVersion: site.tokenVersion,
-          },
-        });
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: "Couldn't update file protection. Please try again.",
-        });
+      // On disable the DB is updated first, then the gate is opened. If that
+      // fails, restore the previous protection state so the gate and DB agree.
+      if (!input.enabled) {
+        try {
+          await setSiteRestricted(input.id, isRestricted('PUBLIC'));
+        } catch (e) {
+          console.error('Restricted-sites KV write failed', e);
+          try {
+            await ctx.db.site.update({
+              where: { id: input.id },
+              data: {
+                privacyMode: site.privacyMode,
+                accessPasswordHash: site.accessPasswordHash,
+                accessPasswordUpdatedAt: site.accessPasswordUpdatedAt,
+                tokenVersion: site.tokenVersion,
+              },
+            });
+          } catch (err) {
+            console.error(
+              `DB/KV drift for site ${input.id}: run scripts/sync-restricted-sites-kv.ts`,
+              err,
+            );
+          }
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: "Couldn't update file protection. Please try again.",
+          });
+        }
       }
 
       const fresh = await ctx.db.site.findUnique({
@@ -2459,8 +2478,7 @@ export const siteRouter = createTRPCRouter({
                 id: b.id,
                 appPath: b.appPath as string,
                 title: (b.metadata as Record<string, unknown> | null)?.title as
-                  | string
-                  | undefined,
+                  string | undefined,
               })),
               links: links
                 .filter(
@@ -2538,8 +2556,7 @@ export const siteRouter = createTRPCRouter({
               id: b.id,
               appPath: b.appPath as string,
               title: (b.metadata as Record<string, unknown> | null)?.title as
-                | string
-                | undefined,
+                string | undefined,
             })),
             links: allLinks
               .filter(
