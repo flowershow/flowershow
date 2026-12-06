@@ -6,8 +6,8 @@ const isPagePath = (path: string) =>
 
 /**
  * A file page (PDF, CSV…) yields its URL to the built-in routes: `/tags`,
- * changelog folder URLs, and any folder that has a page under it. `slug` is a
- * decoded app path; `sitePaths` are Blob paths without a leading slash.
+ * changelog folder URLs, and any folder that has a page under it. `slug` is the
+ * percent-encoded app path (as stored in `appPath`); `sitePaths` are Blob paths without a leading slash.
  */
 export function filePageYieldsTo(slug: string, sitePaths: string[]): boolean {
   if (slug === '/tags' || slug.startsWith('/tags/')) return true;
