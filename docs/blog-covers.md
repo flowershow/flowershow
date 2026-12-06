@@ -7,3 +7,5 @@ Every post in `content/flowershow-app/blog/` has its own cover: a public-domain 
 3. Add a row to the table on `content/flowershow-app/cover-art.md`.
 
 The cover is also the post's `og:image` (flowershow.app is a premium site, so a page `image` replaces the generated social card). Screenshots go in the post body, not in `image:`.
+
+Exception: the manifesto, [The CMS is over.](../content/flowershow-app/blog/cms-is-over.md), has its own black-and-white photo cover (a melting ice cube with the WordPress logo) shown full width in the post body, with `showImage: false` and a separate 1200×630 share image in `image:`.

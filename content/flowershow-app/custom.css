@@ -1712,3 +1712,25 @@
   .fs-root.lp-indie .indie-row { grid-template-columns: 1fr; gap: 16px; }
   .fs-root.lp-indie .indie-cta .btn { width: 100%; }
 }
+
+/* ---------- Manifesto (/blog/cms-is-over) ----------
+   The cover breaks out of the reading column to near full width; the
+   in-text figure gets a little more room than the column. */
+.post-page img.cms-cover {
+  display: block;
+  max-width: none;
+  width: min(calc(100vw - 3rem), 72rem);
+  height: auto;
+  margin: 0 0 3rem 50%;
+  transform: translateX(-50%);
+  border-radius: 6px;
+}
+.post-page img.cms-figure {
+  display: block;
+  max-width: none;
+  width: min(calc(100vw - 3rem), 56rem);
+  height: auto;
+  margin: 2.5rem 0 2.5rem 50%;
+  transform: translateX(-50%);
+  border-radius: 12px;
+}

@@ -5,11 +5,15 @@ date: 2026-11-17
 authors:
   - rufuspollock
   - olayway
-image: /assets/covers/hiroshige-morning-glories-and-bird.webp
+image: /assets/blog/cms-is-over/cms-is-over-share.jpg
+imageAlt: A melting ice cube with the WordPress logo frozen inside it, in black and white
+showImage: false
 showToc: false
 showEditLink: false
 showComments: false
 ---
+
+<img src="/assets/blog/cms-is-over/wordpress-melting.webp" alt="A melting ice cube with the WordPress logo frozen inside it, sitting in its own puddle, in black and white" width="2400" height="1260" className="cms-cover" />
 
 The CMS is over.
 
@@ -37,7 +41,7 @@ Files did get some love. We're big fans of the static site generators, Jekyll, H
 
 The CMS has been ending for years, one static site at a time. What held it back was that writing in files was a chore for most people. Then AI started helping us write them.
 
-Vercel made deploy a command. Flowershow makes publish one.
+<img src="/assets/blog/cms-is-over/vercel-for-content.webp" alt="Two terminals. Code, 2016: $ now, Ready! https://my-app.now.sh. Content, now: $ fl publish ./wiki, https://wiki.example.org. Vercel made deploy a command. Flowershow makes publish one." width="2400" height="1260" className="cms-figure" />
 
 ## Everyone is a files person now
 
