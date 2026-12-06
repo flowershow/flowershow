@@ -14,6 +14,7 @@ import {
   frontmatterTags,
   getContentType,
   isConvertiblePath,
+  isFilePagePath,
   mergePageTags,
   pageSlugFromPath,
   tagIdentity,
@@ -262,14 +263,23 @@ async function uploadFixturesForSite(
     // it, so the other sites' specs (e.g. `docs/some graph.canvas`) are untouched.
     const slug = filePathToSlug(filePath);
     const convertible = isConvertiblePath(filePath);
-    const appPath = convertible
-      ? pageSlugFromPath(filePath)
-      : ['md', 'mdx', 'canvas'].includes(ext)
-        ? opts.encodeAppPath
-          ? encodeSlug(slug)
-          : slug
-        : null;
-    let metadata: Record<string, unknown> = {};
+    // PDF (and other file) pages: the worker sets title/description metadata;
+    // e2e does not run the worker, so seed them here.
+    const filePage = isFilePagePath(filePath);
+    const appPath =
+      convertible || filePage
+        ? pageSlugFromPath(filePath)
+        : ['md', 'mdx', 'canvas'].includes(ext)
+          ? opts.encodeAppPath
+            ? encodeSlug(slug)
+            : slug
+          : null;
+    let metadata: Record<string, unknown> = filePage
+      ? {
+          title: path.basename(filePath, path.extname(filePath)),
+          description: 'A sample PDF used by the e2e tests.',
+        }
+      : {};
     let permalink: string | null = null;
     let shouldPublish = true;
     let body = '';

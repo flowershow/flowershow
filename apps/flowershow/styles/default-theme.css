@@ -3326,6 +3326,11 @@
     gap: 1rem;
   }
 
+  .pdf-scroll-area-fill {
+    max-height: none;
+    overflow-y: visible;
+  }
+
   .pdf-page {
     display: flex;
     justify-content: center;
@@ -3350,6 +3355,46 @@
     padding: 2rem;
     font-size: var(--font-size-sm);
     color: var(--color-danger);
+  }
+
+  /* File pages (a PDF as a page): meta line + Download above the viewer */
+  .file-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .file-page-meta {
+    font-size: var(--font-size-sm);
+    font-family: var(--font-heading);
+    color: var(--color-foreground-500);
+  }
+
+  .file-page-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--color-foreground-100);
+    font-size: var(--font-size-sm);
+    font-family: var(--font-heading);
+    text-decoration: none;
+
+    &:hover {
+      border-color: var(--color-foreground-300);
+    }
+  }
+
+  :root[data-theme="dark"] .file-page-download {
+    border-color: var(--color-foreground-700);
+  }
+
+  .file-page .pdf-scroll-area {
+    padding-top: 1rem;
   }
 
   /* ────────────────────────────────────────────────────

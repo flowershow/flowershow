@@ -56,4 +56,13 @@ describe('pickBlobForSlug', () => {
       pickBlobForSlug([{ path: 'a.docx' }, { path: 'a/README.docx' }])?.path,
     ).toBe('a/README.docx');
   });
+
+  it('ranks md over docx over pdf', () => {
+    expect(pickBlobForSlug([{ path: 'r.pdf' }, { path: 'r.md' }])?.path).toBe(
+      'r.md',
+    );
+    expect(pickBlobForSlug([{ path: 'r.pdf' }, { path: 'r.docx' }])?.path).toBe(
+      'r.docx',
+    );
+  });
 });

@@ -229,6 +229,25 @@ describe('publish (anonymous)', () => {
   });
 });
 
+describe('publish (PDF only)', () => {
+  const pdf = { path: 'docs/My Report.pdf', contentBase64: 'JVBERg==' };
+
+  it('points a new site at the PDF page, which has no home page to fall back on', async () => {
+    const res = await publish({ files: [pdf] }, { kind: 'anon' }, deps);
+    expect(res.liveUrl).toBe(`${ANON.liveUrl}/docs/My+Report`);
+    expect(res.message).toContain(`${ANON.liveUrl}/docs/My+Report`);
+  });
+
+  it('keeps the root URL when a Markdown page is published too', async () => {
+    const res = await publish(
+      { files: [pdf, { path: 'index.md', content: '# Hi' }] },
+      { kind: 'anon' },
+      deps,
+    );
+    expect(res.liveUrl).toBe(ANON.liveUrl);
+  });
+});
+
 describe('publish (input validation, before any API call)', () => {
   it.each([
     '../x.md',

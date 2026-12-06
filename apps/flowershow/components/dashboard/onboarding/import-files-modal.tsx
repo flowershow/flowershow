@@ -42,7 +42,7 @@ export default function ImportFilesOnboardingModal({
       file.name.endsWith('.md') ||
       file.name.endsWith('.mdx') ||
       file.name.endsWith('.html') ||
-      file.name.toLowerCase().endsWith('.docx')
+      /\.(docx|pdf)$/i.test(file.name)
     );
   };
 
@@ -56,7 +56,7 @@ export default function ImportFilesOnboardingModal({
       return {
         valid: false,
         error:
-          'At least one content file (.md, .mdx, .html or .docx) is required',
+          'At least one content file (.md, .mdx, .html, .docx or .pdf) is required',
       };
     return { valid: true, error: null };
   };

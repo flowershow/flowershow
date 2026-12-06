@@ -145,6 +145,34 @@ func TestSingleFileUsesBaseName(t *testing.T) {
 	}
 }
 
+func TestHasContentFile(t *testing.T) {
+	cases := []struct {
+		name  string
+		paths []string
+		want  bool
+	}{
+		{"markdown", []string{"index.md"}, true},
+		{"mdx", []string{"post.mdx"}, true},
+		{"html", []string{"index.html"}, true},
+		{"pdf only", []string{"report.pdf"}, true},
+		{"docx only", []string{"notes.docx"}, true},
+		{"csv only", []string{"data.csv"}, true},
+		{"tsv only", []string{"data.tsv"}, true},
+		{"upper-case pdf", []string{"REPORT.PDF"}, true},
+		{"mixed-case csv", []string{"Data.Csv"}, true},
+		{"nested pdf", []string{"docs/report.pdf"}, true},
+		{"images and css only", []string{"logo.png", "style.css"}, false},
+		{"no files", nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasContentFile(tc.paths); got != tc.want {
+				t.Fatalf("hasContentFile(%v) = %v, want %v", tc.paths, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestBrokenSymlinkIsSkipped(t *testing.T) {
 	root := t.TempDir()
 	site := filepath.Join(root, "site")

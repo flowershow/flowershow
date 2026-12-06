@@ -406,20 +406,29 @@ func GetProjectName(files []FileInfo) (string, error) {
 	return files[0].ProjectName, nil
 }
 
-// ValidateFiles checks that files were discovered and warns if no markdown/html found.
+// ValidateFiles checks that files were discovered and warns if no page-producing file is found.
 func ValidateFiles(files []FileInfo) error {
 	if len(files) == 0 {
 		return fmt.Errorf("no files found to publish")
 	}
-	hasMarkup := false
+	paths := make([]string, 0, len(files))
 	for _, f := range files {
-		if f.Extension == "md" || f.Extension == "mdx" || f.Extension == "html" {
-			hasMarkup = true
-			break
-		}
+		paths = append(paths, f.Path)
 	}
-	if !hasMarkup {
-		fmt.Fprintln(os.Stderr, "Warning: No markdown or html files found. The site will be empty.")
+	if !hasContentFile(paths) {
+		fmt.Fprintln(os.Stderr, "Warning: No pages found (Markdown, HTML, Word, PDF or CSV). The site will be empty.")
 	}
 	return nil
+}
+
+// hasContentFile reports whether any path is a file that becomes a site page:
+// Markdown, HTML, Word, PDF, CSV or TSV (extension match is case-insensitive).
+func hasContentFile(paths []string) bool {
+	for _, p := range paths {
+		switch getExtension(p) {
+		case "md", "mdx", "html", "docx", "pdf", "csv", "tsv":
+			return true
+		}
+	}
+	return false
 }

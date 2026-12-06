@@ -537,4 +537,9 @@ describe('searchHitUrl', () => {
   it('links a Markdown hit to its page', () => {
     expect(searchHitUrl('blog/post.md')).toBe('/blog/post');
   });
+
+  it('links a PDF hit to its file page', () => {
+    expect(searchHitUrl('report.pdf')).toBe('/report');
+    expect(searchHitUrl('Docs/Q3 Report.PDF')).toBe('/Docs/Q3+Report');
+  });
 });

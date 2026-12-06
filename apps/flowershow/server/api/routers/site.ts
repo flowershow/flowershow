@@ -1,6 +1,8 @@
 import { canManageSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
 import {
+  FILE_PAGE_EXTENSIONS,
   isConvertiblePath,
+  isFilePagePath,
   isSiteChromeFile,
   MARKDOWN_LIKE_EXTENSIONS,
   matchLinkTarget,
@@ -62,6 +64,7 @@ import {
   normalizeDir,
   toChangelogEntries,
 } from '@/lib/changelog';
+import { filePageYieldsTo } from '@/lib/file-page';
 import { resolveContentLink } from '@/lib/resolve-link';
 import PostHogClient from '@/lib/server-posthog';
 import {
@@ -1235,7 +1238,7 @@ export const siteRouter = createTRPCRouter({
             `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
           // Get all blobs for the site
-          const blobs = (await ctx.db.blob.findMany({
+          const allBlobs = (await ctx.db.blob.findMany({
             where: {
               siteId: site.id,
               OR: [
@@ -1250,6 +1253,12 @@ export const siteRouter = createTRPCRouter({
                   ],
                 },
                 { extension: { in: ['canvas', 'html'] } },
+                // File pages (PDF): a page once the worker gives it an appPath
+                // (a PDF beside a same-named Markdown page has none).
+                {
+                  extension: { in: [...FILE_PAGE_EXTENSIONS] },
+                  appPath: { not: null },
+                },
               ],
               // Reserved site-chrome files (`_footer.html`) are not pages.
               path: { notIn: [...SITE_CHROME_FILES] },
@@ -1261,6 +1270,14 @@ export const siteRouter = createTRPCRouter({
               metadata: true,
             },
           })) as Blob[];
+          // A file page that yields its URL to a folder (`blog.pdf` beside
+          // `blog/`), `/tags` or a changelog is not served: leave it out.
+          const pagePaths = allBlobs.map((b) => b.path);
+          const blobs = allBlobs.filter(
+            (b) =>
+              !isFilePagePath(b.path) ||
+              !filePageYieldsTo(b.appPath!, pagePaths),
+          );
 
           const paths = input.paths ?? [];
           const prefixes = paths.map((p) =>
@@ -1562,6 +1579,14 @@ export const siteRouter = createTRPCRouter({
                   where: { siteId: input.siteId, path: aliasPath },
                 });
               }
+            }
+          }
+
+          // A file page (PDF, CSV…) yields its URL to built-in routes (tags,
+          // changelog, folders with pages) so their fallbacks take over.
+          if (blob && isFilePagePath(blob.path)) {
+            if (filePageYieldsTo(input.slug, await getSiteFilePaths())) {
+              blob = null;
             }
           }
 
