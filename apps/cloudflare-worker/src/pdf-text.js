@@ -72,10 +72,16 @@ export async function indexPdfText({
       maxBytes: MAX_PDF_BYTES,
     });
   } catch (err) {
-    if (err?.code === 'NOT_FOUND' || err?.code === 'TOO_LARGE') return;
+    if (err?.code === 'NOT_FOUND' || err?.code === 'TOO_LARGE') {
+      console.warn('PDF text skipped:', { siteId, path, reason: err.code });
+      return;
+    }
     throw err;
   }
-  if ((await computeGitBlobSha(bytes)) !== sha) return;
+  if ((await computeGitBlobSha(bytes)) !== sha) {
+    console.warn('PDF text skipped:', { siteId, path, reason: 'replaced' });
+    return;
+  }
 
   let extracted;
   try {
@@ -83,6 +89,11 @@ export async function indexPdfText({
   } catch (err) {
     // A corrupt or encrypted PDF will fail the same way on every retry: keep
     // the page (and its title-only search entry) and report it.
+    console.error('PDF text extraction failed:', {
+      siteId,
+      path,
+      error: { message: err?.message, name: err?.name, stack: err?.stack },
+    });
     await captureError(env, {
       siteId,
       path,
@@ -104,7 +115,10 @@ export async function indexPdfText({
       AND app_path IS NOT NULL
     RETURNING id
   `;
-  if (rows.length === 0) return;
+  if (rows.length === 0) {
+    console.warn('PDF text skipped:', { siteId, path, reason: 'not a page' });
+    return;
+  }
 
   await indexInTypesense({
     typesense,
