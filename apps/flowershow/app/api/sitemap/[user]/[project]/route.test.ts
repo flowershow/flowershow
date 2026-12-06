@@ -228,22 +228,29 @@ describe('GET /api/sitemap — generated listing pages', () => {
   });
 });
 
-describe('GET /api/sitemap — PDF file pages', () => {
+describe('GET /api/sitemap — PDF, CSV and TSV file pages', () => {
   const publicSite = { ...passwordSite, privacyMode: 'PUBLIC' };
 
-  it('lists a PDF page at its slug and selects only PDFs with a page URL', async () => {
+  it('lists a PDF page at its slug and selects only PDFs, CSVs and TSVs with a page URL', async () => {
     findFirst.mockResolvedValue(publicSite);
     queryRaw.mockResolvedValue([
       row('Docs/Q3 Report.pdf', '/Docs/Q3+Report'),
+      row('Data/Cities.csv', '/Data/Cities'),
+      row('Data/Rows.tsv', '/Data/Rows'),
       row('docs/a.md', '/docs/a'),
     ]);
 
     const body = await (await GET(makeReq(), makeParams())).text();
 
     expect(body).toContain('<loc>http://site.test/Docs/Q3+Report</loc>');
+    expect(body).toContain('<loc>http://site.test/Data/Cities</loc>');
+    expect(body).toContain('<loc>http://site.test/Data/Rows</loc>');
     const [strings, ...values] = queryRaw.mock.calls[0]!;
     const { sql } = Prisma.sql(strings as TemplateStringsArray, ...values);
-    expect(sql).toContain(`"path" ILIKE '%.pdf' AND "app_path" IS NOT NULL`);
+    expect(sql).toContain(`"path" ILIKE '%.pdf'`);
+    expect(sql).toContain(`"path" ILIKE '%.csv'`);
+    expect(sql).toContain(`"path" ILIKE '%.tsv'`);
+    expect(sql).toContain(`"app_path" IS NOT NULL))`);
   });
 
   it('skips a PDF whose URL a folder or /tags owns', async () => {

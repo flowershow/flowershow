@@ -41,6 +41,8 @@ export interface FlatUiTableProps {
   uniqueId?: number;
   bytes: number;
   parsingConfig: any;
+  /** CSS height of the table; embeds use the default. */
+  height?: string;
 }
 
 export const FlatUiTable: React.FC<FlatUiTableProps> = ({
@@ -48,6 +50,7 @@ export const FlatUiTable: React.FC<FlatUiTableProps> = ({
   uniqueId,
   bytes = 5132288,
   parsingConfig = {},
+  height = '500px',
 }) => {
   uniqueId = uniqueId ?? Math.random();
   return (
@@ -58,6 +61,7 @@ export const FlatUiTable: React.FC<FlatUiTableProps> = ({
         data={data}
         uniqueId={uniqueId}
         parsingConfig={parsingConfig}
+        height={height}
       />
     </QueryClientProvider>
   );
@@ -68,6 +72,7 @@ const TableInner: React.FC<FlatUiTableProps> = ({
   uniqueId,
   bytes,
   parsingConfig,
+  height,
 }) => {
   const url = data.url;
   const csv = data.csv;
@@ -88,7 +93,7 @@ const TableInner: React.FC<FlatUiTableProps> = ({
 
   if (values) {
     return (
-      <div className="w-full" style={{ height: '500px' }}>
+      <div className="w-full" style={{ height }}>
         <Grid data={values} />
       </div>
     );
@@ -96,20 +101,23 @@ const TableInner: React.FC<FlatUiTableProps> = ({
 
   if (isParsing || isDownloadingCSV)
     return (
-      <div className="flex h-[500px] w-full items-center justify-center">
+      <div
+        className="flex w-full items-center justify-center"
+        style={{ height }}
+      >
         <LoadingSpinner />
       </div>
     );
 
   if (parsedData)
     return (
-      <div className="w-full" style={{ height: '500px' }}>
+      <div className="w-full" style={{ height }}>
         <Grid data={parsedData.data} />
       </div>
     );
 
   return (
-    <div className="flex h-[500px] w-full items-center justify-center">
+    <div className="flex w-full items-center justify-center" style={{ height }}>
       <LoadingSpinner />
     </div>
   );

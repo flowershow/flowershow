@@ -32,6 +32,7 @@ An index of all documentation pages. Fetch this file to discover available docs 
 - [Enhancing Markdown Pages with Styled JSX Blocks](/docs/guides/enhance-markdown-with-styled-jsx-blocks) — Learn how to transform plain markdown into beautiful JSX components styled with Tailwind CSS, walking through the complete process with a real-world example.
 - [Newsletter and Subscription Forms](/docs/guides/forms) — Learn how to integrate newsletter signup forms, contact forms, and surveys into your Flowershow site
 - [Publishing a Blog](/docs/guides/publish-blog) — A complete guide to setting up a blog on Flowershow — create a blog section, configure the home page, add authors and navigation, and apply themes.
+- [Publish CSV and TSV files as pages](/docs/guides/publish-csv-files) — Publish a CSV or TSV file and get a page on your Flowershow site with the data in a sortable, filterable table and a Download button. The file itself stays at its own URL.
 - [Publishing from the Terminal](/docs/guides/publish-from-terminal) — A step-by-step tutorial covering installation, publishing, syncing changes, and managing your sites from the command line.
 - [Publishing a GitHub Repo with Markdown](/docs/guides/publish-github-repo) — Learn how to publish your repository containing markdown files with Flowershow in 2 simple steps.
 - [Publishing Your Obsidian Vault](/docs/guides/publish-obsidian-vault) — Learn how to publish your Obsidian Vault quickly and easily using Flowershow. We'll go through four simple steps to get your notes online. Let's get started!

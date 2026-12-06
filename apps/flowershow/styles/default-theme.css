@@ -3393,6 +3393,13 @@
     border-color: var(--color-foreground-700);
   }
 
+  .file-page-note {
+    margin-bottom: 0.75rem;
+    font-size: var(--font-size-sm);
+    font-family: var(--font-heading);
+    color: var(--color-foreground-500);
+  }
+
   .file-page .pdf-scroll-area {
     padding-top: 1rem;
   }

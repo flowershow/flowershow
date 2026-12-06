@@ -90,7 +90,7 @@ const GROUPS = [
     id: 'embeds',
     title: 'Graph, canvas, PDF, file pages, image lightbox, and media embeds',
     description: 'Graph panels/modals and document/media rendering surfaces.',
-    dom: `.graph-mini-panel / .graph-modal\n.canvas-node-content\n.image-lightbox-trigger (zoomable image)\n.image-lightbox (dialog)\n.pdf-viewer\n├─ .pdf-header\n└─ .pdf-scroll-area\n   └─ .pdf-page\n.file-page (PDF file page)\n├─ .file-page-header\n│  ├─ .file-page-meta\n│  └─ .file-page-download\n└─ .pdf-viewer`,
+    dom: `.graph-mini-panel / .graph-modal\n.canvas-node-content\n.image-lightbox-trigger (zoomable image)\n.image-lightbox (dialog)\n.pdf-viewer\n├─ .pdf-header\n└─ .pdf-scroll-area\n   └─ .pdf-page\n.file-page (PDF, CSV or TSV file page)\n├─ .file-page-header\n│  ├─ .file-page-meta\n│  └─ .file-page-download\n├─ .file-page-note (CSV/TSV cut at 5 MB)\n└─ .pdf-viewer (PDF) / table (CSV, TSV)`,
   },
   {
     id: 'errors',

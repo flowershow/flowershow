@@ -13,9 +13,10 @@ Flowershow publishes a folder of files as a website. Markdown is rendered with y
 | `.canvas` (Obsidian Canvas) | A page showing the canvas as a diagram | Yes | `/docs/example` |
 | `.html` | The file, byte-for-byte. Scripts run. | No | `/docs/example.html` |
 | `.css`, `.js` | The file, for your HTML pages to load | No | `/docs/example.css` |
-| `.json`, `.csv`, `.yaml`, `.yml` | The file, for pages to fetch or readers to download | No | `/docs/example.json` |
+| `.json`, `.yaml`, `.yml` | The file, for pages to fetch or readers to download | No | `/docs/example.json` |
 | `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp` | The image | No | `/docs/example.png` |
 | `.pdf` | A page showing the PDF in a viewer, with a Download button. The file itself is still at `/docs/example.pdf`. See [[publish-pdf-files\|Publish PDF files as pages]]. | Yes | `/docs/example` |
+| `.csv`, `.tsv` | A page showing the rows in a sortable table, with a Download button. The file itself is still at `/docs/example.csv`. See [[publish-csv-files\|Publish CSV and TSV files as pages]]. | Yes | `/docs/example` |
 | `.docx` (Word) | A page rendered from the document. The original still downloads at `/docs/example.docx`. See [[publish-word-documents\|Publish Word documents]]. | Yes | `/docs/example` |
 | `.epub`, `.xlsx`, `.pptx`, `.zip` and other downloads | The file, which readers download | No | `/docs/example.epub` |
 
@@ -50,10 +51,11 @@ These files are served as-is, with a content type that matches the extension, so
 
 - **CSS and JavaScript** (`.css`, `.js`, `.mjs`, `.cjs`) load in your HTML pages, including ES modules (`<script type="module">`). On Premium sites, Markdown pages can load `.js` files with [page scripts](/docs/reference/page-scripts).
 - **Fonts and other web assets** (`.woff`, `.woff2`, `.ttf`, `.otf`, `.eot`, `.wasm`, `.webmanifest`) load from your pages too. To use your own fonts site-wide, see [Custom fonts](/docs/guides/custom-fonts).
-- **Data** (`.json`, `.jsonl`, `.ndjson`, `.geojson`, `.topojson`, `.csv`, `.tsv`, `.yaml`, `.toml`, `.xml`, `.txt`, `.parquet`, `.arrow`, `.sqlite`, `.db`, `.ipynb`) can be fetched with `fetch()` or downloaded. Files are served with `Access-Control-Allow-Origin: *`, so pages on other sites can fetch them too.
+- **Data** (`.json`, `.jsonl`, `.ndjson`, `.geojson`, `.topojson`, `.yaml`, `.toml`, `.xml`, `.txt`, `.parquet`, `.arrow`, `.sqlite`, `.db`, `.ipynb`) can be fetched with `fetch()` or downloaded. Files are served with `Access-Control-Allow-Origin: *`, so pages on other sites can fetch them too.
 - **Images** (`.png`, `.jpg`, `.gif`, `.svg`, `.webp`, `.avif`, `.bmp`, `.ico`) can be used in Markdown and HTML pages, and each one has its own URL.
 - **Audio and video** (`.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.flac`, `.mp4`, `.m4v`, `.webm`, `.ogv`, `.mov`, `.mkv`, `.3gp`) play in the browser, if the browser supports the format. Captions (`.vtt`) load in a `<track>` when the `<video>` has the `crossorigin` attribute, for example `<video crossorigin src="clip.mp4"><track src="captions.vtt" kind="subtitles"></video>`. `.srt` files can be downloaded.
 - **Word documents** (`.docx`) become pages, and the original stays downloadable: see [[publish-word-documents|Publish Word documents]].
+- **CSV and TSV** (`.csv`, `.tsv`) become pages that show the rows in a table, and the file itself stays at its own URL: see [[publish-csv-files|Publish CSV and TSV files as pages]].
 - **PDFs** (`.pdf`) become pages that show the PDF in a viewer, and the file itself stays at its own URL, where it opens in the browser's PDF viewer: see [[publish-pdf-files|Publish PDF files as pages]].
 - **Documents and ebooks** (`.epub`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.bib`, `.tex`) can be linked to and downloaded, for example `[Download the book](book.epub)`.
 - **Maps** (`.kml`, `.kmz`, `.gpx`) can be loaded by map libraries or downloaded.

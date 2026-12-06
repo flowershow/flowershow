@@ -45,15 +45,21 @@ export function filePageMetadata(path, head) {
   if (!isTablePath(path) || !head?.length) return metadata;
   let columns;
   try {
-    const text = new TextDecoder('utf-8', { fatal: false })
-      // `stream` holds back a multi-byte character cut by the end of the head.
-      .decode(head, { stream: true })
-      .replace(/^\uFEFF/, '');
-    // Binary content: a NUL byte or undecodable bytes in the head.
-    if (head.includes(0) || text.includes('\uFFFD')) {
+    // A NUL byte means binary content.
+    let text = head.includes(0)
+      ? null
+      : new TextDecoder('utf-8', { fatal: false })
+          // `stream` holds back a multi-byte character cut by the end of the head.
+          .decode(head, { stream: true });
+    // Not UTF-8 (e.g. a Latin-1 export from Excel): read it as Windows-1252.
+    if (text?.includes('\uFFFD')) {
+      text = new TextDecoder('windows-1252').decode(head);
+    }
+    if (text === null) {
       console.warn('Table file is not text; no description:', { path });
       return metadata;
     }
+    text = text.replace(/^\uFEFF/, '');
     const delimiter = path.toLowerCase().endsWith('.tsv') ? '\t' : '';
     const { data } = Papa.parse(text, { preview: 1, delimiter });
     columns = (data?.[0] ?? [])

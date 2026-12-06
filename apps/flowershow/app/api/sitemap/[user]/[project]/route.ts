@@ -90,8 +90,10 @@ export async function GET(
       AND ("path" LIKE '%.md' OR "path" LIKE '%.mdx'
         -- converted Word documents (unconverted ones have no page URL)
         OR ("path" ILIKE '%.docx' AND "app_path" IS NOT NULL)
-        -- PDF file pages (a PDF beside a same-named page has no page URL)
-        OR ("path" ILIKE '%.pdf' AND "app_path" IS NOT NULL))
+        -- PDF, CSV and TSV file pages (one beside a higher-priority page at
+        -- the same address has no page URL)
+        OR (("path" ILIKE '%.pdf' OR "path" ILIKE '%.csv' OR "path" ILIKE '%.tsv')
+          AND "app_path" IS NOT NULL))
   `;
   // A file page yields its URL to a folder, `/tags` or a changelog (as the
   // page route does): it is not served there, so neither listed nor claiming.

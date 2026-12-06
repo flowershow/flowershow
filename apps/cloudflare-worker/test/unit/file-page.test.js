@@ -265,10 +265,21 @@ describe('processFilePage for CSV and TSV', () => {
     });
     await run();
     expect(metadataOf(upserts(queries)[0]).description).toBe(
-      'Table with columns: id, name, full, city'.replace(
-        'name, full',
-        'name, full',
-      ),
+      'Table with columns: id, name, full, city',
+    );
+  });
+
+  test('a Windows-1252 header is read as such, not treated as binary', async () => {
+    // "café,pays\n" with é as the single byte 0xE9 (invalid UTF-8)
+    const bytes = new Uint8Array([
+      ...enc('caf'),
+      0xe9,
+      ...enc(',pays\n1,France\n'),
+    ]);
+    const { run, queries } = setup({ path: 'cities.csv', bytes });
+    await run();
+    expect(metadataOf(upserts(queries)[0]).description).toBe(
+      'Table with columns: café, pays',
     );
   });
 
