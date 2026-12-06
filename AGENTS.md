@@ -21,6 +21,7 @@
 - **Delegate** multi-part work to subagents and match the model to the task (haiku/sonnet for mechanical work, opus for design, review and research). Check their results yourself (e.g. `gh pr checks`) rather than relaying "waiting".
 - **Small content, docs and dev-tooling changes** go straight to `main` with no PR. Code changes get a PR.
 - **Verify in the real thing:** check visible changes on the deployed site or a throwaway `fl` preview site, not a Docker/local setup.
+- **Infrastructure** (which Cloudflare account, who can deploy what): see [docs/agents/infrastructure.md](docs/agents/infrastructure.md).
 - **Keep this file short:** put long procedures in `docs/agents/*.md` and link them here.
 
 ## REST API and api-contract
