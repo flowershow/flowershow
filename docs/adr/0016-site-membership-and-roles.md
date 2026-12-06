@@ -21,7 +21,7 @@ A site has exactly one owner (`Site.userId`), so groups share a login or route e
 - Lists return shared sites with `role` and the owner's username. The CLI addresses a shared site as `owner/name` or by a stored `siteId`, and a bare name only ever means the caller's own site, so a shared site with the same name can't be hit by accident.
 - Tokens are unchanged: a CLI or PAT token acts as its user across every site that user can manage. Every request re-checks membership, so removal applies on the next request; a publish already in flight can still finish.
 - Editors can overwrite each other: a replace-mode publish from a different folder deletes what isn't in it. Phase 1 records who published each run (`Publish.userId`) and documents the risk. A destructive-sync guard is planned for phase 1.5, with ownership transfer and resend.
-- Editors can change custom head code and scripts, and turn password protection on or off, so an editor is a trusted colleague, not an anonymous contributor.
+- Editors can change custom head code and scripts, and turn password protection on or off, so an editor is a trusted colleague, not an anonymous contributor. (superseded below)
 - Deleting annotations is now open to editors as well as the owner, amending ADR 0015.
 
 ## Amended 2026-12 (private sites PR 1)

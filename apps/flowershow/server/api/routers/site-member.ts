@@ -521,6 +521,7 @@ export const siteMemberRouter = createTRPCRouter({
       };
     }),
 
+  // Runs outside the serializable transaction on purpose: the inviter ceiling is re-checked at accept.
   invite: protectedProcedure
     .input(
       z.object({

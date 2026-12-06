@@ -61,7 +61,9 @@ export default async function AllSites() {
   const owned = sites.filter((s) => s.role === 'owner');
   const shared = sites.filter((s) => s.role !== 'owner');
   // Reader numbers are analytics, which only admins and the owner may see.
-  const ids = sites.filter((s) => roleAllows(s.role, 'admin')).map((s) => s.id);
+  const ids = sites
+    .filter((s) => !s.lapsed && roleAllows(s.role, 'admin'))
+    .map((s) => s.id);
   // Not awaited: the grid renders now and the people lines stream in.
   // Neither call throws.
   const numbers: CardNumbers = Promise.all([

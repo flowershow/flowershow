@@ -36,7 +36,7 @@ If your account already has that address, verified, the invite also appears on y
 | Publish to the site (`fl`, your AI, REST, dashboard) | Yes | Yes | Yes |
 | See publish history | Yes | Yes | Yes |
 | Moderate annotations | Yes | Yes | Yes |
-| Change site settings and site config (search, comments, branding) | Yes | Yes | No |
+| Change dashboard settings (search, comments, branding) | Yes | Yes | No |
 | Turn password protection on or off | Yes | Yes | No |
 | See analytics | Yes | Yes | No |
 | See members and their emails | Yes | Yes | No |
@@ -53,7 +53,7 @@ If your account already has that address, verified, the invite also appears on y
 
 An admin can't act on other admins, the owner or their own role. They can leave the site.
 
-Editors and admins can both publish a `config.json`, which carries custom head code, analytics and annotation settings, and head code runs scripts for every visitor. Invite only people you trust.
+Editors can't change settings in the dashboard or with `fl settings`, but editors and admins can both publish a `config.json`, which carries custom head code, analytics and annotation settings, and head code runs scripts for every visitor. Invite only people you trust.
 
 ## Choose a role
 
@@ -80,7 +80,7 @@ fl --name owner/name --overwrite ./my-folder
 `--overwrite` is required the first time. After that the folder is linked to the site, and `fl ./my-folder` is enough.
 
 - A bare name only ever means your own site. `fl --name notes` never publishes to a site called `notes` that someone shared with you.
-- Other commands that take a site name, such as `fl settings` and `fl annotations`, accept `owner/name` too.
+- Other commands that take a site name, such as `fl settings` and `fl annotations`, accept `owner/name` too. Editors are refused for settings changes (`fl settings`), which need an admin or the owner.
 - `fl sync` doesn't support shared sites.
 
 ### From your AI
@@ -120,7 +120,8 @@ A site has one owner, and you can't transfer ownership yourself yet. Write to [s
 ## Troubleshooting
 
 - **"This invite was sent to …"** → You're signed in with a different account. Click the **Sign in with** button and use the email link.
-- **"This invite has expired."** → Ask the owner to invite you again.
+- **"This invite has expired."** → Ask the owner or an admin to invite you again.
+- **"This invite is no longer valid. Ask for a new invite."** → The person who invited you lost access to the site, so the invite no longer counts. Ask the owner or an admin for a new one.
 - **"This invite link is not valid. It may have been revoked."** → The invite was revoked, replaced, expired or already used. If the site is under **Shared with me**, you're already in. Otherwise ask the owner for a new invite.
 - **The invite form is disabled and says "Inviting people needs Premium"** → Put the site on Premium, then invite again.
 - **"That address already has a pending invite"** → Click **Revoke** next to it, then invite again.

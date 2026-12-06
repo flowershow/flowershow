@@ -18,6 +18,10 @@ The spec and Rufus's earlier decision put the editor-to-admin migration **after*
 2. **Data migration** (Task 2): `UPDATE ... SET role = 'ADMIN' WHERE role = 'EDITOR'` for members and pending invites. **Needs Rufus's go-ahead before it runs on production.** Under pre-PR-1 code an `ADMIN` row has exactly an editor's rights, so nobody's access changes.
 3. **PR 1** (Tasks 3 to 10): lands on migrated data, where every existing member is `ADMIN` and keeps today's rights.
 
+## Rollback
+
+Reverting PR 1 to the code before it is safe only for a short window. That code ignores the stored role, so every member on a paid site (including `EDITOR` rows created after PR 1) briefly gets the old editor rights (settings, password protection, members list, analytics), and the old accept path writes `ADMIN`. Rolling forward again needs no data change.
+
 ## Global Constraints
 
 - One ladder: viewer < commenter < editor < admin < owner. The owner is `Site.userId`, never a `SiteMember` row.
