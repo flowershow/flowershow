@@ -146,8 +146,8 @@ showComments: false
               <tr><th></th><th className="col-fs">Flowershow</th><th>Obsidian Publish</th><th>Self-hosted (Quartz etc.)</th></tr>
             </thead>
             <tbody>
-              <tr><td>Price</td><td className="col-fs">Free · &#36;5/month Premium</td><td>&#36;8/month billed yearly, &#36;10 monthly</td><td>Free, plus your time</td></tr>
-              <tr><td>Publish from inside Obsidian</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="yes">✓</span></td><td><span className="no">–</span></td></tr>
+              <tr><td>Price per site</td><td className="col-fs">Free · Premium &#36;5/month</td><td>&#36;8/month billed yearly, &#36;10 monthly</td><td>Free, plus your time</td></tr>
+              <tr><td>Publish from inside Obsidian</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="yes">✓</span></td><td>With a plugin</td></tr>
               <tr><td>Wiki-links, callouts, embeds</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="yes">✓</span></td><td>Varies</td></tr>
               <tr><td>Custom domain</td><td className="col-fs">Premium</td><td><span className="yes">✓</span></td><td><span className="yes">✓</span></td></tr>
               <tr><td>Full-text search</td><td className="col-fs">Premium</td><td><span className="yes">✓</span></td><td>Varies</td></tr>

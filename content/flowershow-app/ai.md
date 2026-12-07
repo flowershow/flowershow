@@ -32,7 +32,7 @@ scripts: /js/copy-lines.js
             </li>
             <li>
               <h3>Claude Code, Codex or Cursor</h3>
-              <p>Paste this to your agent. <a href="/docs/agents/supported-agents">Other ways to install</a></p>
+              <p>Paste this to your agent, then restart it. <a href="/docs/agents/supported-agents">Other ways to install</a></p>
               <div className="copy-line say words" data-copy><span className="copy-text">Install the Flowershow skill from https://raw.githubusercontent.com/<wbr />flowershow/skills/<wbr />main/SKILL.md</span></div>
             </li>
             <li>

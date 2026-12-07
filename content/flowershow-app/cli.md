@@ -28,6 +28,7 @@ scripts: /js/copy-lines.js
             <li>
               <h3>Install</h3>
               <div className="copy-line cmd" data-copy><span className="copy-text">curl -fsSL https://flowershow.app/install.sh | sh</span></div>
+              <p>macOS and Linux. May ask for your password.</p>
             </li>
             <li>
               <h3>Publish a folder</h3>
@@ -68,7 +69,7 @@ scripts: /js/copy-lines.js
         <div className="proof-grid">
           <div className="proof-item">
             <h3>Nothing to set up</h3>
-            <p>If it is a file or folder on your computer, you can publish it. No <code>git init</code>, no project, no build step.</p>
+            <p>Publish a Markdown or HTML file, or a folder of them, straight from your computer. No <code>git init</code>, no project, no build step.</p>
           </div>
           <div className="proof-item">
             <h3>Same command, same URL</h3>

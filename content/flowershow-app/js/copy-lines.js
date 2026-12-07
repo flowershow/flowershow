@@ -12,7 +12,8 @@
     button.type = 'button';
     button.className = 'copy-btn';
     button.textContent = 'Copy';
-    button.setAttribute('aria-label', `Copy: ${text}`);
+    button.setAttribute('aria-live', 'polite');
+    button.title = text;
     button.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(text);

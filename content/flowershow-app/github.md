@@ -5,7 +5,6 @@ layout: plain
 showToc: false
 showEditLink: false
 showComments: false
-scripts: /js/copy-lines.js
 ---
 
 <div className="fs-root lp-flow lp-github">
@@ -23,7 +22,7 @@ scripts: /js/copy-lines.js
           <p className="microcopy"><b>Free to start</b> · public or private repos · open source</p>
         </div>
         <div className="start" id="start">
-          <h2>Connected in three steps</h2>
+          <h2>Live in three steps</h2>
           <ol className="start-list">
             <li>
               <h3>Create a site</h3>
@@ -31,11 +30,11 @@ scripts: /js/copy-lines.js
             </li>
             <li>
               <h3>Choose your repo</h3>
-              <p>Pick <b>Sync with GitHub</b>, then a repository and branch. Only want <code>/docs</code>? Set it as the root directory.</p>
+              <p>Pick <b>Sync with GitHub</b>, give Flowershow access, then choose a repo and branch. Your site goes live. Only want <code>/docs</code>? Set it as the root directory.</p>
             </li>
             <li>
-              <h3>Push</h3>
-              <div className="copy-line cmd" data-copy><span className="copy-text">git push</span></div>
+              <h3>Push to update</h3>
+              <p>Commit and push as usual. The site follows.</p>
             </li>
           </ol>
           <p className="start-foot">No repo yet? <a href="https://github.com/new?template_owner=flowershow&amp;template_name=flowershow-cloud-template">Start from the template</a>.</p>
