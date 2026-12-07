@@ -47,58 +47,74 @@ import {
   OWNER_CODE_TTL_MS,
 } from './site-owner-code';
 
+const H = 'notes-alice.test.localhost';
+
 beforeEach(() => rows.clear());
 
 describe('owner sign-in codes', () => {
   it('redeems once for the right site and user', async () => {
-    const code = await createOwnerCode('site-1', 'owner-1');
-    expect(await consumeOwnerCode(code, 'site-1')).toBe('owner-1');
+    const code = await createOwnerCode('site-1', 'owner-1', H);
+    expect(await consumeOwnerCode(code, 'site-1', H)).toBe('owner-1');
   });
 
   it('is single use', async () => {
-    const code = await createOwnerCode('site-1', 'owner-1');
-    expect(await consumeOwnerCode(code, 'site-1')).toBe('owner-1');
-    expect(await consumeOwnerCode(code, 'site-1')).toBeNull();
+    const code = await createOwnerCode('site-1', 'owner-1', H);
+    expect(await consumeOwnerCode(code, 'site-1', H)).toBe('owner-1');
+    expect(await consumeOwnerCode(code, 'site-1', H)).toBeNull();
   });
 
   it('expires after 60 seconds', async () => {
     const issued = new Date('2026-10-18T12:00:00Z');
-    const code = await createOwnerCode('site-1', 'owner-1', issued);
+    const code = await createOwnerCode('site-1', 'owner-1', H, issued);
     const late = new Date(issued.getTime() + OWNER_CODE_TTL_MS + 1);
-    expect(await consumeOwnerCode(code, 'site-1', late)).toBeNull();
+    expect(await consumeOwnerCode(code, 'site-1', H, late)).toBeNull();
     expect(OWNER_CODE_TTL_MS).toBeLessThanOrEqual(60_000);
   });
 
   it('works just inside the window', async () => {
     const issued = new Date('2026-10-18T12:00:00Z');
-    const code = await createOwnerCode('site-1', 'owner-1', issued);
+    const code = await createOwnerCode('site-1', 'owner-1', H, issued);
     const inTime = new Date(issued.getTime() + OWNER_CODE_TTL_MS - 1000);
-    expect(await consumeOwnerCode(code, 'site-1', inTime)).toBe('owner-1');
+    expect(await consumeOwnerCode(code, 'site-1', H, inTime)).toBe('owner-1');
   });
 
   it('is rejected on another site, and that attempt burns it', async () => {
-    const code = await createOwnerCode('site-1', 'owner-1');
-    expect(await consumeOwnerCode(code, 'site-2')).toBeNull();
-    expect(await consumeOwnerCode(code, 'site-1')).toBeNull();
+    const code = await createOwnerCode('site-1', 'owner-1', H);
+    expect(await consumeOwnerCode(code, 'site-2', H)).toBeNull();
+    expect(await consumeOwnerCode(code, 'site-1', H)).toBeNull();
+  });
+
+  it('a code issued for one host is refused on any other host', async () => {
+    const code = await createOwnerCode(
+      'site-1',
+      'owner-1',
+      'notes.example.com',
+    );
+    expect(await consumeOwnerCode(code, 'site-1', H)).toBeNull();
+    expect(await consumeOwnerCode(code, 'site-1', '')).toBeNull();
+    // Still redeemable where it was sent (host compared normalized).
+    expect(await consumeOwnerCode(code, 'site-1', 'Notes.Example.com.')).toBe(
+      'owner-1',
+    );
   });
 
   it('rejects unknown, empty and oversized codes', async () => {
-    expect(await consumeOwnerCode('made-up', 'site-1')).toBeNull();
-    expect(await consumeOwnerCode('', 'site-1')).toBeNull();
-    expect(await consumeOwnerCode(null, 'site-1')).toBeNull();
-    expect(await consumeOwnerCode('x'.repeat(500), 'site-1')).toBeNull();
+    expect(await consumeOwnerCode('made-up', 'site-1', H)).toBeNull();
+    expect(await consumeOwnerCode('', 'site-1', H)).toBeNull();
+    expect(await consumeOwnerCode(null, 'site-1', H)).toBeNull();
+    expect(await consumeOwnerCode('x'.repeat(500), 'site-1', H)).toBeNull();
   });
 
   it('stores only a hash of a 256-bit random code', async () => {
-    const code = await createOwnerCode('site-1', 'owner-1');
+    const code = await createOwnerCode('site-1', 'owner-1', H);
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect([...rows.keys()]).toEqual([await hashOwnerCode(code)]);
+    expect([...rows.keys()]).toEqual([await hashOwnerCode(code, H)]);
     expect([...rows.keys()][0]).not.toContain(code);
   });
 
   it('issues a different code every time', async () => {
-    const a = await createOwnerCode('site-1', 'owner-1');
-    const b = await createOwnerCode('site-1', 'owner-1');
+    const a = await createOwnerCode('site-1', 'owner-1', H);
+    const b = await createOwnerCode('site-1', 'owner-1', H);
     expect(a).not.toBe(b);
   });
 });

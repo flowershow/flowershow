@@ -52,10 +52,11 @@ function text(status: number, body: string) {
  * session, then sends the browser back to the site host where sign-in started
  * with a one-time code and the `state`. Any signed-in account gets a code: the
  * site cookie it buys only identifies the account, and every consumer derives
- * the role per request. The destination host is `host` only when it is one of
- * the site's own hosts (a custom domain that is not live yet included, so the
- * state cookie set there is checked there), else the site's own origin; never
- * any other host from the request. `return` is reduced to a relative path.
+ * the role per request. The destination host is `host` (where the state cookie
+ * is) only when it is the site's subdomain host or its live custom domain,
+ * else the site's own origin; never any other host from the request. The code
+ * is bound to that destination host and redeems nowhere else. `return` is
+ * reduced to a relative path.
  * Not signed in: go to login, then come back here. No valid `state` (a
  * bookmark, an account switch): restart at the site's own signin.
  */
@@ -111,10 +112,18 @@ export async function GET(
     );
   }
 
-  const target = isSiteOwnHost(startHost, site)
+  // Only hosts known to reach us: the subdomain, or the custom domain once it
+  // is live (`/_login` on it marks it live). A custom domain that is not live
+  // may point anywhere, so it never receives a code.
+  const startsOnServedHost = isSiteOwnHost(startHost, {
+    subdomain: site.subdomain,
+    customDomain: site.customDomainLiveAt ? site.customDomain : null,
+  });
+  const target = startsOnServedHost
     ? `${isSecureEnv() ? 'https' : 'http'}://${startHost}`
     : origin;
-  const code = await createOwnerCode(site.id, userId);
+  // The code only redeems on the host it is sent to.
+  const code = await createOwnerCode(site.id, userId, new URL(target).host);
   return redirect(
     `${target}${SITE_PATHS.callback}?code=${encodeURIComponent(code)}&state=${state}&return=${encodeURIComponent(returnPath)}`,
   );

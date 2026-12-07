@@ -1,6 +1,10 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
-import { SiteOwnerStatusSchema, SuccessResponseSchema } from '../schemas.js';
+import {
+  ErrorSchema,
+  SiteOwnerStatusSchema,
+  SuccessResponseSchema,
+} from '../schemas.js';
 
 /**
  * Sign-in on site pages (redirect handshake), for every role. On a site host
@@ -17,6 +21,10 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
   const SuccessResponse = registry.register(
     'SuccessResponse',
     SuccessResponseSchema.openapi('SuccessResponse'),
+  );
+  const ErrorResponse = registry.register(
+    'Error',
+    ErrorSchema.openapi('Error'),
   );
   const siteParams = z.object({ siteId: z.string() });
   const returnQuery = z.object({
@@ -38,7 +46,7 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     operationId: 'authorizeSiteOwner',
     summary: 'Start sign-in on a site (cloud host)',
     description:
-      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds) and the `state`. Any signed-in account gets a code: the resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is one of the site’s own hosts, else the site’s own origin. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
+      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds, redeemable only on `<host>`) and the `state`. Any signed-in account gets a code: the resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is the site’s subdomain host or its live custom domain, else the site’s own origin. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
     tags: ['Site Access'],
     security: [{ sessionCookie: [] }],
     request: {
@@ -109,7 +117,7 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     operationId: 'siteOwnerSignout',
     summary: 'Sign out of the site (site host)',
     description:
-      'Clears the site cookie on this host. The account session on the cloud host is untouched.',
+      'Clears the site cookie on this host. The account session on the cloud host is untouched. Only accepted from a page on the same origin (`Origin` must match `Host`).',
     tags: ['Site Access'],
     security: [],
     request: { params: siteParams },
@@ -117,6 +125,10 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
       '200': {
         description: 'Cookie cleared',
         content: { 'application/json': { schema: SuccessResponse } },
+      },
+      '403': {
+        description: 'Not from a same-origin page',
+        content: { 'application/json': { schema: ErrorResponse } },
       },
     },
   });

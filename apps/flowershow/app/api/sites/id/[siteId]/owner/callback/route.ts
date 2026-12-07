@@ -35,23 +35,39 @@ function serializeCookie(
   ].join('; ');
 }
 
-function failed(returnPath: string) {
+/** `Set-Cookie` that removes the state cookie: each state is good for one callback. */
+function clearStateCookie() {
+  return serializeCookie(stateCookieName(), '', stateCookieAttributes(0));
+}
+
+function failed(returnPath: string, opts: { clearState?: boolean } = {}) {
   const retry = `${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`;
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    ...NO_STORE,
+  });
+  if (opts.clearState) headers.append('Set-Cookie', clearStateCookie());
   return new Response(
     `<!doctype html><meta charset="utf-8"><title>Sign-in link expired</title>` +
       `<p>This sign-in link has expired or was already used.</p>` +
       `<p><a href="${retry.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">Try again</a></p>`,
-    {
-      status: 400,
-      headers: { 'Content-Type': 'text/html; charset=utf-8', ...NO_STORE },
-    },
+    { status: 400, headers },
   );
+}
+
+/** Constant-time string equality (runtime-agnostic: no node:crypto). */
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 /** True when the callback's `state` is well formed and matches this browser's state cookie. */
 function stateMatches(request: NextRequest, state: string | null): boolean {
   if (!state || !STATE_PATTERN.test(state)) return false;
-  return readStateCookie(request.headers) === state;
+  const cookie = readStateCookie(request.headers);
+  return cookie !== null && constantTimeEqual(cookie, state);
 }
 
 /**
@@ -82,8 +98,10 @@ export async function GET(
   // A callback link opened in a browser that did not start sign-in sets nothing.
   if (!stateMatches(request, params.get('state'))) return failed(returnPath);
 
-  const userId = await consumeOwnerCode(params.get('code'), site.id);
-  if (!userId) return failed(returnPath);
+  // From here the state has matched: clear it whatever happens next. The code
+  // only redeems on the host it was issued for (see createOwnerCode).
+  const userId = await consumeOwnerCode(params.get('code'), site.id, host);
+  if (!userId) return failed(returnPath, { clearState: true });
 
   const token = await signOwnerToken({ siteId: site.id, userId, host });
   const headers = new Headers({
@@ -95,9 +113,6 @@ export async function GET(
     'Set-Cookie',
     serializeCookie(ownerCookieName(), token, ownerCookieAttributes()),
   );
-  headers.append(
-    'Set-Cookie',
-    serializeCookie(stateCookieName(), '', stateCookieAttributes(0)),
-  );
+  headers.append('Set-Cookie', clearStateCookie());
   return new Response(null, { status: 303, headers });
 }
