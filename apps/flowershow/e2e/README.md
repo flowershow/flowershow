@@ -12,12 +12,13 @@ End-to-end tests using [Playwright](https://playwright.dev/) against a running l
   ```
   127.0.0.1 e2e-premium.flowershow.local
   127.0.0.1 e2e-password-premium.flowershow.local
+  127.0.0.1 e2e-members.flowershow.local
   ```
 
   These hosts must **not** be subdomains of `NEXT_PUBLIC_SITE_DOMAIN` (`localhost:3000`),
   or the middleware routes them through the subdomain branch and the custom-domain
   tests 404. Override them with `E2E_CUSTOM_DOMAIN` /
-  `E2E_PASSWORD_CUSTOM_DOMAIN` if needed.
+  `E2E_PASSWORD_CUSTOM_DOMAIN` / `E2E_MEMBERS_CUSTOM_DOMAIN` if needed.
 
 ## Running tests
 
@@ -46,6 +47,9 @@ LISTING_SCREENSHOTS=1 npx playwright test --project=listings --no-deps listings-
 # Run the site roles spec (editor / admin / owner on the dashboard host) only
 npx playwright test --project=site-roles --no-deps
 
+# Run the members-only site specs (subdomain and custom domain) only
+npx playwright test --project=members-site --project=members-custom-domain --no-deps
+
 # Run setup only (seed data — seeds free, premium, password-protected and listings sites)
 npx playwright test --project=setup
 
@@ -71,16 +75,18 @@ e2e/
 
 ## How setup works
 
-The Playwright config defines eight projects:
+The Playwright config defines ten projects:
 
-1. **setup** — seeds the free site, the premium custom-domain site, the password-protected site, the password-protected custom-domain site, the listings demo site, and the roles site (Premium, no content, with two admins and an editor). Both password sites are Premium and have the roles editor as an editor (`resetPasswordSiteMembers`); the second roles admin is a member of the roles site only, so it is the "signed in, not a member" account. The premium site's custom domain is seeded live, the password custom-domain site's not live
+1. **setup** — seeds the free site, the premium custom-domain site, the password-protected site, the password-protected custom-domain site, the two members-only sites, the listings demo site, and the roles site (Premium, no content, with two admins and an editor). Both password sites are Premium and have the roles editor as an editor (`resetPasswordSiteMembers`); the second roles admin is a member of the roles site only, so it is the "signed in, not a member" account. The premium site's custom domain is seeded live, the password custom-domain site's not live
 2. **chromium** — runs every spec (except the `password-protection*`, `listings*` and `site-roles` specs) against the free subdomain site (`e2e-test-site-test-user.localhost:3000`)
 3. **custom-domain** — runs `links-and-embeds.spec.ts` and `rss.spec.ts` against the premium site (`e2e-premium.flowershow.local:3000`), which is served as a real custom domain
 4. **password-protection** — runs `password-protection.spec.ts` against the password-protected site (`e2e-password-site-test-user.localhost:3000`); it also covers the site's images (no cookie, 401), `robots.txt` (`Disallow: /`), the root sitemap (restricted sites left out), `llms.txt` and the sign-in page (noindex, no description, no open redirect), and an editor signing in with an account instead of the password. Search is covered by unit tests, not e2e
 5. **password-custom-domain** — runs `password-protection-custom-domain.spec.ts` against the password-protected custom-domain site (`e2e-password-premium.flowershow.local:3000`); regression coverage for the login redirect loop fixed in `04b2128c`, and signing in with an account instead of the password: the handshake (custom domain → `cloud.flowershow.local` → back) for an editor, a subdomain cookie that does not carry over to the custom domain, lock-out on the next request after removal, a signed-in non-member told so, and a safe **Sign in** link. The seed leaves this custom domain not live (`customDomainLiveAt` null); the first `/_login` on it marks it live, which authorize needs before it sends a code there. The spec runs in order in one worker (`mode: 'default'`) because its tests share that flag and the site's members
 6. **listings** — runs `listings*.spec.ts` against the listings demo site (`e2e-listings-test-user.localhost:3000`), seeded from `fixtures/listings-demo/` with worker-encoded app paths (spaces and non-ASCII). `listings-screenshots.spec.ts` skips itself unless `LISTING_SCREENSHOTS` is set; CI captures it only on a manual `workflow_dispatch` run with `listing_screenshots: true` and uploads the `listing-screenshots` artifact. Check fixture changes locally first with `pnpm preview:listings:demo` (no database: renders every fixture URL through the real listing code)
 7. **site-roles** — runs `site-roles.spec.ts` on the dashboard host (`NEXT_PUBLIC_CLOUD_DOMAIN`, default `cloud.flowershow.local:3000`): editors cannot reach settings, members or analytics, nor invite, change roles or change settings through tRPC or REST; admins cannot change or remove other admins, set the custom domain or delete the site; the owner can demote an admin. Each test resets the roles site's members first (`resetRolesSiteMembers`)
-8. **teardown** — deletes seeded data (depends on chromium, custom-domain, password-protection, password-custom-domain, listings, and site-roles)
+8. **members-site** — runs `members-site.spec.ts` against the members-only site on its subdomain (`e2e-members-site-test-user.localhost:3000`): Premium, `privacyMode: 'MEMBERS'`, with a viewer and a commenter as members (`resetMembersSiteMembers`). Anonymous readers are sent to a **This site is private** sign-in page (no password, noindex, not in the sitemap); a signed-in non-member (the roles editor) confirms on cloud authorize and lands on the no-access page, which never shows the email; the viewer reads pages, raw files and privately cached images, cannot comment (**Ask for commenter access**) and is locked out on the next request after removal; the commenter's note carries the account name; the owner switches who can read and the gate follows. In order, in one worker
+9. **members-custom-domain** — runs `members-site-custom-domain.spec.ts` against the members-only site on its live custom domain (`e2e-members.flowershow.local:3000`): no redirect loop, a viewer signs in through the **Continue** confirm (a custom domain always asks), and a subdomain cookie does not open the custom domain
+10. **teardown** — deletes seeded data (depends on every browser project above)
 
 Using `--project=chromium --no-deps` skips the setup and teardown projects, running only the browser tests against whatever data is already in the DB.
 

@@ -50,7 +50,7 @@ jobs:
         # runs. The two custom-domain sites resolve via their own *.flowershow.local hosts
         # entries; subdomain sites use *.localhost (auto-resolved). Keep this in sync with the
         # local dev /etc/hosts.
-        run: echo "127.0.0.1 flowershow.local my.flowershow.local cloud.flowershow.local api.flowershow.local e2e-premium.flowershow.local e2e-password-premium.flowershow.local" | sudo tee -a /etc/hosts
+        run: echo "127.0.0.1 flowershow.local my.flowershow.local cloud.flowershow.local api.flowershow.local e2e-premium.flowershow.local e2e-password-premium.flowershow.local e2e-members.flowershow.local" | sudo tee -a /etc/hosts
 
       - name: Verify required hostnames resolve
         # Preflight guard: fail loud and early if a hostname the e2e run depends on is
@@ -64,6 +64,7 @@ jobs:
             my.flowershow.local              # NEXT_PUBLIC_ROOT_DOMAIN, hit by seed revalidateCache()
             e2e-premium.flowershow.local     # PREMIUM_SITE_CUSTOM_DOMAIN
             e2e-password-premium.flowershow.local  # PASSWORD_CUSTOM_DOMAIN_SITE
+            e2e-members.flowershow.local     # MEMBERS_CUSTOM_DOMAIN_SITE
           )
           missing=0
           for h in "${required[@]}"; do
