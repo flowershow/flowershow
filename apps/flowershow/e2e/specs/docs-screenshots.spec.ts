@@ -1,0 +1,67 @@
+// Opt-in real-UI screenshots for the docs and changelog (private sites and
+// roles): the dashboard Who can read control, the Members tab and the sign-in
+// page of a members-only site. Skipped unless DOCS_SCREENSHOTS is set; CI runs
+// it only from a manual workflow_dispatch with docs_screenshots: true.
+import { CLOUD, signInAs } from '../helpers/auth';
+import { expect, test } from '../helpers/fixtures';
+import {
+  MEMBERS_SITE,
+  resetMembersSiteMembers,
+  TEST_USER,
+} from '../helpers/seed';
+
+test.skip(!process.env.DOCS_SCREENSHOTS, 'set DOCS_SCREENSHOTS=1 to capture');
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const OUT = 'test-results/docs-screenshots';
+const SITE_PATH = `${CLOUD}/site/${MEMBERS_SITE.id}`;
+
+test.beforeEach(async () => {
+  await resetMembersSiteMembers([MEMBERS_SITE.id]);
+});
+
+test('who-can-read', async ({ page, context }) => {
+  await signInAs(context, TEST_USER);
+  await page.goto(`${SITE_PATH}/settings`);
+  const section = page.locator('form').filter({
+    has: page.getByText('Who can read', { exact: true }),
+  });
+  await expect(
+    section.getByRole('radio', { name: 'Only invited people' }),
+  ).toBeChecked();
+  await section.scrollIntoViewIfNeeded();
+  await page.waitForLoadState('networkidle');
+  const box = (await section.boundingBox())!;
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const pad = 24;
+  await page.screenshot({
+    path: `${OUT}/who-can-read.png`,
+    fullPage: true,
+    clip: {
+      x: Math.max(0, box.x - pad),
+      y: Math.max(0, box.y + scrollY - pad),
+      width: box.width + 2 * pad,
+      height: box.height + 2 * pad,
+    },
+  });
+});
+
+test('members-role-picker', async ({ page, context }) => {
+  await signInAs(context, TEST_USER);
+  await page.goto(`${SITE_PATH}/members`);
+  await expect(page.getByText('Invite someone')).toBeVisible();
+  await expect(
+    page.getByRole('combobox', { name: /^Role for / }).first(),
+  ).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.screenshot({ path: `${OUT}/members-role-picker.png` });
+});
+
+test('private-site-signin', async ({ page }) => {
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'This site is private' }),
+  ).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.screenshot({ path: `${OUT}/private-site-signin.png` });
+});

@@ -59,6 +59,8 @@ export default defineConfig({
         // Members-only sites run under their own projects below.
         '**/members-site.spec.ts',
         '**/members-site-custom-domain.spec.ts',
+        // Opt-in docs screenshots run under their own project below.
+        '**/docs-screenshots.spec.ts',
       ],
       dependencies: ['setup'],
     },
@@ -135,6 +137,16 @@ export default defineConfig({
       dependencies: ['setup'],
     },
     {
+      name: 'docs-screenshots',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: MEMBERS_SITE_BASE_URL,
+        basePath: '',
+      } as any,
+      testMatch: ['**/docs-screenshots.spec.ts'],
+      dependencies: ['setup'],
+    },
+    {
       name: 'listings',
       use: {
         ...devices['Desktop Chrome'],
@@ -165,6 +177,7 @@ export default defineConfig({
         'password-custom-domain',
         'members-site',
         'members-custom-domain',
+        'docs-screenshots',
         'listings',
         'site-roles',
       ],

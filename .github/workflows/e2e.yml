@@ -21,6 +21,10 @@ on:
         description: Also capture listing screenshots and upload them as an artifact
         type: boolean
         default: false
+      docs_screenshots:
+        description: Also capture docs screenshots (dashboard and private site) and upload them as an artifact
+        type: boolean
+        default: false
 
 jobs:
   e2e:
@@ -178,6 +182,22 @@ jobs:
         with:
           name: listing-screenshots
           path: apps/flowershow/test-results/listing-screenshots/
+
+      - name: Capture docs screenshots (opt-in)
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.docs_screenshots }}
+        working-directory: apps/flowershow
+        env:
+          CI: true
+          DOCS_SCREENSHOTS: "1"
+        # The main run's teardown project deleted the seeded data: re-seed, then capture
+        run: npx playwright test --project=setup && npx playwright test --project=docs-screenshots --no-deps docs-screenshots
+
+      - name: Upload docs screenshots
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.docs_screenshots }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-screenshots
+          path: apps/flowershow/test-results/docs-screenshots/
 
       - name: Collect debug logs
         if: ${{ !cancelled() }}
