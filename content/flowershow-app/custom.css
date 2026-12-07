@@ -1855,8 +1855,8 @@
 @media (max-width: 520px) { .fs-root .hero-play { width: 60px; height: 60px; } .fs-root .hero-play svg { width: 27px; height: 27px; } }
 @media (max-width: 520px) { .fs-root .hero-stats > * { padding-right: 0; margin-right: 20px; border-right: 0; } }
 
-/* Below 1180px the navbar has no room for the count */
-@media (min-width: 1180px) {
+/* Below 1280px the navbar has no room for the count */
+@media (min-width: 1280px) {
   .site-navbar-social-link[href="https://github.com/flowershow/flowershow"] { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
   .site-navbar-social-link[href="https://github.com/flowershow/flowershow"]::after {
     content: "1.1k ↗"; content: "1.1k ↗" / "GitHub, 1.1k stars";
