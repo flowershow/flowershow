@@ -3,6 +3,8 @@ title: Getting Started — From Obsidian
 description: Publish directly from your Obsidian vault — no GitHub account needed.
 ---
 
+New here? See [what Flowershow does for Obsidian](/obsidian), with a demo and example vaults.
+
 1. Sign up at [cloud.flowershow.app](https://cloud.flowershow.app/) and click **New Site**. Pick a name, e.g. `my-notes`.
 2. In Obsidian, open **Settings > Community Plugins**, search "Flowershow", install and enable it
 3. Go to [cloud.flowershow.app/tokens](https://cloud.flowershow.app/tokens) and create a Personal Access Token

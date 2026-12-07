@@ -96,6 +96,8 @@ if [ -w "$INSTALL_DIR" ]; then
   mv "$TMP_DIR/$BINARY" "$INSTALL_DIR/$BINARY"
 else
   echo "Installing to $INSTALL_DIR (requires sudo)..."
+  # A clean Apple Silicon Mac has no /usr/local/bin.
+  sudo mkdir -p "$INSTALL_DIR"
   sudo mv "$TMP_DIR/$BINARY" "$INSTALL_DIR/$BINARY"
 fi
 
@@ -115,4 +117,5 @@ case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *) echo "Note: $INSTALL_DIR is not on your PATH. Add it, e.g. export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
 esac
-echo "Run 'fl login' to get started."
+echo "Try it without an account: fl --anon ./my-folder"
+echo "Or run 'fl login' to publish to your account."

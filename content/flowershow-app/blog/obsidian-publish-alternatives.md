@@ -43,7 +43,6 @@ A cloud platform that turns your markdown into an elegant website. Publish from 
 
 ### Cons
 
-- Missing graph view of note linkages
 - No dataview support
 
 ## Obsidian Publish
@@ -71,7 +70,7 @@ The official obsidian publish plugin.
 
 ### Cons
 
-- costly ($20/month or $198/year) and no self-hosting option
+- paid only ($8/month per site billed yearly, $10 monthly) and no self-hosting option
 - not very customizable: you can use community themes (same as for desktop app) and tweak them or create your own
 - not website-like look, just like an online version of Obsidian
 - no dataview support

@@ -3,6 +3,8 @@ title: Getting Started — From GitHub
 description: Push to a repo, your site updates automatically.
 ---
 
+New here? See [what publishing from GitHub gives you](/github).
+
 1. Go to [cloud.flowershow.app](https://cloud.flowershow.app/) and sign in with your GitHub account
 2. Click **New Site** and give your site a name
 3. Select **Sync with GitHub**, then choose your repository and branch

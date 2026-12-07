@@ -49,19 +49,19 @@
         "name": "Workflows",
         "links": [
           {
-            "href": "/docs/getting-started/from-obsidian",
+            "href": "/obsidian",
             "name": "Publish from Obsidian"
           },
           {
-            "href": "/docs/getting-started/from-github",
+            "href": "/github",
             "name": "Publish from GitHub"
           },
           {
-            "href": "/docs/reference/cli",
+            "href": "/cli",
             "name": "Publish from terminal (CLI)"
           },
           {
-            "href": "/docs/agents",
+            "href": "/ai",
             "name": "Publish with AI"
           },
           {
@@ -126,7 +126,7 @@
             "name": "Changelog"
           },
           {
-            "href": "/docs/reference/cli",
+            "href": "/cli",
             "name": "Publish CLI"
           },
           {
@@ -393,38 +393,39 @@
     },
     {
       "from": "/publish",
-      "to": "/docs/reference/cli",
-      "permanent": true
-    },
-    {
-      "from": "/ai",
-      "to": "/docs/agents",
-      "permanent": true
+      "to": "/cli"
     },
     {
       "from": "/uses/obsidian",
-      "to": "/docs/getting-started/from-obsidian",
-      "permanent": true
-    },
-    {
-      "from": "/cli",
-      "to": "/docs/reference/cli",
+      "to": "/obsidian",
       "permanent": true
     },
     {
       "from": "/publish-obsidian",
-      "to": "/docs/getting-started/from-obsidian",
+      "to": "/obsidian",
       "permanent": true
+    },
+    {
+      "from": "/publish-with-obsidian",
+      "to": "/obsidian"
     },
     {
       "from": "/publish-github",
-      "to": "/docs/getting-started/from-github",
+      "to": "/github",
       "permanent": true
     },
     {
+      "from": "/agents",
+      "to": "/ai"
+    },
+    {
       "from": "/publish-with-ai",
-      "to": "/docs/agents",
+      "to": "/ai",
       "permanent": true
+    },
+    {
+      "from": "/install.sh",
+      "to": "https://raw.githubusercontent.com/flowershow/flowershow/main/apps/cli/install.sh"
     },
     {
       "from": "/docs/analytics",
