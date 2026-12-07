@@ -139,6 +139,23 @@ const ROLES_MEMBERS: ReadonlyArray<{
   { user: ROLES_EDITOR, role: SiteMemberRole.EDITOR },
 ];
 
+// Members of the two password sites (password-protection*.spec.ts): the roles
+// editor on both, so a signed-in member reads without the password. Both
+// sites are Premium, so the role is not lapsed. ROLES_ADMIN_2 is a member of
+// ROLES_SITE only: the "signed in, not a member" account.
+const PASSWORD_SITE_MEMBERS: ReadonlyArray<{
+  siteId: string;
+  user: typeof ROLES_ADMIN;
+  role: SiteMemberRole;
+}> = [
+  { siteId: PASSWORD_SITE.id, user: ROLES_EDITOR, role: SiteMemberRole.EDITOR },
+  {
+    siteId: PASSWORD_CUSTOM_DOMAIN_SITE.id,
+    user: ROLES_EDITOR,
+    role: SiteMemberRole.EDITOR,
+  },
+];
+
 // Personal access tokens (plaintext; only the SHA-256 hash is stored, as
 // lib/cli-auth.ts hashToken does) for REST calls as the roles site's editor and
 // first admin. Annotation settings over REST accept a bearer token or the
@@ -178,6 +195,23 @@ export async function resetRolesSiteMembers(): Promise<void> {
     where: { id: ROLES_SITE.id },
     data: { customDomain: null, configJson: { annotations: true } },
   });
+  await resetPasswordSiteMembers();
+}
+
+/**
+ * Put back the password sites' members (the roles editor on both). Run before
+ * each signed-in password-site test; touches nothing on the roles site, so it
+ * can run alongside the site-roles spec.
+ */
+export async function resetPasswordSiteMembers(): Promise<void> {
+  const db = getPrisma();
+  for (const { siteId, user, role } of PASSWORD_SITE_MEMBERS) {
+    await db.siteMember.upsert({
+      where: { siteId_userId: { siteId, userId: user.id } },
+      create: { siteId, userId: user.id, role },
+      update: { role },
+    });
+  }
 }
 
 // --- Prisma ---
@@ -628,6 +662,8 @@ export async function seed(): Promise<void> {
       subdomain: `${PREMIUM_SITE.projectName}-${TEST_USER.username}`,
       userId: TEST_USER.id,
       customDomain: PREMIUM_SITE.customDomain,
+      // Live: the domain already reaches us.
+      customDomainLiveAt: new Date(),
       plan: Plan.PREMIUM,
       enableRss: true,
       configJson: { annotations: true },
@@ -636,13 +672,14 @@ export async function seed(): Promise<void> {
       projectName: PREMIUM_SITE.projectName,
       subdomain: `${PREMIUM_SITE.projectName}-${TEST_USER.username}`,
       customDomain: PREMIUM_SITE.customDomain,
+      customDomainLiveAt: new Date(),
       plan: Plan.PREMIUM,
       enableRss: true,
       configJson: { annotations: true },
     },
   });
 
-  // 4. Upsert Password Site
+  // 4. Upsert Password Site (Premium, so its members are not lapsed)
   const accessPasswordHash = await bcrypt.hash(PASSWORD_SITE_PASSWORD, 10);
   await db.site.upsert({
     where: { id: PASSWORD_SITE.id },
@@ -651,6 +688,7 @@ export async function seed(): Promise<void> {
       projectName: PASSWORD_SITE.projectName,
       subdomain: PASSWORD_SITE_SUBDOMAIN,
       userId: TEST_USER.id,
+      plan: Plan.PREMIUM,
       privacyMode: 'PASSWORD',
       accessPasswordHash,
       tokenVersion: 1,
@@ -659,6 +697,7 @@ export async function seed(): Promise<void> {
     update: {
       projectName: PASSWORD_SITE.projectName,
       subdomain: PASSWORD_SITE_SUBDOMAIN,
+      plan: Plan.PREMIUM,
       privacyMode: 'PASSWORD',
       accessPasswordHash,
       tokenVersion: 1,
@@ -667,7 +706,9 @@ export async function seed(): Promise<void> {
   });
 
   // 5. Upsert Password + Custom Domain Site (regression fixture for the
-  //    redirect loop fixed in 04b2128c: PASSWORD + PREMIUM + customDomain)
+  //    redirect loop fixed in 04b2128c: PASSWORD + PREMIUM + customDomain).
+  //    The domain is not live (added while the site was restricted): the
+  //    first request through it, `/_login`, marks it live.
   await db.site.upsert({
     where: { id: PASSWORD_CUSTOM_DOMAIN_SITE.id },
     create: {
@@ -676,6 +717,7 @@ export async function seed(): Promise<void> {
       subdomain: PASSWORD_CUSTOM_DOMAIN_SITE_SUBDOMAIN,
       userId: TEST_USER.id,
       customDomain: PASSWORD_CUSTOM_DOMAIN_SITE.customDomain,
+      customDomainLiveAt: null,
       plan: Plan.PREMIUM,
       privacyMode: 'PASSWORD',
       accessPasswordHash,
@@ -685,6 +727,7 @@ export async function seed(): Promise<void> {
       projectName: PASSWORD_CUSTOM_DOMAIN_SITE.projectName,
       subdomain: PASSWORD_CUSTOM_DOMAIN_SITE_SUBDOMAIN,
       customDomain: PASSWORD_CUSTOM_DOMAIN_SITE.customDomain,
+      customDomainLiveAt: null,
       plan: Plan.PREMIUM,
       privacyMode: 'PASSWORD',
       accessPasswordHash,

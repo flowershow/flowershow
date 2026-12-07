@@ -1,8 +1,42 @@
+import type { Page } from '@playwright/test';
+import { signInAs } from '../helpers/auth';
 import { expect, test } from '../helpers/fixtures';
 import {
+  getPrisma,
+  PASSWORD_CUSTOM_DOMAIN_SITE,
   PASSWORD_CUSTOM_DOMAIN_SITE_BASE_URL,
   PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN,
+  ROLES_ADMIN_2,
+  ROLES_EDITOR,
+  resetPasswordSiteMembers,
 } from '../helpers/seed';
+
+// In order, in one worker: the signed-in tests reset and read the site's
+// `customDomainLiveAt` and members, which other tests here change too (any
+// `/_login` on the custom domain marks the domain live).
+test.describe.configure({ mode: 'default' });
+
+const SIGNIN_LINK = { name: 'Sign in', exact: true } as const;
+
+/**
+ * Sign in to the site on the current project's host the way a reader does:
+ * open the password page, then follow its **Sign in** link through the
+ * handshake (site host -> cloud authorize -> back to this host's callback ->
+ * `return`). `page.goto` waits for the whole redirect chain. On the custom
+ * domain, the password page is also what marks the domain live, which
+ * authorize needs before it sends a code back there.
+ */
+async function signInThroughPasswordPage(page: Page) {
+  await page.goto('/_login');
+  const href = await page.getByRole('link', SIGNIN_LINK).getAttribute('href');
+  expect(href).toMatch(/^\/_flowershow\/site\/signin\?return=/);
+  await page.goto(href as string);
+}
+
+function siteCookie(cookies: Array<{ name: string }>) {
+  // `__Host-fs_site_owner` over https, `fs_site_owner` in plain-http dev.
+  return cookies.find((c) => /(^|-)fs_site_owner$/.test(c.name));
+}
 
 // Regression tests for the custom-domain login redirect loop fixed in 04b2128c.
 //
@@ -81,5 +115,168 @@ test.describe('Password-protected site with a custom domain', () => {
     const url = new URL(page.url());
     expect(url.host).toBe(PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN);
     expect(url.pathname).toBe('/_login');
+  });
+});
+
+// Signing in with a Flowershow account instead of the password (private sites
+// PR 2a). The handshake runs for real: site host -> cloud authorize -> back to
+// the host where it started. ROLES_EDITOR is an editor of this site;
+// ROLES_ADMIN_2 is signed in but not a member.
+test.describe('signed-in members', () => {
+  const customDomainHost = PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN;
+  const subdomainHost = new URL(PASSWORD_CUSTOM_DOMAIN_SITE_BASE_URL).host;
+
+  test.beforeEach(async () => {
+    await resetPasswordSiteMembers();
+  });
+
+  async function customDomainLiveAt() {
+    const site = await getPrisma().site.findUnique({
+      where: { id: PASSWORD_CUSTOM_DOMAIN_SITE.id },
+      select: { customDomainLiveAt: true },
+    });
+    return site?.customDomainLiveAt ?? null;
+  }
+
+  test('an editor signs in on a custom domain that is not yet live and reads without the password', async ({
+    page,
+    context,
+  }) => {
+    // A domain added while the site was restricted: nothing has reached the
+    // site through it yet.
+    await getPrisma().site.update({
+      where: { id: PASSWORD_CUSTOM_DOMAIN_SITE.id },
+      data: { customDomainLiveAt: null },
+    });
+    await signInAs(context, ROLES_EDITOR);
+
+    // Not live: authorize never sends a code to it (its DNS may point
+    // anywhere); the callback would go to the subdomain instead.
+    const signin = await page.request.get(
+      '/_flowershow/site/signin?return=%2F',
+      { maxRedirects: 0 },
+    );
+    expect(signin.status()).toBe(302);
+    const authorize = await page.request.get(signin.headers()['location'], {
+      maxRedirects: 0,
+    });
+    expect(authorize.status()).toBe(302);
+    expect(new URL(authorize.headers()['location']).host).toBe(subdomainHost);
+
+    // A reader's first request through the domain is the password page, and
+    // that marks the domain live.
+    await page.goto('/');
+    expect(new URL(page.url()).pathname).toBe('/_login');
+    expect(await customDomainLiveAt()).not.toBeNull();
+
+    // Now **Sign in** comes back here, not to the subdomain.
+    await signInThroughPasswordPage(page);
+    const url = new URL(page.url());
+    expect(url.host).toBe(customDomainHost);
+    expect(url.pathname).toBe('/');
+    expect((await page.request.get('/basic-syntax.md')).status()).toBe(200);
+  });
+
+  test('a subdomain cookie reads on the subdomain and not on the custom domain', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, ROLES_EDITOR);
+    // Return to a raw file: a page on the subdomain of a site whose custom
+    // domain is live redirects to the custom domain.
+    const res = await page.goto(
+      `${PASSWORD_CUSTOM_DOMAIN_SITE_BASE_URL}/_flowershow/site/signin?return=%2Fbasic-syntax.md`,
+    );
+    expect(new URL(page.url()).host).toBe(subdomainHost);
+    expect(res?.status()).toBe(200);
+    expect(
+      siteCookie(await context.cookies(PASSWORD_CUSTOM_DOMAIN_SITE_BASE_URL)),
+    ).toBeDefined();
+    expect(
+      (
+        await page.request.get(
+          `${PASSWORD_CUSTOM_DOMAIN_SITE_BASE_URL}/basic-syntax.md`,
+        )
+      ).status(),
+    ).toBe(200);
+
+    // The cookie is host-only: the custom domain still asks for a password.
+    expect(
+      siteCookie(await context.cookies(`http://${customDomainHost}`)),
+    ).toBeUndefined();
+    await page.goto('/');
+    const url = new URL(page.url());
+    expect(url.host).toBe(customDomainHost);
+    expect(url.pathname).toBe('/_login');
+  });
+
+  test('is locked out on the next request after removal', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, ROLES_EDITOR);
+    await signInThroughPasswordPage(page);
+    expect(new URL(page.url()).pathname).toBe('/');
+
+    await getPrisma().siteMember.delete({
+      where: {
+        siteId_userId: {
+          siteId: PASSWORD_CUSTOM_DOMAIN_SITE.id,
+          userId: ROLES_EDITOR.id,
+        },
+      },
+    });
+
+    // Same cookie, no role: the role is derived per request, never stored.
+    await page.goto('/');
+    expect(new URL(page.url()).pathname).toBe('/_login');
+    expect(
+      (
+        await page.request.get(
+          `/api/raw/_domain/${customDomainHost}/basic-syntax.md`,
+        )
+      ).status(),
+    ).toBe(401);
+  });
+
+  test('a signed-in non-member gets a cookie, no access, and is told so', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, ROLES_ADMIN_2);
+    await signInThroughPasswordPage(page);
+
+    // The handshake completed and set the identity cookie on this host ...
+    expect(
+      siteCookie(await context.cookies(`http://${customDomainHost}`)),
+    ).toBeDefined();
+    // ... but the account cannot read the site: back on the password page.
+    const url = new URL(page.url());
+    expect(url.host).toBe(customDomainHost);
+    expect(url.pathname).toBe('/_login');
+    await expect(
+      page.getByText(`Signed in as ${ROLES_ADMIN_2.email}`),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Use a different account' }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', SIGNIN_LINK)).toHaveCount(0);
+    expect(
+      (
+        await page.request.get(
+          `/api/raw/_domain/${customDomainHost}/basic-syntax.md`,
+        )
+      ).status(),
+    ).toBe(401);
+  });
+
+  test('the password page offers Sign in with a safe return', async ({
+    page,
+  }) => {
+    await page.goto('/_login?returnTo=https%3A%2F%2Fevil.example%2F');
+    await expect(page.getByRole('link', SIGNIN_LINK)).toHaveAttribute(
+      'href',
+      /^\/_flowershow\/site\/signin\?return=%2F$/,
+    );
   });
 });
