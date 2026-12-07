@@ -3,12 +3,8 @@ import { siteAuthzSelect } from '@/lib/site-authz';
 import prisma from '@/server/db';
 import type { PageInfo } from './dto';
 import { isMembersOnly } from '@/lib/privacy-mode';
-import {
-  accountAuthorName,
-  authorizeVisitorComment,
-  errorResponse,
-  siteManagerId,
-} from './http';
+import { accountAuthorName } from './author-name';
+import { authorizeVisitorComment, errorResponse, siteManagerId } from './http';
 import { annotationSiteSelect, loadCurrentPages, openPage } from './server';
 
 /**
@@ -75,7 +71,7 @@ export async function authorizeAnnotationWrite(
     );
   }
   if (isMembersOnly(site.privacyMode)) {
-    const authorName = await accountAuthorName(managerId);
+    const authorName = await accountAuthorName(prisma, managerId);
     return { annotation, page, isOwner, authorName };
   }
   return { annotation, page, isOwner };

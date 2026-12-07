@@ -11,6 +11,8 @@ import {
   readOwnerCookie,
 } from '@/lib/site-owner-session';
 import { getSiteViewer } from '@/lib/site-viewer';
+import { accountAuthorName } from './author-name';
+import { ASK_FOR_COMMENTER_ACCESS } from './copy';
 import prisma from '@/server/db';
 
 export function errorResponse(status: number, error: string, message: string) {
@@ -182,9 +184,6 @@ async function authorizeSiteManagerCookie<
   return { site: loaded.site, userId };
 }
 
-/** Copy for a reader who may read a members-only site but not comment on it. */
-export const ASK_FOR_COMMENTER_ACCESS = 'Ask for commenter access';
-
 /**
  * Members-only sites: the signed-in commenter (or above) behind a visitor
  * write, with the name to store on it (the account's name, else its username;
@@ -216,7 +215,7 @@ export async function authorizeVisitorComment(
     return {
       response: errorResponse(403, 'forbidden', 'Cross-origin request'),
     };
-  const authorName = await accountAuthorName(viewer.userId);
+  const authorName = await accountAuthorName(prisma, viewer.userId);
   if (authorName === null)
     return {
       response: errorResponse(
@@ -226,22 +225,6 @@ export async function authorizeVisitorComment(
       ),
     };
   return { authorName };
-}
-
-/**
- * The name a members-only site shows on an account's notes, replies and
- * resolves: the account's name, else its username (never the email), capped
- * at the annotation name limit. Null if the account no longer exists.
- */
-export async function accountAuthorName(
-  userId: string,
-): Promise<string | null> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { name: true, username: true },
-  });
-  if (!user) return null;
-  return (user.name?.trim() || user.username).slice(0, ANNOTATION_LIMITS.name);
 }
 
 /**

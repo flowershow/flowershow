@@ -685,6 +685,25 @@ describe('PageAnnotations', () => {
     expect(screen.queryByText('Ask for commenter access')).toBeNull();
   });
 
+  it('members-only site: a failed /me is unknown, not a viewer: no ask text and no composer', async () => {
+    const root = mountContent();
+    ownerMe.mockImplementation(() => jsonResponse({}, 500));
+    apiFetch.mockReturnValueOnce(jsonResponse({ annotations: [annotation()] }));
+    renderOverlay({ membersOnly: true });
+    await waitFor(() => expect(ownerMe).toHaveBeenCalled());
+    await screen.findByRole('button', { name: 'Show comments' });
+    expect(screen.queryByText('Ask for commenter access')).toBeNull();
+    expect(screen.getByText('Select text to comment')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show comments' }));
+    const panel = screen.getByRole('complementary', { name: 'Comments' });
+    for (const name of ['Reply', 'Resolve'])
+      expect(within(panel).queryByRole('button', { name })).toBeNull();
+    select(root);
+    const comment = await screen.findByRole('button', { name: 'Comment' });
+    expect(comment).toBeDisabled();
+    expect(comment).not.toHaveAttribute('title');
+  });
+
   it('warns up front when a long selection will be clamped', async () => {
     const root = mountContent(`<p>${'x'.repeat(1100)}</p>`);
     apiFetch.mockReturnValueOnce(jsonResponse({ annotations: [] }));

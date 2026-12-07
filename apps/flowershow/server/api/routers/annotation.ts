@@ -1,6 +1,7 @@
 import { canPublishToSite, siteAuthzSelect } from '@/lib/site-authz';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import { moderatorResolvedBy } from '@/lib/annotations/author-name';
 import { applyAnnotationsBulk } from '@/lib/annotations/bulk';
 import { toAnnotationDto } from '@/lib/annotations/dto';
 import { loadCurrentPages } from '@/lib/annotations/server';
@@ -35,7 +36,9 @@ async function managedAnnotation(ctx: Ctx, id: string) {
     select: {
       id: true,
       siteId: true,
-      site: { select: siteAuthzSelect(ctx.session.user.id) },
+      site: {
+        select: { privacyMode: true, ...siteAuthzSelect(ctx.session.user.id) },
+      },
     },
   });
   if (!annotation || !canPublishToSite(ctx.session.user.id, annotation.site)) {
@@ -71,10 +74,19 @@ export const annotationRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const annotation = await managedAnnotation(ctx, input.id);
-      const count = await applyAnnotationsBulk(ctx.db, annotation.siteId, {
-        action: input.status === 'resolved' ? 'resolve' : 'reopen',
-        ids: [annotation.id],
-      });
+      const resolved = input.status === 'resolved';
+      const count = await applyAnnotationsBulk(
+        ctx.db,
+        annotation.siteId,
+        { action: resolved ? 'resolve' : 'reopen', ids: [annotation.id] },
+        resolved
+          ? await moderatorResolvedBy(
+              ctx.db,
+              annotation.site,
+              ctx.session.user.id,
+            )
+          : null,
+      );
       return { count };
     }),
 

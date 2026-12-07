@@ -26,11 +26,8 @@ import {
 } from '@/lib/annotations/anchoring';
 import { ANNOTATION_LIMITS } from '@/lib/annotations/limits';
 import { CommentItem, truncate } from './comment-item';
-import {
-  ASK_FOR_COMMENTER_ACCESS,
-  CommentsBar,
-  PANEL_ID,
-} from './comments-bar';
+import { ASK_FOR_COMMENTER_ACCESS } from '@/lib/annotations/copy';
+import { CommentsBar, PANEL_ID } from './comments-bar';
 import '@/styles/annotations.css';
 
 const NAME_STORAGE_KEY = 'fs-annotator-name';
@@ -214,6 +211,8 @@ export default function PageAnnotations({
   const [canComment, setCanComment] = useState<boolean | null>(null);
   /** Members-only site, not (yet) known to be a commenter: no writing (fails closed until `/me` answers). */
   const readOnly = membersOnly && canComment !== true;
+  /** Members-only viewer, as `/me` said: tell them to ask (never on an unknown answer). */
+  const askForAccess = membersOnly && canComment === false;
   /** Members-only commenter: the server names the note from the account, so no name field. */
   const accountNamed = membersOnly && canComment === true;
   const [ownerError, setOwnerError] = useState<string | null>(null);
@@ -309,7 +308,9 @@ export default function PageAnnotations({
       .then((data) => {
         if (cancelled) return;
         setIsOwner(data?.isOwner === true);
-        setCanComment(data?.canComment === true);
+        // A failed or malformed answer is "unknown", not "viewer": no ask text, no composer.
+        if (typeof data?.canComment === 'boolean')
+          setCanComment(data.canComment);
       })
       .catch(() => {});
     return () => {
@@ -739,7 +740,7 @@ export default function PageAnnotations({
         style={fixedNavHeight ? { marginTop: fixedNavHeight } : undefined}
         isOwner={isOwner}
         // Only once `/me` says so, so a commenter never sees it flash.
-        canComment={!(membersOnly && canComment === false)}
+        canComment={!askForAccess}
       />
       {mounted &&
         createPortal(
@@ -762,7 +763,7 @@ export default function PageAnnotations({
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={startDraft}
                 disabled={readOnly}
-                title={readOnly ? ASK_FOR_COMMENTER_ACCESS : undefined}
+                title={askForAccess ? ASK_FOR_COMMENTER_ACCESS : undefined}
               >
                 Comment
               </button>
@@ -886,7 +887,7 @@ export default function PageAnnotations({
                   )}
                   {!draft && annotations.length === 0 && (
                     <p className="fs-annotations-empty">
-                      {readOnly
+                      {askForAccess
                         ? `Only commenters can leave notes here. ${ASK_FOR_COMMENTER_ACCESS}.`
                         : membersOnly
                           ? 'Select text on the page and choose “Comment” to leave one. Everyone who can read this site can see comments.'

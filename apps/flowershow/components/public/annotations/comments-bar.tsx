@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from 'react';
+import { ASK_FOR_COMMENTER_ACCESS } from '@/lib/annotations/copy';
 
 export const PANEL_ID = 'fs-annotations-panel';
 
@@ -14,9 +15,6 @@ export interface CommentsBarProps {
   /** False for a members-only site's viewer: the hint asks for commenter access instead. */
   canComment?: boolean;
 }
-
-/** Shown to a members-only site's viewers wherever they would comment. */
-export const ASK_FOR_COMMENTER_ACCESS = 'Ask for commenter access';
 
 /**
  * Slim bar under the site navbar: tells a reader the page is open for comments,

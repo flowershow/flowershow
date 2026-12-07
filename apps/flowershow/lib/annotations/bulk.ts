@@ -2,7 +2,11 @@ import type { AnnotationsBulkRequest } from '@flowershow/api-contract';
 import type { PrismaClient } from '@prisma/client';
 import { normalizeAnnotationPath } from './dto';
 
-/** Owner-only resolve / reopen / delete, scoped to one site. Shared by the REST bulk route and tRPC. */
+/**
+ * Owner-only resolve / reopen / delete, scoped to one site. Shared by the REST
+ * bulk route and tRPC. `resolvedBy` is recorded on resolve (see
+ * `moderatorResolvedBy`: the actor's account name on members-only sites).
+ */
 export async function applyAnnotationsBulk(
   db: Pick<PrismaClient, 'annotation'>,
   siteId: string,
@@ -11,6 +15,7 @@ export async function applyAnnotationsBulk(
     ids,
     path,
   }: Pick<AnnotationsBulkRequest, 'action' | 'ids' | 'path'>,
+  resolvedBy: string | null = null,
 ): Promise<number> {
   const where = {
     siteId,
@@ -23,7 +28,7 @@ export async function applyAnnotationsBulk(
     return (
       await db.annotation.updateMany({
         where: { ...where, status: 'open' },
-        data: { status: 'resolved', resolvedAt: new Date(), resolvedBy: null },
+        data: { status: 'resolved', resolvedAt: new Date(), resolvedBy },
       })
     ).count;
   }

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,7 +33,10 @@ vi.mock('@/server/db', () => ({
   },
 }));
 
+import { SignJWT } from 'jose';
 import { validateAccessToken } from '@/lib/cli-auth';
+import { SITE_ACCESS_COOKIE_NAME } from '@/lib/const';
+import { siteKeyBytes } from '@/lib/site-hmac-key';
 import { fetchFile } from '@/lib/content-store';
 import PostHogClient from '@/lib/server-posthog';
 import { getSiteViewer } from '@/lib/site-viewer';
@@ -230,6 +234,59 @@ describe('GET (visitor)', () => {
         },
       }),
     );
+  });
+});
+
+describe('GET (members-only site)', () => {
+  /** A genuine visitor-password cookie for site-1 at tokenVersion 0. */
+  const visitorCookie = async () => {
+    const token = await new SignJWT({ sid: 'site-1', ver: 0 })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setAudience('site-1')
+      .setExpirationTime('1h')
+      .sign(await siteKeyBytes('site-1', 0));
+    return `${SITE_ACCESS_COOKIE_NAME('site-1')}=${token}`;
+  };
+  const read = (headers: Record<string, string> = {}) =>
+    GET(getReq('?path=notes/draft.md', { ...SITE_HOST, ...headers }), params());
+
+  it('MEMBERS: anonymous, a cookie with no role and a visitor-password cookie get 404; a viewer gets 200', async () => {
+    siteFind.mockResolvedValue(MEMBERS_SITE);
+
+    viewerMock.mockResolvedValue(null);
+    expect((await read()).status).toBe(404);
+    expect(annFindMany).not.toHaveBeenCalled();
+
+    viewerMock.mockResolvedValue({ userId: 'u-9', role: null });
+    expect((await read()).status).toBe(404);
+
+    // The same cookie admits on a PASSWORD site, so it is genuine; MEMBERS ignores it.
+    const cookie = await visitorCookie();
+    viewerMock.mockResolvedValue(null);
+    siteFind.mockResolvedValueOnce({ ...SITE, privacyMode: 'PASSWORD' });
+    expect((await read({ cookie })).status).toBe(200);
+    annFindMany.mockClear();
+    expect((await read({ cookie })).status).toBe(404);
+    expect(annFindMany).not.toHaveBeenCalled();
+
+    viewerMock.mockResolvedValue({ userId: 'u-1', role: 'viewer' });
+    const viewer = await read();
+    expect(viewer.status).toBe(200);
+    expect((await viewer.json()).annotations).toHaveLength(1);
+  });
+
+  it('MEMBERS: a commenter’s bearer token is refused (403): listing every note needs publish', async () => {
+    validateToken.mockResolvedValue({ userId: 'c-1' });
+    siteFind.mockResolvedValue({
+      ...MEMBERS_SITE,
+      members: [{ userId: 'c-1', role: 'COMMENTER' }],
+    });
+    const res = await GET(
+      getReq('', { authorization: 'Bearer fs_pat_x' }),
+      params(),
+    );
+    expect(res.status).toBe(403);
+    expect(annFindMany).not.toHaveBeenCalled();
   });
 });
 
