@@ -53,8 +53,8 @@ function sourceFiles(roots: string[]): string[] {
 // itself is checked in exactly these files, and only this many times each.
 const PASSWORD_LITERAL_ALLOWED: Record<string, number> = {
   'app/api/sites/id/[siteId]/login/route.ts': 1,
-  'server/api/routers/site.ts': 0, // sets privacyMode, no comparison today
-  'components/dashboard/form/site-password-form.tsx': 5,
+  'server/api/routers/site.ts': 2, // setReadAccess: hash required, hash kept only on PASSWORD
+  'components/dashboard/form/read-access-form.tsx': 2, // password field shown, required
   'lib/site-access.ts': 1,
   'app/(public)/site/[user]/[project]/layout.tsx': 1, // logout button only
   'lib/privacy-mode.ts': 0,

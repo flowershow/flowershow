@@ -5,8 +5,8 @@ import Form from '@/components/dashboard/form';
 import DeleteSiteForm from '@/components/dashboard/form/delete-site-form';
 import GitHubConnectionForm from '@/components/dashboard/form/github-connection-form';
 import ImageUploadForm from '@/components/dashboard/form/image-upload-form';
+import ReadAccessForm from '@/components/dashboard/form/read-access-form';
 import RepoAccessLostForm from '@/components/dashboard/form/repo-access-lost-form';
-import SitePasswordProtectionForm from '@/components/dashboard/form/site-password-form';
 import JsonForm from '@/components/dashboard/json-form';
 import SettingsNav from '@/components/dashboard/settings-nav';
 import { accountPlansEnabled } from '@/lib/account-plans';
@@ -1297,9 +1297,12 @@ export default async function SiteSettingsPage(props: {
               handleSubmit={updateSite}
             />
           )}
-          <SitePasswordProtectionForm
-            disabled={!isFeatureEnabled(Feature.PasswordProtection, site)}
+          <ReadAccessForm
             siteId={site.id}
+            features={{
+              password: isFeatureEnabled(Feature.PasswordProtection, site),
+              invited: isFeatureEnabled(Feature.InvitedReaders, site),
+            }}
           />
         </section>
 

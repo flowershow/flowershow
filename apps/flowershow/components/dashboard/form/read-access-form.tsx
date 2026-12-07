@@ -1,0 +1,200 @@
+'use client';
+import clsx from 'clsx';
+import { ExternalLinkIcon } from 'lucide-react';
+import { signOut } from 'next-auth/react';
+import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import LoadingDots from '@/components/icons/loading-dots';
+import { isMembersOnly } from '@/lib/privacy-mode';
+import { api } from '@/trpc/react';
+import { PasswordInput } from '../password-input';
+
+type ReadMode = 'PUBLIC' | 'PASSWORD' | 'MEMBERS';
+
+const PASSWORD_PATTERN = /^(?=.{8,128}$)[!-~](?:[ -~]*[!-~])?$/;
+
+/**
+ * The Who can read control. The server (`site.setReadAccess`) enforces the
+ * role and the plan; this only renders. An unpaid site may always pick
+ * Anyone, so a site restricted before Premium lapsed can still be opened.
+ */
+export default function ReadAccessForm({
+  siteId,
+  features,
+}: {
+  siteId: string;
+  features: { password: boolean; invited: boolean };
+}) {
+  const {
+    data: site,
+    isLoading: isLoadingData,
+    refetch,
+  } = api.site.getById.useQuery({ id: siteId });
+
+  const dbMode = site?.privacyMode as ReadMode | undefined;
+  const [mode, setMode] = useState<ReadMode>('PUBLIC');
+  const [newPassword, setNewPassword] = useState('');
+
+  useEffect(() => {
+    if (dbMode) setMode(dbMode);
+  }, [dbMode]);
+
+  const showPassword = mode === 'PASSWORD';
+  // A stored hash exists only while the site is on the password, so any
+  // switch to it needs a new one.
+  const passwordRequired = showPassword && dbMode !== 'PASSWORD';
+
+  const passwordIsValid = useMemo(
+    () => PASSWORD_PATTERN.test(newPassword),
+    [newPassword],
+  );
+
+  const setReadAccess = api.site.setReadAccess.useMutation({
+    onSuccess: async () => {
+      toast.success('Who can read updated.');
+      setNewPassword('');
+      await refetch();
+    },
+    onError: (error) => {
+      toast.error(error.message);
+      if ((error as any).data?.code === 'UNAUTHORIZED') {
+        setTimeout(() => signOut(), 3000);
+      }
+    },
+  });
+
+  const pending = isLoadingData || setReadAccess.isLoading;
+  const changed = !!dbMode && mode !== dbMode;
+  const canSave = changed || (showPassword && passwordIsValid);
+  const options: Array<{
+    value: ReadMode;
+    label: string;
+    disabled: boolean;
+  }> = [
+    { value: 'PUBLIC', label: 'Anyone', disabled: false },
+    {
+      value: 'PASSWORD',
+      label: 'Anyone with the password',
+      disabled: !features.password,
+    },
+    {
+      value: 'MEMBERS',
+      label: 'Only invited people',
+      disabled: !features.invited,
+    },
+  ];
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!site) return;
+
+    if (showPassword && (passwordRequired || newPassword) && !passwordIsValid) {
+      toast.error(
+        'Set a valid password first (8–128 characters, no leading/trailing spaces).',
+      );
+      return;
+    }
+    setReadAccess.mutate({
+      id: site.id,
+      mode,
+      password: showPassword && newPassword ? newPassword : undefined,
+    });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="isolate rounded-lg border border-stone-200 bg-white dark:border-zinc-700 dark:bg-zinc-950"
+    >
+      <fieldset
+        className="relative flex flex-col space-y-4 p-5 sm:p-10"
+        disabled={pending}
+      >
+        <legend
+          id="readAccess"
+          className="mb-2 scroll-mt-24 font-dashboard-heading text-xl"
+        >
+          Who can read
+        </legend>
+
+        {(!features.password || !features.invited) && (
+          <p className="text-sm text-stone-500 dark:text-zinc-400">
+            Invited readers and the password need Premium
+          </p>
+        )}
+
+        <div className="space-y-3">
+          {options.map((option) => (
+            <div key={option.value} className="space-y-2">
+              <label
+                className={clsx(
+                  'flex items-center gap-3 text-sm',
+                  option.disabled
+                    ? 'cursor-not-allowed text-stone-400 dark:text-zinc-500'
+                    : 'cursor-pointer text-stone-800 dark:text-zinc-100',
+                )}
+              >
+                <input
+                  type="radio"
+                  name="readAccess"
+                  value={option.value}
+                  checked={mode === option.value}
+                  disabled={option.disabled}
+                  onChange={() => setMode(option.value)}
+                  className="h-4 w-4 border-stone-300 text-indigo-600 focus:ring-indigo-600 dark:border-zinc-600"
+                />
+                {option.label}
+              </label>
+
+              {option.value === mode && showPassword && (
+                <div className="pl-7">
+                  <PasswordInput
+                    label="New password"
+                    minLength={8}
+                    maxLength={128}
+                    required={passwordRequired}
+                    pattern={PASSWORD_PATTERN.source}
+                    helpText="8–128 printable characters. No leading/trailing spaces. Note: We never store plaintext. You won’t be able to “view” it later — only replace it."
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    disabled={!features.password}
+                    value={newPassword}
+                  />
+                </div>
+              )}
+
+              {option.value === mode && isMembersOnly(mode) && (
+                <p className="pl-7 text-sm text-stone-500 dark:text-zinc-400">
+                  Only people you invite on the Members tab can read. Giscus
+                  comments are off on a private site.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="flex flex-col items-center justify-center space-y-4 rounded-b-lg border-t border-stone-200 bg-stone-50 px-5 py-3 dark:border-zinc-700 dark:bg-zinc-950 sm:flex-row sm:justify-between sm:space-x-4 sm:space-y-0 sm:px-10">
+        <a
+          className="w-full text-sm text-stone-500 underline dark:text-zinc-400"
+          href="https://flowershow.app/docs/reference/password-protection"
+        >
+          Learn more
+          <ExternalLinkIcon className="inline h-4" />
+        </a>
+
+        <button
+          type="submit"
+          className={clsx(
+            'flex h-8 w-32 shrink-0 items-center justify-center space-x-2 rounded-md border px-2 py-1 text-sm transition-all focus:outline-none sm:h-10',
+            !canSave || pending
+              ? 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-500'
+              : 'border-black bg-black text-white hover:bg-white hover:text-black dark:border-white dark:bg-white dark:text-black dark:hover:bg-zinc-200',
+          )}
+          disabled={!canSave || pending}
+        >
+          {pending ? <LoadingDots color="#808080" /> : <p>Save Changes</p>}
+        </button>
+      </div>
+    </form>
+  );
+}

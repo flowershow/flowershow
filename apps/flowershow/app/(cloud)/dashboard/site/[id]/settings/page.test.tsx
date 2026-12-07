@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { enabled, q } = vi.hoisted(() => ({
+const { enabled, featureOn, q } = vi.hoisted(() => ({
   enabled: vi.fn(),
+  featureOn: new Set<string>(),
   q: {
     myRole: vi.fn(),
     getById: vi.fn(),
@@ -17,8 +18,11 @@ vi.mock('@/lib/account-plans', () => ({
   accountPlansEnabled: () => enabled(),
 }));
 vi.mock('@/lib/feature-flags', () => ({
-  Feature: {},
-  isFeatureEnabled: () => false,
+  Feature: {
+    PasswordProtection: 'PasswordProtection',
+    InvitedReaders: 'InvitedReaders',
+  },
+  isFeatureEnabled: (f: string) => featureOn.has(f),
 }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
@@ -58,13 +62,14 @@ vi.mock('@/components/dashboard/form/image-upload-form', () => ({
 vi.mock('@/components/dashboard/form/repo-access-lost-form', () => ({
   default: () => null,
 }));
-vi.mock('@/components/dashboard/form/site-password-form', () => ({
+vi.mock('@/components/dashboard/form/read-access-form', () => ({
   default: () => null,
 }));
 vi.mock('@/components/dashboard/json-form', () => ({ default: () => null }));
 vi.mock('@/components/dashboard/settings-nav', () => ({ default: () => null }));
 
 import Billing from '@/components/dashboard/billing';
+import ReadAccessForm from '@/components/dashboard/form/read-access-form';
 import SiteSettingsPage from './page';
 
 function findAll(node: unknown, type: unknown, out: ReactElement[] = []) {
@@ -86,6 +91,7 @@ const live = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  featureOn.clear();
   q.myRole.mockResolvedValue({ role: 'owner' });
   q.getById.mockResolvedValue({ id: 'site-1', plan: 'FREE' });
   q.getDbConfig.mockResolvedValue(null);
@@ -137,5 +143,28 @@ describe('site settings page access', () => {
     await SiteSettingsPage({ params: Promise.resolve({ id: 'site-1' }) });
     expect(q.getDbConfig).toHaveBeenCalled();
     expect(q.getSiteSubscription).not.toHaveBeenCalled();
+  });
+});
+
+describe('site settings page Who can read', () => {
+  it('shows Who can read with three options and the password field under the second', async () => {
+    enabled.mockReturnValue(false);
+    const free = await SiteSettingsPage({
+      params: Promise.resolve({ id: 'site-1' }),
+    });
+    const [form] = findAll(free, ReadAccessForm);
+    expect(form?.props).toEqual({
+      siteId: 'site-1',
+      features: { password: false, invited: false },
+    });
+
+    featureOn.add('PasswordProtection').add('InvitedReaders');
+    const paid = await SiteSettingsPage({
+      params: Promise.resolve({ id: 'site-1' }),
+    });
+    expect(findAll(paid, ReadAccessForm)[0]?.props).toEqual({
+      siteId: 'site-1',
+      features: { password: true, invited: true },
+    });
   });
 });
