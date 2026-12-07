@@ -16,7 +16,8 @@ import { ReactNode, useMemo } from 'react';
 import FeedbackModal from '@/components/dashboard/feedback';
 import { env } from '@/env.mjs';
 import { getConfig } from '@/lib/app-config';
-import { dashboardSitePath } from '@/lib/site-authz';
+import { readerSiteUrl } from '@/components/dashboard/site-card';
+import { dashboardSitePath, isPublishAccess } from '@/lib/site-authz';
 import { useModal } from '@/providers/modal-provider';
 import { api } from '@/trpc/react';
 
@@ -102,7 +103,14 @@ export default function Nav({
                     {sortedSites.map((s) => (
                       <MenuItem key={s.id}>
                         <Link
-                          href={dashboardSitePath(s.id, s.role)}
+                          // Readers have no dashboard pages: open the site.
+                          {...(isPublishAccess(s.role)
+                            ? { href: dashboardSitePath(s.id, s.role) }
+                            : {
+                                href: readerSiteUrl(s),
+                                target: '_blank',
+                                rel: 'noreferrer',
+                              })}
                           aria-current={s.id === id ? 'page' : undefined}
                           className="flex w-full items-center justify-between gap-2 px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100 dark:text-zinc-200 dark:data-[focus]:bg-zinc-700 data-[focus]:outline-none"
                         >

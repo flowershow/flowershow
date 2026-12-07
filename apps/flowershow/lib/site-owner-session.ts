@@ -18,16 +18,8 @@ import { normalizeHost } from '@/lib/site-host';
  * Edge-safe (used by middleware): no Prisma here.
  */
 
-/**
- * Site-host paths of the handshake (every role). Underscore prefix like
- * `/_login`, `/_og`.
- */
-export const SITE_PATHS = {
-  signin: '/_flowershow/site/signin',
-  callback: '/_flowershow/site/callback',
-  me: '/_flowershow/site/me',
-  signout: '/_flowershow/site/signout',
-} as const;
+// Defined in a jose-free module so client components can import it too.
+export { SITE_PATHS } from '@/lib/site-paths';
 
 /** The original owner-only paths; they route exactly like `SITE_PATHS`. */
 export const OWNER_PATHS = {

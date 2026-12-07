@@ -346,7 +346,7 @@ model SiteMember {
   siteId    String         @map("site_id")
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId    String         @map("user_id")
-  role      SiteMemberRole @default(EDITOR)
+  role      SiteMemberRole @default(VIEWER)
   invitedBy String?        @map("invited_by")
   createdAt DateTime       @default(now()) @map("created_at")
 
@@ -360,7 +360,7 @@ model SiteInvite {
   site      Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
   siteId    String         @map("site_id")
   email     String // lower-cased, trimmed
-  role      SiteMemberRole @default(EDITOR)
+  role      SiteMemberRole @default(VIEWER)
   tokenHash String         @unique @map("token_hash")
   invitedBy String         @map("invited_by")
   expiresAt DateTime       @map("expires_at")
@@ -455,7 +455,7 @@ enum SubscriptionStatus {
 enum PrivacyMode {
   PUBLIC
   PASSWORD // single shared password
-  // MEMBERS    // (optional) require NextAuth session
+  MEMBERS // only people invited to the site
 }
 
 enum SyntaxMode {

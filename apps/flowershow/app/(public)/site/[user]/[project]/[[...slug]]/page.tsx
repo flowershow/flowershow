@@ -1,4 +1,4 @@
-import { isRestricted } from '@/lib/privacy-mode';
+import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
 import {
   frontmatterTags,
   isConvertiblePath,
@@ -652,6 +652,7 @@ export default async function SitePage(props: {
         rootId={rootId}
         siteId={site.id}
         pagePath={blob.path}
+        membersOnly={isMembersOnly(site.privacyMode)}
         manageUrl={`${
           env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
           env.NEXT_PUBLIC_VERCEL_ENV === 'preview'
@@ -1227,7 +1228,8 @@ export default async function SitePage(props: {
             <BacklinksPanel siteId={site.id} blobId={blob.id} />
           )}
 
-          {showPageComments && (
+          {/* giscus is a public GitHub Discussions thread: never on a members-only site. */}
+          {showPageComments && !isMembersOnly(site.privacyMode) && (
             <div className="page-comments-container">
               <Comments
                 {...giscusConfig}

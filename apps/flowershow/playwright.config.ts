@@ -3,6 +3,8 @@ import dotenv from 'dotenv';
 import {
   FREE_SITE_BASE_URL,
   LISTINGS_SITE_BASE_URL,
+  MEMBERS_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN,
+  MEMBERS_SITE_BASE_URL,
   PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN,
   PASSWORD_SITE_BASE_URL,
   PREMIUM_SITE_CUSTOM_DOMAIN,
@@ -54,6 +56,11 @@ export default defineConfig({
         '**/listings*.spec.ts',
         // Site roles run on the dashboard host (the site-roles project).
         '**/site-roles.spec.ts',
+        // Members-only sites run under their own projects below.
+        '**/members-site.spec.ts',
+        '**/members-site-custom-domain.spec.ts',
+        // Opt-in docs screenshots run under their own project below.
+        '**/docs-screenshots.spec.ts',
       ],
       dependencies: ['setup'],
     },
@@ -110,6 +117,36 @@ export default defineConfig({
       dependencies: ['setup'],
     },
     {
+      name: 'members-site',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: MEMBERS_SITE_BASE_URL,
+        basePath: '',
+      } as any,
+      testMatch: ['**/members-site.spec.ts'],
+      dependencies: ['setup'],
+    },
+    {
+      name: 'members-custom-domain',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://${MEMBERS_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN}`,
+        basePath: '',
+      } as any,
+      testMatch: ['**/members-site-custom-domain.spec.ts'],
+      dependencies: ['setup'],
+    },
+    {
+      name: 'docs-screenshots',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: MEMBERS_SITE_BASE_URL,
+        basePath: '',
+      } as any,
+      testMatch: ['**/docs-screenshots.spec.ts'],
+      dependencies: ['setup'],
+    },
+    {
       name: 'listings',
       use: {
         ...devices['Desktop Chrome'],
@@ -138,6 +175,9 @@ export default defineConfig({
         'custom-domain',
         'password-protection',
         'password-custom-domain',
+        'members-site',
+        'members-custom-domain',
+        'docs-screenshots',
         'listings',
         'site-roles',
       ],

@@ -7,29 +7,73 @@ vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/server/auth', () => ({ authOptions: {} }));
 // In-memory SiteOwnerCode table, for the tests that run the real code module.
 const codeRows = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+// In-memory users, invites and members, for authorize's reader-invite accept.
+const inviteDb = vi.hoisted(() => ({
+  users: new Map<string, Record<string, any>>(),
+  invites: [] as Record<string, any>[],
+  members: [] as Record<string, any>[],
+}));
+vi.mock('@/lib/server-posthog', () => ({
+  default: () => ({ capture: vi.fn(), shutdown: vi.fn(async () => {}) }),
+}));
+vi.mock('@/lib/transactional-email', () => ({
+  sendTransactionalEmail: vi.fn(),
+}));
 vi.mock('@/server/db', async () => {
   const { Prisma } = await import('@prisma/client');
-  return {
-    default: {
-      site: { findUnique: vi.fn() },
-      siteOwnerCode: {
-        create: vi.fn(
-          async ({ data }) => void codeRows.set(data.codeHash, data),
-        ),
-        deleteMany: vi.fn(async () => ({ count: 0 })),
-        delete: vi.fn(async ({ where }) => {
-          const row = codeRows.get(where.codeHash);
-          if (!row)
-            throw new Prisma.PrismaClientKnownRequestError('not found', {
-              code: 'P2025',
-              clientVersion: 'test',
-            });
-          codeRows.delete(where.codeHash);
-          return row;
-        }),
-      },
+  const db: any = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    user: {
+      findUnique: vi.fn(
+        async ({ where }) => inviteDb.users.get(where.id) ?? null,
+      ),
+    },
+    siteInvite: {
+      findFirst: vi.fn(
+        async ({ where }) =>
+          inviteDb.invites.find(
+            (i) =>
+              i.siteId === where.siteId &&
+              i.email === where.email &&
+              i.expiresAt > where.expiresAt.gt &&
+              where.role.in.includes(i.role),
+          ) ?? null,
+      ),
+      findUnique: vi.fn(
+        async ({ where }) =>
+          inviteDb.invites.find((i) => i.id === where.id) ?? null,
+      ),
+      delete: vi.fn(async ({ where }) => {
+        inviteDb.invites = inviteDb.invites.filter((i) => i.id !== where.id);
+      }),
+    },
+    siteMember: {
+      findUnique: vi.fn(
+        async ({ where: { siteId_userId: k } }) =>
+          inviteDb.members.find(
+            (m) => m.siteId === k.siteId && m.userId === k.userId,
+          ) ?? null,
+      ),
+      count: vi.fn(async () => inviteDb.members.length),
+      create: vi.fn(async ({ data }) => void inviteDb.members.push(data)),
+    },
+    site: { findUnique: vi.fn() },
+    siteOwnerCode: {
+      create: vi.fn(async ({ data }) => void codeRows.set(data.codeHash, data)),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      delete: vi.fn(async ({ where }) => {
+        const row = codeRows.get(where.codeHash);
+        if (!row)
+          throw new Prisma.PrismaClientKnownRequestError('not found', {
+            code: 'P2025',
+            clientVersion: 'test',
+          });
+        codeRows.delete(where.codeHash);
+        return row;
+      }),
     },
   };
+  return { default: db };
 });
 vi.mock('@/lib/site-owner-code', () => ({
   createOwnerCode: vi.fn(),
@@ -44,7 +88,7 @@ import {
   stateCookieName,
 } from '@/lib/site-owner-session';
 import prisma from '@/server/db';
-import { GET as authorize } from './authorize/route';
+import { GET as authorize, POST as confirm } from './authorize/route';
 import { GET as callback } from './callback/route';
 import { GET as me } from './me/route';
 import { POST as signout } from './signout/route';
@@ -80,6 +124,37 @@ const get = (host: string, path: string, cookie?: string) =>
     headers: { host, ...(cookie ? { cookie } : {}) },
   });
 const STATE_COOKIE = `${stateCookieName()}=${STATE}`;
+const LIVE_CUSTOM = {
+  ...SITE,
+  customDomain: 'notes.example.com',
+  customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
+};
+/** The confirm page's form, posted back to authorize on the cloud host. */
+const postConfirm = (
+  fields: Record<string, string>,
+  { origin = `http://${CLOUD}`, host = CLOUD } = {} as {
+    origin?: string | null;
+    host?: string;
+  },
+) =>
+  new NextRequest(`http://${host}/api/sites/id/site-1/owner/authorize`, {
+    method: 'POST',
+    headers: {
+      host,
+      'content-type': 'application/x-www-form-urlencoded',
+      ...(origin ? { origin } : {}),
+    },
+    body: new URLSearchParams(fields).toString(),
+  });
+/** Expect authorize's confirm page, naming `host`, and no code issued. */
+async function expectConfirmPage(res: Response, host: string) {
+  expect(res.status).toBe(200);
+  expect(res.headers.get('content-type')).toMatch(/^text\/html/);
+  const html = await res.text();
+  expect(html).toContain(`Continue to ${host}?`);
+  expect(createCode).not.toHaveBeenCalled();
+  return html;
+}
 
 /** Run the real one-time code module (host binding) instead of the stubs. */
 async function useRealCodes() {
@@ -93,6 +168,9 @@ async function useRealCodes() {
 beforeEach(() => {
   vi.clearAllMocks();
   codeRows.clear();
+  inviteDb.users.clear();
+  inviteDb.invites = [];
+  inviteDb.members = [];
   siteFind.mockResolvedValue(SITE);
   session.mockResolvedValue({ user: { id: 'owner-1' } });
   createCode.mockResolvedValue('the-code');
@@ -115,14 +193,16 @@ describe('GET owner/authorize (cloud)', () => {
     expect(createCode).toHaveBeenCalledWith('site-1', 'owner-1', SITE_HOST);
   });
 
-  it('uses the custom domain once it is live', async () => {
-    siteFind.mockResolvedValue({
-      ...SITE,
-      customDomain: 'notes.example.com',
-      customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
-    });
+  it('uses the custom domain once it is live (after the confirm page)', async () => {
+    siteFind.mockResolvedValue(LIVE_CUSTOM);
     const res = await authorize(get(CLOUD, noHostPath), params());
-    expect(res.headers.get('location')).toBe(callbackOn('notes.example.com'));
+    await expectConfirmPage(res, 'notes.example.com');
+    const ok = await confirm(
+      postConfirm({ return: '/notes/draft', state: STATE, host: '' }),
+      params(),
+    );
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get('location')).toBe(callbackOn('notes.example.com'));
   });
 
   it('uses the site host while the custom domain is pending', async () => {
@@ -142,12 +222,22 @@ describe('GET owner/authorize (cloud)', () => {
     const onSub = await authorize(get(CLOUD, path), params());
     expect(onSub.headers.get('location')).toBe(callbackOn(SITE_HOST));
     expect(createCode).toHaveBeenLastCalledWith('site-1', 'owner-1', SITE_HOST);
-    // Started on the live custom domain: back there.
+    // Started on the live custom domain: back there, once confirmed.
+    createCode.mockClear();
     const onCustom = await authorize(
       get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
       params(),
     );
-    expect(onCustom.headers.get('location')).toBe(
+    await expectConfirmPage(onCustom, 'notes.example.com');
+    const confirmed = await confirm(
+      postConfirm({
+        return: '/notes/draft',
+        state: STATE,
+        host: 'notes.example.com',
+      }),
+      params(),
+    );
+    expect(confirmed.headers.get('location')).toBe(
       callbackOn('notes.example.com'),
     );
     expect(createCode).toHaveBeenLastCalledWith(
@@ -179,14 +269,10 @@ describe('GET owner/authorize (cloud)', () => {
 
   it('a code issued for one host is refused at a callback on another, even with the state cookie', async () => {
     await useRealCodes();
-    siteFind.mockResolvedValue({
-      ...SITE,
-      customDomain: 'notes.example.com',
-      customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
-    });
+    siteFind.mockResolvedValue(LIVE_CUSTOM);
     // Issued for the custom domain (say its DNS now points at someone else's server).
-    const issued = await authorize(
-      get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
+    const issued = await confirm(
+      postConfirm({ return: '/', state: STATE, host: 'notes.example.com' }),
       params(),
     );
     const sent = new URL(issued.headers.get('location')!);
@@ -240,12 +326,14 @@ describe('GET owner/authorize (cloud)', () => {
     expect(createCode).not.toHaveBeenCalled();
   });
 
-  it('authorize issues a code to any signed-in account: viewer, lapsed member and stranger alike', async () => {
+  it('authorize issues a code silently to a member when the target is the subdomain', async () => {
     const cases: [string, typeof SITE][] = [
+      ['owner-1', SITE],
+      ['ed-1', { ...EDITED, members: [{ userId: 'ed-1', role: 'ADMIN' }] }],
+      ['ed-1', { ...EDITED, members: [{ userId: 'ed-1', role: 'EDITOR' }] }],
       ['ed-1', { ...EDITED, members: [{ userId: 'ed-1', role: 'VIEWER' }] }],
       ['ed-1', { ...EDITED, members: [{ userId: 'ed-1', role: 'COMMENTER' }] }],
-      ['ed-1', { ...EDITED, plan: 'FREE' }], // lapsed
-      ['mallory', EDITED], // stranger
+      ['ed-1', { ...EDITED, plan: 'FREE' }], // lapsed: no new information
     ];
     for (const [userId, site] of cases) {
       createCode.mockClear();
@@ -254,21 +342,364 @@ describe('GET owner/authorize (cloud)', () => {
       const res = await authorize(get(CLOUD, path), params());
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+      expect(createCode).toHaveBeenCalledTimes(1);
       expect(createCode).toHaveBeenCalledWith('site-1', userId, SITE_HOST);
     }
   });
 
-  it('authorize admits every signed-in account', async () => {
-    session.mockResolvedValue({ user: { id: 'ed-1' } });
-    for (const role of ['ADMIN', 'EDITOR', 'COMMENTER', 'VIEWER']) {
-      siteFind.mockResolvedValue({
-        ...EDITED,
-        members: [{ userId: 'ed-1', role }],
-      });
-      const res = await authorize(get(CLOUD, path), params());
+  it('authorize asks a non-member to confirm, and issues no code until they do', async () => {
+    session.mockResolvedValue({ user: { id: 'mallory' } });
+    inviteDb.users.set('mallory', { email: 'mallory@example.com' });
+    siteFind.mockResolvedValue(EDITED);
+    const res = await authorize(get(CLOUD, path), params());
+    const html = await expectConfirmPage(res, SITE_HOST);
+    expect(html).toContain('mallory@example.com');
+    expect(html).toContain(`${SITE_HOST} will know it`);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    expect(res.headers.get('content-security-policy')).toBe(
+      `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' http://${SITE_HOST}; frame-ancestors 'none'`,
+    );
+    // Not no-referrer: browsers would send `Origin: null` on the POST.
+    expect(res.headers.get('referrer-policy')).toBe('same-origin');
+    // The form posts the handshake back here; Cancel goes to the dashboard.
+    expect(html).toContain(
+      '<form method="POST" action="/api/sites/id/site-1/owner/authorize">',
+    );
+    expect(html).toContain('name="return" value="/notes/draft"');
+    expect(html).toContain(`name="state" value="${STATE}"`);
+    expect(html).toContain(`name="host" value="${SITE_HOST}"`);
+    expect(html).toContain('<a href="/">Cancel</a>');
+  });
+
+  it('authorize asks a member to confirm when the target is the custom domain', async () => {
+    siteFind.mockResolvedValue(LIVE_CUSTOM); // owner-1 owns it
+    const res = await authorize(
+      get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
+      params(),
+    );
+    await expectConfirmPage(res, 'notes.example.com');
+  });
+
+  it('the confirm page escapes the host and email', async () => {
+    session.mockResolvedValue({ user: { id: 'mallory' } });
+    inviteDb.users.set('mallory', {
+      email: '"><script>alert(1)</script>@example.com',
+    });
+    siteFind.mockResolvedValue(EDITED);
+    const res = await authorize(get(CLOUD, path), params());
+    const html = await res.text();
+    expect(html).not.toContain('<script>');
+    expect(html).toContain(
+      '&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;@example.com',
+    );
+    // The return path and the starting host are attacker-chosen too.
+    const evil = await authorize(
+      get(
+        CLOUD,
+        `/api/sites/id/site-1/owner/authorize?return=${encodeURIComponent('/a"><script>x</script>')}&state=${STATE}&host=${encodeURIComponent('"><script>y</script>')}`,
+      ),
+      params(),
+    );
+    const evilHtml = await evil.text();
+    expect(evilHtml).not.toContain('<script>');
+    expect(evilHtml).toContain(
+      'name="host" value="&quot;&gt;&lt;script&gt;y&lt;/script&gt;"',
+    );
+  });
+
+  describe('confirm POST', () => {
+    const fields = { return: '/notes/draft', state: STATE, host: SITE_HOST };
+    beforeEach(() => {
+      session.mockResolvedValue({ user: { id: 'mallory' } });
+      siteFind.mockResolvedValue(LIVE_CUSTOM);
+    });
+
+    it('confirm POST issues the code and redirects to the callback on the target host', async () => {
+      await useRealCodes();
+      const res = await confirm(
+        postConfirm({ ...fields, host: 'notes.example.com' }),
+        params(),
+      );
+      expect(res.status).toBe(303);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const to = new URL(res.headers.get('location')!);
+      expect(to.host).toBe('notes.example.com');
+      expect(to.pathname).toBe('/_flowershow/site/callback');
+      expect(to.searchParams.get('state')).toBe(STATE);
+      expect(to.searchParams.get('return')).toBe('/notes/draft');
+      expect(createCode).toHaveBeenCalledWith(
+        'site-1',
+        'mallory',
+        'notes.example.com',
+      );
+      // Bound to that host: redeems there and nowhere else.
+      const replay = `/_flowershow/site/callback?code=${encodeURIComponent(to.searchParams.get('code')!)}&state=${STATE}&return=%2F`;
+      expect(
+        (await callback(get(SITE_HOST, replay, STATE_COOKIE), params())).status,
+      ).toBe(400);
+      expect(
+        (
+          await callback(
+            get('notes.example.com', replay, STATE_COOKIE),
+            params(),
+          )
+        ).status,
+      ).toBe(303);
+    });
+
+    it('confirm POST sends a host that is not the site’s to its own origin', async () => {
+      const res = await confirm(
+        postConfirm({ ...fields, host: 'evil.example' }),
+        params(),
+      );
+      expect(res.status).toBe(303);
+      expect(new URL(res.headers.get('location')!).host).toBe(
+        'notes.example.com',
+      );
+    });
+
+    it('confirm POST from another origin is refused', async () => {
+      for (const origin of [
+        'http://evil.example',
+        `http://${SITE_HOST}`,
+        'null',
+        null,
+      ]) {
+        const res = await confirm(postConfirm(fields, { origin }), params());
+        expect(res.status).toBe(403);
+      }
+      // Not on the cloud host either.
+      const off = await confirm(
+        postConfirm(fields, {
+          host: SITE_HOST,
+          origin: `http://${SITE_HOST}`,
+        }),
+        params(),
+      );
+      expect(off.status).toBe(403);
+      expect(createCode).not.toHaveBeenCalled();
+    });
+
+    it('confirm POST without a session goes to login', async () => {
+      session.mockResolvedValue(null);
+      const res = await confirm(postConfirm(fields), params());
       expect(res.status).toBe(302);
-    }
-    expect(createCode).toHaveBeenCalledTimes(4);
+      const location = new URL(res.headers.get('location')!);
+      expect(location.host).toBe(CLOUD);
+      expect(location.pathname).toBe('/login');
+      expect(location.searchParams.get('callbackUrl')).toBe(path);
+      expect(createCode).not.toHaveBeenCalled();
+    });
+
+    it('confirm POST without a valid state restarts at the site’s own signin', async () => {
+      const res = await confirm(
+        postConfirm({ ...fields, state: 'short' }),
+        params(),
+      );
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(
+        'http://notes.example.com/_flowershow/site/signin?return=%2Fnotes%2Fdraft',
+      );
+      expect(createCode).not.toHaveBeenCalled();
+    });
+
+    it('confirm POST for a site that does not exist is refused', async () => {
+      siteFind.mockResolvedValue(null);
+      const res = await confirm(postConfirm(fields), params());
+      expect(res.status).toBe(403);
+      expect(createCode).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reader invites', () => {
+    const PAID_SITE = {
+      ...SITE,
+      plan: 'PREMIUM' as const,
+      planSource: null,
+      projectName: 'notes',
+    };
+    const readerInvite = (o: Record<string, unknown> = {}) => ({
+      id: 'inv-1',
+      siteId: 'site-1',
+      email: 'ada@example.com',
+      role: 'VIEWER',
+      invitedBy: 'owner-1',
+      expiresAt: new Date(Date.now() + 86_400_000),
+      site: { ...PAID_SITE, projectName: 'notes', user: { username: 'alice' } },
+      ...o,
+    });
+    beforeEach(() => {
+      siteFind.mockImplementation(async () => ({
+        ...PAID_SITE,
+        members: inviteDb.members.map((m) => ({ ...m })),
+      }));
+    });
+    const signInAda = (verified = true) => {
+      session.mockResolvedValue({ user: { id: 'ada-1' } });
+      inviteDb.users.set('ada-1', {
+        email: 'Ada@Example.com',
+        emailVerified: verified ? new Date() : null,
+      });
+    };
+    const findFirst = () =>
+      prisma.siteInvite.findFirst as ReturnType<typeof vi.fn>;
+    const confirmOn = (host: string) =>
+      confirm(
+        postConfirm({ return: '/notes/draft', state: STATE, host }),
+        params(),
+      );
+
+    it('a non-member with a pending reader invite gets the confirm page on GET and no member row', async () => {
+      inviteDb.invites = [readerInvite()];
+      signInAda();
+      const res = await authorize(get(CLOUD, path), params());
+      const html = await expectConfirmPage(res, SITE_HOST);
+      // The page says what Continue will do; GET itself never accepts.
+      expect(html).toContain('as a viewer.');
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
+    it('the confirm page names the pending invite (escaped) only when one would be accepted', async () => {
+      siteFind.mockImplementation(async () => ({
+        ...PAID_SITE,
+        projectName: 'Notes <b>&</b>',
+        members: [],
+      }));
+      inviteDb.invites = [readerInvite({ role: 'COMMENTER' })];
+      signInAda();
+      let html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).toMatch(
+        /You(&#39;|')ll join Notes &lt;b&gt;&amp;&lt;\/b&gt; as a commenter\./,
+      );
+      expect(html).not.toContain('<b>');
+
+      // Another person's invite, or none: no sentence.
+      inviteDb.invites = [readerInvite({ email: 'eve@example.com' })];
+      html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).not.toContain('join');
+      inviteDb.invites = [];
+      html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).not.toContain('join');
+    });
+
+    it('the invite is accepted on the confirm POST, before the code is issued', async () => {
+      for (const role of ['VIEWER', 'COMMENTER']) {
+        inviteDb.members = [];
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        createCode.mockClear();
+        const res = await confirmOn(SITE_HOST);
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+        expect(createCode).toHaveBeenCalledTimes(1);
+        expect(inviteDb.members).toEqual([
+          { siteId: 'site-1', userId: 'ada-1', role, invitedBy: 'owner-1' },
+        ]);
+        expect(inviteDb.invites).toEqual([]);
+        const create = prisma.siteMember.create as ReturnType<typeof vi.fn>;
+        expect(create.mock.invocationCallOrder.at(-1)).toBeLessThan(
+          createCode.mock.invocationCallOrder[0]!,
+        );
+      }
+      // Now a member: the next sign-in on the subdomain is silent.
+      const again = await authorize(get(CLOUD, path), params());
+      expect(again.status).toBe(302);
+    });
+
+    it('confirm POST ignores a pending invite for another email or an unverified one', async () => {
+      inviteDb.invites = [readerInvite({ email: 'eve@example.com' })];
+      signInAda();
+      let res = await confirmOn(SITE_HOST);
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      // Unverified: the accept transaction refuses; sign-in carries on.
+      inviteDb.invites = [readerInvite()];
+      signInAda(false);
+      res = await confirmOn(SITE_HOST);
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
+    it('confirm POST on a lapsed site creates no member and still issues the code', async () => {
+      const lapsed = { ...PAID_SITE, plan: 'FREE' as const };
+      inviteDb.invites = [
+        readerInvite({
+          site: {
+            ...lapsed,
+            projectName: 'notes',
+            user: { username: 'alice' },
+          },
+        }),
+      ];
+      signInAda();
+      const res = await confirmOn(SITE_HOST);
+      expect(res.status).toBe(303);
+      expect(createCode).toHaveBeenCalledWith('site-1', 'ada-1', SITE_HOST);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
+    it('confirm POST does not auto-accept an EDITOR or ADMIN invite, and none before state validates', async () => {
+      for (const role of ['EDITOR', 'ADMIN']) {
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        const res = await confirmOn(SITE_HOST);
+        expect(res.status).toBe(303);
+        expect(inviteDb.members).toEqual([]);
+        expect(inviteDb.invites).toHaveLength(1);
+      }
+      expect(findFirst().mock.calls[0]![0].where.role).toEqual({
+        in: ['VIEWER', 'COMMENTER'],
+      });
+
+      // No valid state: nothing accepted.
+      findFirst().mockClear();
+      inviteDb.invites = [readerInvite()];
+      signInAda();
+      const res = await confirm(
+        postConfirm({ return: '/notes/draft', state: 'short', host: '' }),
+        params(),
+      );
+      expect(res.headers.get('location')).toBe(
+        `http://${SITE_HOST}/_flowershow/site/signin?return=%2Fnotes%2Fdraft`,
+      );
+      expect(findFirst()).not.toHaveBeenCalled();
+      expect(inviteDb.members).toEqual([]);
+    });
+
+    it('an invitee signing in on the custom domain confirms, then joins', async () => {
+      siteFind.mockImplementation(async () => ({
+        ...PAID_SITE,
+        customDomain: LIVE_CUSTOM.customDomain,
+        customDomainLiveAt: LIVE_CUSTOM.customDomainLiveAt,
+        members: inviteDb.members.map((m) => ({ ...m })),
+      }));
+      inviteDb.invites = [readerInvite()];
+      signInAda();
+      const res = await authorize(
+        get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
+        params(),
+      );
+      await expectConfirmPage(res, 'notes.example.com');
+      expect(inviteDb.members).toEqual([]);
+      const ok = await confirmOn('notes.example.com');
+      expect(ok.status).toBe(303);
+      expect(inviteDb.members).toHaveLength(1);
+    });
   });
 
   it('authorize still refuses a site that does not exist', async () => {

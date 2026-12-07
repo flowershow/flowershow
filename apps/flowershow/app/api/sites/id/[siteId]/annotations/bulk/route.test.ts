@@ -21,6 +21,7 @@ vi.mock('@/server/db', () => ({
   default: {
     site: { findUnique: vi.fn() },
     annotation: { updateMany: vi.fn(), deleteMany: vi.fn() },
+    user: { findUnique: vi.fn() },
   },
 }));
 
@@ -72,6 +73,33 @@ describe('POST /api/sites/id/:siteId/annotations/bulk', () => {
         resolvedBy: null,
       },
     });
+  });
+
+  it('MEMBERS: records resolvedBy as the acting account’s name; PUBLIC keeps null', async () => {
+    const userFind = prisma.user.findUnique as ReturnType<typeof vi.fn>;
+    userFind.mockResolvedValue({ name: null, username: 'ada' });
+    siteFind.mockResolvedValue({
+      id: 'site-1',
+      userId: 'owner-1',
+      plan: 'PREMIUM',
+      privacyMode: 'MEMBERS',
+      members: [],
+    });
+    await POST(req({ action: 'resolve', ids: ['a1'] }), params());
+    expect(userFind).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'owner-1' } }),
+    );
+    expect(updateMany.mock.calls[0]![0].data.resolvedBy).toBe('ada');
+
+    siteFind.mockResolvedValue({
+      id: 'site-1',
+      userId: 'owner-1',
+      plan: 'PREMIUM',
+      privacyMode: 'PUBLIC',
+      members: [],
+    });
+    await POST(req({ action: 'resolve', ids: ['a1'] }), params());
+    expect(updateMany.mock.calls[1]![0].data.resolvedBy).toBeNull();
   });
 
   it('reopens resolved annotations', async () => {

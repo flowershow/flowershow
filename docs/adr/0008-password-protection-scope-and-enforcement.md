@@ -62,3 +62,13 @@ The image exemption above is withdrawn. The reason: it let anyone fetch a protec
 - Pages on restricted sites render images unoptimized (`unoptimized` on `next/image`, via the site context), so the browser, which has the cookie, fetches them directly instead of the cookie-less image optimizer.
 
 The "Why presigned URLs for images" section and the first consequence above describe the superseded design.
+
+## Amended 2026-12: a third mode, and members pass the gate by signing in
+
+`privacyMode` now has three values: `PUBLIC`, `PASSWORD` and `MEMBERS` (Only invited people). `isRestricted` in `lib/privacy-mode.ts` is true for both restricted modes and is the single "not public" check; `isMembersOnly` is the one `MEMBERS`-specific check. Everything this ADR says about "password-protected" sites applies to both restricted modes, with these changes:
+
+- **Who passes the gate.** On `PASSWORD`, a valid visitor cookie (the JWT above) or a signed-in site member of any role (viewer, commenter, editor, admin, owner) passes. On `MEMBERS`, only a signed-in member passes; the password route answers 400 because there is no password. The member identity comes from the site cookie or the account session through `getSiteViewer` (`lib/site-viewer.ts`), and the role is derived per request (ADR 0016 amendment).
+- **Two layers unchanged.** The middleware still gates browser traffic (redirecting to `/_login`), and the raw handler, search proxy, feeds and `llms.txt` still verify independently (`hasSiteAccess`), now admitting a reader as well as a visitor-cookie holder. The 2026-12 amendment above (images gated, restricted files stream) applies to `MEMBERS` unchanged.
+- **Sign-in page.** `/_login` on a `MEMBERS` site shows the site name and a **Sign in** link only; a signed-in account that cannot read sees a no-access message and **Use a different account**, never its email (the page is on the site's origin). On a `PASSWORD` site the password form stays, with the same **Sign in** link under it.
+- **Giscus is off on `MEMBERS`** (it cannot check who may read); annotations remain, limited to commenters and above (ADR 0016 amendment).
+- **Setting the mode.** `site.setReadAccess` (owner or admin) replaces `setPasswordProtection`. `PASSWORD` and `MEMBERS` need a paid plan; `PUBLIC` never does, so a lapsed site can always be opened up. The bucket marker (ADR 0018) is written for both restricted modes.

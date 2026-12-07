@@ -406,7 +406,7 @@ export default async function PublicLayout(props: {
                   }
                 />
                 {showBuiltWithButton && <BuiltWithFloatingButton />}
-                {site.privacyMode === 'PASSWORD' && (
+                {isRestricted(site.privacyMode) && (
                   <SiteLogoutButton
                     siteId={site.id}
                     sitename={site.projectName}

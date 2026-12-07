@@ -331,7 +331,8 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
     path: '/api/sites/id/{siteId}/logout',
     operationId: 'siteLogout',
     summary: 'Log out of a password-protected site',
-    description: 'Clears the site access cookie.',
+    description:
+      'Clears the site access cookie. Only accepted from a page on the same origin (`Origin` must match `Host`): sibling `*.flowershow.me` sites are same-site, so SameSite=Lax alone would let them sign visitors out.',
     tags: ['Site Access'],
     security: [],
     request: {
@@ -344,6 +345,10 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
       },
       '400': {
         description: 'Bad request',
+        content: { 'application/json': { schema: ErrorResponse } },
+      },
+      '403': {
+        description: 'Not from a same-origin page',
         content: { 'application/json': { schema: ErrorResponse } },
       },
     },

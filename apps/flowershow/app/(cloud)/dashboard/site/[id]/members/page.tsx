@@ -2,10 +2,9 @@ import { notFound } from 'next/navigation';
 import MembersPanel from '@/components/dashboard/members-panel';
 import { getEntitlements } from '@/lib/entitlements';
 import { toResult } from '@/lib/member-action-result';
-import type { INVITABLE_ROLES } from '@/lib/site-authz';
+import { isMembersOnly } from '@/lib/privacy-mode';
+import type { InvitableRole } from '@/lib/site-authz';
 import { api } from '@/trpc/server';
-
-type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 export default async function SiteMembersPage(props: {
   params: Promise<{ id: string }>;
@@ -52,8 +51,9 @@ export default async function SiteMembersPage(props: {
         </h2>
         <p className="mt-1 text-sm text-stone-500 dark:text-zinc-400">
           Admins manage settings and members and can invite people. Editors
-          publish and moderate annotations. Only the owner can change an admin,
-          billing, the domain or delete the site.
+          publish and moderate annotations. Commenters read and leave notes;
+          viewers read. Only the owner can change an admin, billing, the domain
+          or delete the site.
         </p>
       </div>
       <MembersPanel
@@ -62,6 +62,9 @@ export default async function SiteMembersPage(props: {
         members={data.members}
         invites={'invites' in data ? data.invites : []}
         isPremium={getEntitlements(site).isPaid}
+        defaultInviteRole={
+          isMembersOnly(site.privacyMode) ? 'VIEWER' : 'EDITOR'
+        }
         actions={{ invite, setRole, revokeInvite, remove, leave }}
       />
     </div>

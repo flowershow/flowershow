@@ -1,4 +1,5 @@
 import type { SiteMemberRole } from '@prisma/client';
+import { siteInviteVerb } from '@/emails/site-invite';
 
 export type InviteState =
   | 'ok'
@@ -16,21 +17,27 @@ export type InviteView = {
   siteId?: string;
   projectName?: string;
   ownerUsername?: string;
+  inviterName?: string;
   role?: SiteMemberRole;
   invitedEmail?: string;
+  landing?: string;
 };
 
 /**
- * "bob invited you to edit notes" (editor) or "... to help run notes" (admin).
- * Used by the invite page and the dashboard banner.
+ * "Ada invited you to view notes", naming whoever sent the invite (owner or
+ * admin) and what the role allows. Used by the invite page and the dashboard
+ * banner.
  */
 export function inviteTitle(invite: {
+  inviterName?: string;
   ownerUsername?: string;
   projectName?: string;
   role?: SiteMemberRole;
 }): string {
-  const verb = invite.role === 'ADMIN' ? 'help run' : 'edit';
-  return `${invite.ownerUsername} invited you to ${verb} ${invite.projectName}`;
+  const verb = siteInviteVerb(invite.role ?? 'VIEWER');
+  // No inviter name (their account is gone): name the owner instead.
+  const from = invite.inviterName ?? invite.ownerUsername ?? 'Someone';
+  return `${from} invited you to ${verb} ${invite.projectName}`;
 }
 
 /**
@@ -50,7 +57,7 @@ export function inviteMessage(
     case 'email_untrusted':
       return `Confirm ${view.invitedEmail} by signing in with an email link`;
     case 'expired':
-      return `This invite has expired. Ask ${view.ownerUsername} to invite you again.`;
+      return `This invite has expired. Ask ${view.inviterName ?? view.ownerUsername} to invite you again.`;
     case 'lapsed':
       return "This site is no longer on Premium, so the invite can't be used. Ask the owner.";
     case 'inviter_lost_access':

@@ -46,6 +46,8 @@ When annotations are on, a slim bar under the site's navigation shows how many c
 2. Click **Comment** next to the selection (on a phone, tap the **Comment** button near the bottom of the screen).
 3. Type in **Add a comment…** and click **Post** (or press ⌘/Ctrl+Enter). The first time, you can add your name; your browser remembers it and shows "Posting as …" with a way to change it. Without a name, the comment shows as "Anonymous".
 
+On a [[private-sites|private site]], only people invited as commenters, editors or admins (and you) can leave, reply to and resolve notes, and each note shows the account name of the person who left it. Viewers can read the notes; their **Comment** button says **Ask for commenter access**.
+
 ## Reading comments
 
 Click **Show comments** in the bar to open the list, in page order. Click a quote in the list to jump to its passage, or click highlighted text on the page to open its comment. Press Escape, click **Hide comments** or click ✕ to close the list.
@@ -100,7 +102,7 @@ Anyone who can comment can resolve or reopen a comment on the page (see [Replyin
 
 ## Privacy and limits
 
-- Annotations are visible to everyone who can open the page. On a [[password-protection|password-protected site]], only people with the password can see or add them.
+- Annotations are visible to everyone who can open the page. On a [[password-protection|password-protected site]], only people with the password can see or add them. On a [[private-sites|private site]], only invited people can see them, and viewers can't add them.
 - Turning annotations off hides them from visitors; it doesn't delete them. Deleting the site deletes them.
 - Flowershow doesn't store reviewers' IP addresses. The name is whatever the reviewer typed and isn't verified.
 - Notes are up to 2,000 characters and names up to 60. A quote is up to 1,000 characters; longer selections are shortened, and the reviewer is told before typing. Replies are up to 2,000 characters, with up to 100 replies per comment. A page holds up to 500 annotations and a site up to 2,000. These are caps, not rate limiting.

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { dashboardSitePath } from '@/lib/site-authz';
+import { inviteLanding } from '@/lib/site-authz';
 import { getSession } from '@/server/auth';
 import { api } from '@/trpc/server';
 import {
@@ -29,8 +29,8 @@ export default async function InvitePage(props: {
     'use server';
     let landing: string;
     try {
-      const { siteId, access } = await api.siteMember.accept.mutate({ token });
-      landing = dashboardSitePath(siteId, access);
+      // Readers go to the site itself; publishers to their dashboard page.
+      landing = inviteLanding(await api.siteMember.accept.mutate({ token }));
     } catch {
       // e.g. the site lapsed between page load and click: re-render with the
       // current state and a generic error.
@@ -64,8 +64,11 @@ export default async function InvitePage(props: {
       {view.state === 'already_member' && (
         <p>
           You are already a member of{' '}
-          {/* History is open to every publishing member; settings is admin-only. */}
-          <Link className="underline" href={`/site/${view.siteId}/history`}>
+          {/* The member's own landing: the site for readers, else the dashboard. */}
+          <Link
+            className="underline"
+            href={view.landing ?? `/site/${view.siteId}/history`}
+          >
             {view.projectName}
           </Link>
           .

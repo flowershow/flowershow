@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { SiteInviteEmail, siteInviteSubject } from '@/emails/site-invite';
 import { getEntitlements } from '@/lib/entitlements';
+import { getSiteOwnOrigin } from '@/lib/site-host';
 import {
   INVITE_TTL_MS,
   MAX_PENDING_INVITES,
@@ -19,6 +20,7 @@ import {
   type SiteRole,
   canAdminSite,
   canManageMember,
+  inviteLanding,
   inviteWithinCeiling,
   isSiteOwner,
   memberAccess,
@@ -144,6 +146,9 @@ const inviteSelect = {
       plan: true,
       planSource: true,
       projectName: true,
+      subdomain: true,
+      customDomain: true,
+      customDomainLiveAt: true,
       user: { select: { username: true } },
     },
   },
@@ -172,9 +177,13 @@ export type InviteView = {
   siteId?: string;
   projectName?: string;
   ownerUsername?: string;
+  /** Who sent the invite (owner or admin): their name, else their username. */
+  inviterName?: string;
   role?: SiteMemberRole;
   /** Only for `email_mismatch` / `email_untrusted`, so the page can name it. */
   invitedEmail?: string;
+  /** Only for `already_member`: where the member's link goes. */
+  landing?: string;
 };
 
 type InviteCheck = {
@@ -188,6 +197,40 @@ const inviteNotFound = () =>
 
 function loadCaller(db: Prisma.TransactionClient, userId: string) {
   return db.user.findUnique({ where: { id: userId }, select: callerSelect });
+}
+
+/**
+ * How an invite names whoever sent it: name, else username, else `fallback`
+ * (the owner's username once the inviter's account is gone).
+ */
+function inviterDisplayName(
+  user: { name: string | null; username: string } | null | undefined,
+  fallback = 'Someone',
+): string {
+  return (user?.name || user?.username || fallback).slice(0, MAX_INVITER_NAME);
+}
+
+/**
+ * Where a reader lands: the site's own origin (its custom domain only once it
+ * is live, else its subdomain), or the dashboard when it has no usable host.
+ */
+function inviteSiteUrl(site: InviteRow['site']): string {
+  return getSiteOwnOrigin(site) ?? '/';
+}
+
+/**
+ * The role the inviter holds on the invite's site now: owner, or a member's
+ * access (lapsed on an unpaid site), or null once they are gone.
+ */
+function inviterRoleNow(
+  site: InviteRow['site'],
+  invitedBy: string,
+  inviterRow: { userId: string; role: SiteMemberRole } | null | undefined,
+): SiteRole | null {
+  return siteRole(invitedBy, {
+    ...site,
+    members: inviterRow ? [inviterRow] : [],
+  });
 }
 
 /**
@@ -223,10 +266,7 @@ async function checkInvite(
     },
     select: { userId: true, role: true },
   });
-  const inviterRole = siteRole(invite.invitedBy, {
-    ...invite.site,
-    members: inviterRow ? [inviterRow] : [],
-  });
+  const inviterRole = inviterRoleNow(invite.site, invite.invitedBy, inviterRow);
   if (!inviteWithinCeiling(inviterRole, invite.role)) {
     return { state: 'inviter_lost_access' };
   }
@@ -240,102 +280,120 @@ async function checkInvite(
 }
 
 /**
- * The one transaction both accept paths share. Every check is re-run inside
- * it against a fresh read of the invite and the caller.
+ * The one transaction every accept path shares (the invite page, the
+ * dashboard banner and sign-in's reader auto-accept). Every check is re-run
+ * inside it against a fresh read of the invite and the caller: verified
+ * email, plan, the inviter's ceiling and the member limit.
  */
-async function acceptInviteRow(
+export async function acceptInviteRow(
   ctx: Ctx,
   inviteId: string,
   userId: string,
-): Promise<{ siteId: string; access: SiteAccess }> {
+): Promise<{ siteId: string; access: SiteAccess; siteUrl: string }> {
   let outcome;
   try {
-    outcome = await ctx.db.$transaction(async (tx) => {
-      const invite = await tx.siteInvite.findUnique({
-        where: { id: inviteId },
-        select: inviteSelect,
-      });
-      if (!invite) throw inviteNotFound();
-      const caller = await loadCaller(tx, userId);
-      const { state, memberRole } = await checkInvite(
-        tx,
-        invite,
-        userId,
-        caller,
-      );
-      const done = { siteId: invite.siteId, ownerId: invite.site.userId };
-
-      switch (state) {
-        case 'expired':
-          // Returned, not thrown, so the delete commits.
-          await tx.siteInvite.delete({ where: { id: invite.id } });
-          return { kind: 'expired' as const };
-        case 'inviter_lost_access':
-          // Returned, not thrown, so the delete commits.
-          await tx.siteInvite.delete({ where: { id: invite.id } });
-          return { kind: 'inviter_lost_access' as const };
-        case 'owner':
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: 'You already own this site',
-          });
-        case 'lapsed':
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'This site is no longer on Premium',
-          });
-        case 'email_mismatch':
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'This invite was sent to a different email address',
-          });
-        case 'email_untrusted':
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message:
-              'Sign in with an email link to confirm your address, then accept the invite',
-          });
-        case 'already_member':
-          await tx.siteInvite.delete({ where: { id: invite.id } });
-          return {
-            kind: 'already_member' as const,
-            ...done,
-            // The site is paid here (lapsed was checked above).
-            access: memberAccess(memberRole ?? invite.role),
-          };
-        case 'ok':
-          break;
-      }
-
-      const memberCount = await tx.siteMember.count({
-        where: { siteId: invite.siteId },
-      });
-      if (memberCount >= MAX_SITE_MEMBERS) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: `This site already has ${MAX_SITE_MEMBERS} members`,
+    outcome = await ctx.db.$transaction(
+      async (tx) => {
+        const invite = await tx.siteInvite.findUnique({
+          where: { id: inviteId },
+          select: inviteSelect,
         });
-      }
-      await tx.siteMember.create({
-        data: {
-          siteId: invite.siteId,
+        if (!invite) throw inviteNotFound();
+        const caller = await loadCaller(tx, userId);
+        const { state, memberRole } = await checkInvite(
+          tx,
+          invite,
           userId,
-          role: invite.role,
-          invitedBy: invite.invitedBy,
-        },
-      });
-      await tx.siteInvite.delete({ where: { id: invite.id } });
-      return {
-        kind: 'joined' as const,
-        ...done,
-        access: memberAccess(invite.role),
-        memberCount: memberCount + 1,
-      };
-    });
+          caller,
+        );
+        const done = {
+          siteId: invite.siteId,
+          ownerId: invite.site.userId,
+          siteUrl: inviteSiteUrl(invite.site),
+        };
+
+        switch (state) {
+          case 'expired':
+            // Returned, not thrown, so the delete commits.
+            await tx.siteInvite.delete({ where: { id: invite.id } });
+            return { kind: 'expired' as const };
+          case 'inviter_lost_access':
+            // Returned, not thrown, so the delete commits.
+            await tx.siteInvite.delete({ where: { id: invite.id } });
+            return { kind: 'inviter_lost_access' as const };
+          case 'owner':
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: 'You already own this site',
+            });
+          case 'lapsed':
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message: 'This site is no longer on Premium',
+            });
+          case 'email_mismatch':
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message: 'This invite was sent to a different email address',
+            });
+          case 'email_untrusted':
+            throw new TRPCError({
+              code: 'FORBIDDEN',
+              message:
+                'Sign in with an email link to confirm your address, then accept the invite',
+            });
+          case 'already_member':
+            await tx.siteInvite.delete({ where: { id: invite.id } });
+            return {
+              kind: 'already_member' as const,
+              ...done,
+              // The site is paid here (lapsed was checked above).
+              access: memberAccess(memberRole ?? invite.role),
+            };
+          case 'ok':
+            break;
+        }
+
+        const memberCount = await tx.siteMember.count({
+          where: { siteId: invite.siteId },
+        });
+        if (memberCount >= MAX_SITE_MEMBERS) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `This site already has ${MAX_SITE_MEMBERS} members`,
+          });
+        }
+        await tx.siteMember.create({
+          data: {
+            siteId: invite.siteId,
+            userId,
+            role: invite.role,
+            invitedBy: invite.invitedBy,
+          },
+        });
+        await tx.siteInvite.delete({ where: { id: invite.id } });
+        return {
+          kind: 'joined' as const,
+          ...done,
+          access: memberAccess(invite.role),
+          memberCount: memberCount + 1,
+        };
+        // Serializable, so concurrent accepts cannot both pass the member
+        // count and overshoot MAX_SITE_MEMBERS: Postgres aborts one (P2034).
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
       // A concurrent accept of the same invite deleted it first (P2025), or
-      // already created this membership (P2002, @@unique([siteId, userId])).
+      // already created this membership (P2002, @@unique([siteId, userId])),
+      // or a concurrent write aborted this one (P2034).
+      if (err.code === 'P2034') {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'The site changed while accepting. Please try again.',
+        });
+      }
       if (err.code === 'P2025') throw inviteNotFound();
       if (err.code === 'P2002') {
         throw new TRPCError({
@@ -366,7 +424,77 @@ async function acceptInviteRow(
       change: 'joined',
     });
   }
-  return { siteId: outcome.siteId, access: outcome.access };
+  return {
+    siteId: outcome.siteId,
+    access: outcome.access,
+    siteUrl: outcome.siteUrl,
+  };
+}
+
+/** Roles that sign-in accepts without a click: readers only. */
+const AUTO_ACCEPT_ROLES = [
+  'VIEWER',
+  'COMMENTER',
+] as const satisfies readonly SiteMemberRole[];
+
+/**
+ * At site sign-in (the confirmed POST of owner/authorize), accept a pending
+ * reader invite (viewer or commenter) to `siteId` addressed to the user's
+ * email, so an invited reader is let in without first visiting the invite
+ * link. Returns true when it joined.
+ *
+ * Only reader invites: the Continue click confirms going to the site, not
+ * taking on a role, and making someone an editor or admin would put the site
+ * in their `fl list` and MCP `list-sites`. Editor and admin invites keep the
+ * explicit Accept on the invite page.
+ *
+ * Never throws: any refusal by `acceptInviteRow` (unverified email, lapsed
+ * plan, inviter lost access, member limit) just means no auto-accept.
+ */
+export async function acceptPendingReaderInvite(
+  db: PrismaClient,
+  userId: string,
+  siteId: string,
+): Promise<boolean> {
+  try {
+    const invite = await findPendingReaderInvite(db, userId, siteId);
+    if (!invite) return false;
+    await acceptInviteRow({ db }, invite.id, userId);
+    return true;
+  } catch (err) {
+    // A refusal (TRPCError, CONFLICT from a concurrent write included) is
+    // expected and silent; anything else (the database) is worth a log.
+    if (!(err instanceof TRPCError)) {
+      console.error('Reader invite auto-accept failed', err);
+    }
+    return false;
+  }
+}
+
+/**
+ * The pending viewer or commenter invite to `siteId` addressed to the user's
+ * email, if any (read-only). The lookup `acceptPendingReaderInvite` uses, so
+ * the confirm page can say what Continue will do.
+ */
+export async function findPendingReaderInvite(
+  db: PrismaClient,
+  userId: string,
+  siteId: string,
+): Promise<{ id: string; role: SiteMemberRole } | null> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+  if (!user?.email) return null;
+  return db.siteInvite.findFirst({
+    where: {
+      siteId,
+      email: normalizeInviteEmail(user.email),
+      expiresAt: { gt: new Date() },
+      role: { in: [...AUTO_ACCEPT_ROLES] },
+    },
+    select: { id: true, role: true },
+  });
 }
 
 async function captureMembersChanged(
@@ -408,16 +536,37 @@ export const siteMemberRouter = createTRPCRouter({
       });
       if (!invite) return { state: 'not_found' };
       const caller = await loadCaller(ctx.db, userId);
-      const { state } = await checkInvite(ctx.db, invite, userId, caller);
+      const { state, memberRole } = await checkInvite(
+        ctx.db,
+        invite,
+        userId,
+        caller,
+      );
+      const inviter = await ctx.db.user.findUnique({
+        where: { id: invite.invitedBy },
+        select: { name: true, username: true },
+      });
       const view = {
         state,
         siteId: invite.siteId,
         projectName: invite.site.projectName,
         ownerUsername: invite.site.user.username,
+        inviterName: inviterDisplayName(inviter, invite.site.user.username),
         role: invite.role,
       };
       if (state === 'email_mismatch' || state === 'email_untrusted') {
         return { ...view, invitedEmail: invite.email };
+      }
+      if (state === 'already_member' && memberRole) {
+        // The site is paid here (lapsed is checked first).
+        return {
+          ...view,
+          landing: inviteLanding({
+            siteId: invite.siteId,
+            access: memberAccess(memberRole),
+            siteUrl: inviteSiteUrl(invite.site),
+          }),
+        };
       }
       return view;
     }),
@@ -437,27 +586,52 @@ export const siteMemberRouter = createTRPCRouter({
   pendingForMe: protectedProcedure.query(async ({ ctx }) => {
     const caller = await loadCaller(ctx.db, ctx.session.user.id);
     if (!caller?.email || !caller.emailVerified) return [];
-    const rows = await ctx.db.siteInvite.findMany({
+    const found = await ctx.db.siteInvite.findMany({
       where: {
         email: normalizeInviteEmail(caller.email),
         expiresAt: { gt: new Date() },
-        site: { plan: 'PREMIUM' },
       },
-      select: {
-        id: true,
-        siteId: true,
-        role: true,
-        site: {
-          select: { projectName: true, user: { select: { username: true } } },
-        },
-      },
+      select: inviteSelect,
       orderBy: { createdAt: 'asc' },
+    });
+    const paid = found.filter((r) => getEntitlements(r.site).isPaid);
+    if (paid.length === 0) return [];
+
+    // Hide invites their inviter can no longer grant (accept would refuse).
+    const inviterIds = [...new Set(paid.map((r) => r.invitedBy))];
+    const inviterRows = await ctx.db.siteMember.findMany({
+      where: {
+        userId: { in: inviterIds },
+        siteId: { in: [...new Set(paid.map((r) => r.siteId))] },
+      },
+      select: { siteId: true, userId: true, role: true },
+    });
+    const rows = paid.filter((r) =>
+      inviteWithinCeiling(
+        inviterRoleNow(
+          r.site,
+          r.invitedBy,
+          inviterRows.find(
+            (m) => m.siteId === r.siteId && m.userId === r.invitedBy,
+          ),
+        ),
+        r.role,
+      ),
+    );
+
+    const inviters = await ctx.db.user.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.invitedBy))] } },
+      select: { id: true, name: true, username: true },
     });
     return rows.map((r) => ({
       id: r.id,
       siteId: r.siteId,
       projectName: r.site.projectName,
       ownerUsername: r.site.user.username,
+      inviterName: inviterDisplayName(
+        inviters.find((u) => u.id === r.invitedBy),
+        r.site.user.username,
+      ),
       role: r.role,
     }));
   }),
@@ -527,7 +701,7 @@ export const siteMemberRouter = createTRPCRouter({
       z.object({
         siteId: idInput,
         email: emailInput,
-        role: roleInput.default('EDITOR'),
+        role: roleInput.default('VIEWER'),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -605,11 +779,7 @@ export const siteMemberRouter = createTRPCRouter({
         where: { id: userId },
         select: { name: true, username: true },
       });
-      const inviterName = (
-        inviter?.name ||
-        inviter?.username ||
-        'Someone'
-      ).slice(0, MAX_INVITER_NAME);
+      const inviterName = inviterDisplayName(inviter);
 
       const token = generateInviteToken();
       const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
@@ -670,7 +840,7 @@ export const siteMemberRouter = createTRPCRouter({
       };
     }),
 
-  // Owner: anyone, any plan. Admin: anyone below admin, to editor or admin.
+  // Owner: anyone, any plan. Admin: anyone below admin, to any role up to admin.
   setRole: protectedProcedure
     .input(z.object({ siteId: idInput, userId: idInput, role: roleInput }))
     .mutation(async ({ ctx, input }) => {

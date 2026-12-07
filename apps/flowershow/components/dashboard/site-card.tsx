@@ -1,10 +1,53 @@
 import Link from 'next/link';
 import Star from '@/components/icons/star';
 import { env } from '@/env.mjs';
-import { dashboardSitePath, roleAllows } from '@/lib/site-authz';
+import {
+  dashboardSitePath,
+  isPublishAccess,
+  roleAllows,
+} from '@/lib/site-authz';
+import { getSiteOwnOrigin } from '@/lib/site-host';
 import type { DashboardSite } from '@/server/api/routers/user';
 
-/** Badge on a shared site's card; viewer and commenter arrive with PR 2. */
+/** The public URL of a dashboard site (its custom domain, else its subdomain). */
+export function dashboardSiteUrl(
+  site: Pick<
+    DashboardSite,
+    'customDomain' | 'subdomain' | 'ownerUsername' | 'projectName'
+  >,
+): string {
+  const isSecure =
+    env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
+    env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
+  const protocol = isSecure ? 'https' : 'http';
+  if (site.customDomain) return `${protocol}://${site.customDomain}`;
+  if (site.subdomain) {
+    return `${protocol}://${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
+  }
+  return `${protocol}://${env.NEXT_PUBLIC_ROOT_DOMAIN}/@${site.ownerUsername}/${site.projectName}`;
+}
+
+/**
+ * Where a reader's link goes: the site's own origin, its custom domain only
+ * once it is live (one that is not live may point anywhere), else its
+ * subdomain; the dashboard home when it has no usable host.
+ */
+export function readerSiteUrl(
+  site: Pick<
+    DashboardSite,
+    'customDomain' | 'customDomainLiveAt' | 'subdomain'
+  >,
+): string {
+  return (
+    getSiteOwnOrigin({
+      subdomain: site.subdomain,
+      customDomain: site.customDomain,
+      customDomainLiveAt: site.customDomainLiveAt,
+    }) ?? '/'
+  );
+}
+
+/** Badge on a shared site's card. */
 const ROLE_BADGE: Record<Exclude<DashboardSite['role'], 'owner'>, string> = {
   admin: 'Admin',
   editor: 'Editor',
@@ -20,21 +63,11 @@ export default function SiteCard({
   /** People in the last 30 days; undefined shows no line. */
   people?: number;
 }) {
-  let url: string;
-
-  const isSecure =
-    env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
-    env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
-  const protocol = isSecure ? 'https' : 'http';
-  if (site.customDomain) {
-    url = `${protocol}://${site.customDomain}`;
-  } else if (site.subdomain) {
-    url = `${protocol}://${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
-  } else {
-    url = `${protocol}://${env.NEXT_PUBLIC_ROOT_DOMAIN}/@${site.ownerUsername}/${site.projectName}`;
-  }
-
-  const displayedUrl = site.customDomain || new URL(url).host;
+  const isReader = !isPublishAccess(site.role);
+  const url = isReader ? readerSiteUrl(site) : dashboardSiteUrl(site);
+  const displayedUrl = isReader
+    ? 'Open site'
+    : site.customDomain || new URL(url).host;
 
   const badge = site.role === 'owner' ? null : ROLE_BADGE[site.role];
   const isAdmin = roleAllows(site.role, 'admin');
@@ -70,7 +103,7 @@ export default function SiteCard({
             </p>
           </div>
         </div>
-      ) : (
+      ) : isPublishAccess(site.role) ? (
         <Link
           href={dashboardSitePath(site.id, site.role)}
           className="flex flex-col overflow-hidden rounded-lg"
@@ -82,6 +115,16 @@ export default function SiteCard({
             {ownerLine}
           </div>
         </Link>
+      ) : (
+        // Readers have no dashboard pages for the site: the card opens the site.
+        <div className="flex flex-col overflow-hidden rounded-lg">
+          <div className="p-4">
+            <h3 className="my-0 truncate font-dashboard-heading text-xl font-bold tracking-wide ">
+              {site.projectName}
+            </h3>
+            {ownerLine}
+          </div>
+        </div>
       )}
       {!site.lapsed && isAdmin && people !== undefined && (
         <Link

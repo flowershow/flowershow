@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +15,7 @@ vi.mock('@/lib/cli-auth', async (importOriginal) => ({
   validateAccessToken: vi.fn(),
 }));
 vi.mock('@/lib/content-store', () => ({ fetchFile: vi.fn() }));
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -27,12 +29,17 @@ vi.mock('@/server/db', () => ({
     site: { findUnique: vi.fn() },
     blob: { findUnique: vi.fn(), findMany: vi.fn() },
     annotation: { findMany: vi.fn(), create: vi.fn(), count: vi.fn() },
+    user: { findUnique: vi.fn() },
   },
 }));
 
+import { SignJWT } from 'jose';
 import { validateAccessToken } from '@/lib/cli-auth';
+import { SITE_ACCESS_COOKIE_NAME } from '@/lib/const';
+import { siteKeyBytes } from '@/lib/site-hmac-key';
 import { fetchFile } from '@/lib/content-store';
 import PostHogClient from '@/lib/server-posthog';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET, POST } from './route';
 
@@ -92,20 +99,31 @@ const BODY = {
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
 
+const viewerMock = getSiteViewer as ReturnType<typeof vi.fn>;
+const userFind = prisma.user.findUnique as ReturnType<typeof vi.fn>;
+const MEMBERS_SITE = { ...SITE, privacyMode: 'MEMBERS', plan: 'PREMIUM' };
+const SITE_HOST = { host: 'notes-ada.flowershow.me' };
+const SAME_ORIGIN = {
+  ...SITE_HOST,
+  origin: 'https://notes-ada.flowershow.me',
+};
+
 const params = () => ({ params: Promise.resolve({ siteId: 'site-1' }) });
 const getReq = (query: string, headers: Record<string, string> = {}) =>
   new NextRequest(`http://localhost/api/sites/id/site-1/annotations${query}`, {
     headers,
   });
-const postReq = (body: unknown) =>
+const postReq = (body: unknown, headers: Record<string, string> = {}) =>
   new NextRequest('http://localhost/api/sites/id/site-1/annotations', {
     method: 'POST',
     body: typeof body === 'string' ? body : JSON.stringify(body),
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
   });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  viewerMock.mockResolvedValue(null);
+  userFind.mockResolvedValue({ name: 'Ada Lovelace', username: 'ada' });
   siteFind.mockResolvedValue(SITE);
   blobFind.mockResolvedValue({
     metadata: {},
@@ -216,6 +234,59 @@ describe('GET (visitor)', () => {
         },
       }),
     );
+  });
+});
+
+describe('GET (members-only site)', () => {
+  /** A genuine visitor-password cookie for site-1 at tokenVersion 0. */
+  const visitorCookie = async () => {
+    const token = await new SignJWT({ sid: 'site-1', ver: 0 })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setAudience('site-1')
+      .setExpirationTime('1h')
+      .sign(await siteKeyBytes('site-1', 0));
+    return `${SITE_ACCESS_COOKIE_NAME('site-1')}=${token}`;
+  };
+  const read = (headers: Record<string, string> = {}) =>
+    GET(getReq('?path=notes/draft.md', { ...SITE_HOST, ...headers }), params());
+
+  it('MEMBERS: anonymous, a cookie with no role and a visitor-password cookie get 404; a viewer gets 200', async () => {
+    siteFind.mockResolvedValue(MEMBERS_SITE);
+
+    viewerMock.mockResolvedValue(null);
+    expect((await read()).status).toBe(404);
+    expect(annFindMany).not.toHaveBeenCalled();
+
+    viewerMock.mockResolvedValue({ userId: 'u-9', role: null });
+    expect((await read()).status).toBe(404);
+
+    // The same cookie admits on a PASSWORD site, so it is genuine; MEMBERS ignores it.
+    const cookie = await visitorCookie();
+    viewerMock.mockResolvedValue(null);
+    siteFind.mockResolvedValueOnce({ ...SITE, privacyMode: 'PASSWORD' });
+    expect((await read({ cookie })).status).toBe(200);
+    annFindMany.mockClear();
+    expect((await read({ cookie })).status).toBe(404);
+    expect(annFindMany).not.toHaveBeenCalled();
+
+    viewerMock.mockResolvedValue({ userId: 'u-1', role: 'viewer' });
+    const viewer = await read();
+    expect(viewer.status).toBe(200);
+    expect((await viewer.json()).annotations).toHaveLength(1);
+  });
+
+  it('MEMBERS: a commenter’s bearer token is refused (403): listing every note needs publish', async () => {
+    validateToken.mockResolvedValue({ userId: 'c-1' });
+    siteFind.mockResolvedValue({
+      ...MEMBERS_SITE,
+      members: [{ userId: 'c-1', role: 'COMMENTER' }],
+    });
+    const res = await GET(
+      getReq('', { authorization: 'Bearer fs_pat_x' }),
+      params(),
+    );
+    expect(res.status).toBe(403);
+    expect(annFindMany).not.toHaveBeenCalled();
   });
 });
 
@@ -376,6 +447,55 @@ describe('POST', () => {
       appPath: '/notes/draft',
     });
     expect((await POST(postReq(BODY), params())).status).toBe(404);
+    expect(annCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST (members-only site)', () => {
+  beforeEach(() => siteFind.mockResolvedValue(MEMBERS_SITE));
+
+  it('MEMBERS: a commenter’s note is stored under their account name, whatever authorName says', async () => {
+    viewerMock.mockResolvedValue({ userId: 'u-2', role: 'commenter' });
+    const res = await POST(
+      postReq({ ...BODY, authorName: 'The Site Owner' }, SAME_ORIGIN),
+      params(),
+    );
+    expect(res.status).toBe(201);
+    expect(annCreate.mock.calls[0]![0].data.authorName).toBe('Ada Lovelace');
+    expect((await res.json()).annotation.authorName).toBe('Ada Lovelace');
+
+    // An editor writing from the site is named from their account the same way.
+    viewerMock.mockResolvedValue({ userId: 'ed-1', role: 'editor' });
+    userFind.mockResolvedValue({ name: 'Ed Itor', username: 'ed' });
+    const editor = await POST(
+      postReq({ ...BODY, authorName: 'Someone else' }, SAME_ORIGIN),
+      params(),
+    );
+    expect(editor.status).toBe(201);
+    expect(annCreate.mock.calls[1]![0].data.authorName).toBe('Ed Itor');
+  });
+
+  it('MEMBERS: a viewer cannot create; a stranger with a cookie gets 404', async () => {
+    viewerMock.mockResolvedValue({ userId: 'u-1', role: 'viewer' });
+    const viewer = await POST(postReq(BODY, SAME_ORIGIN), params());
+    expect(viewer.status).toBe(403);
+    expect(await viewer.json()).toEqual({
+      error: 'forbidden',
+      message: 'Ask for commenter access',
+    });
+    viewerMock.mockResolvedValue({ userId: 'u-9', role: null });
+    expect((await POST(postReq(BODY, SAME_ORIGIN), params())).status).toBe(404);
+    viewerMock.mockResolvedValue(null);
+    expect((await POST(postReq(BODY, SAME_ORIGIN), params())).status).toBe(404);
+    viewerMock.mockResolvedValue({ userId: 'u-2', role: 'commenter' });
+    expect(
+      (
+        await POST(
+          postReq(BODY, { ...SITE_HOST, origin: 'https://evil.flowershow.me' }),
+          params(),
+        )
+      ).status,
+    ).toBe(403);
     expect(annCreate).not.toHaveBeenCalled();
   });
 });

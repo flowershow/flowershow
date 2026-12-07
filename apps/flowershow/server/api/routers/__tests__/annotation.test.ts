@@ -166,6 +166,39 @@ describe('annotation router', () => {
     });
   });
 
+  it('MEMBERS: setStatus records resolvedBy as the acting account’s name, never the email', async () => {
+    const db = {
+      ...makeDb(),
+      user: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ name: 'Ada Lovelace', username: 'ada' }),
+      },
+    };
+    db.annotation.findUnique.mockResolvedValue({
+      id: 'ann-1',
+      siteId: 'site-1',
+      site: {
+        userId: 'user-1',
+        plan: 'PREMIUM',
+        members: [],
+        privacyMode: 'MEMBERS',
+      },
+    });
+    await caller(db).annotation.setStatus({ id: 'ann-1', status: 'resolved' });
+    expect(db.user.findUnique).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      select: { name: true, username: true },
+    });
+    expect(db.annotation.updateMany.mock.calls[0]![0].data.resolvedBy).toBe(
+      'Ada Lovelace',
+    );
+    await caller(db).annotation.setStatus({ id: 'ann-1', status: 'open' });
+    expect(
+      db.annotation.updateMany.mock.calls[1]![0].data.resolvedBy,
+    ).toBeNull();
+  });
+
   it("refuses everything on someone else's site", async () => {
     const db = makeDb('other-user');
     await expect(

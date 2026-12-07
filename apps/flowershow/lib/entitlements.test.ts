@@ -15,7 +15,7 @@ describe('getEntitlements', () => {
   it('PREMIUM has all features and premium limits', () => {
     const e = getEntitlements({ plan: 'PREMIUM' });
     expect(e.isPaid).toBe(true);
-    expect(e.features.size).toBe(8);
+    expect(e.features.size).toBe(9);
     for (const f of Object.values(Feature))
       expect(e.features.has(f)).toBe(true);
     expect(e.limits.siteSoftBytes).toBe(5 * GB);
@@ -35,5 +35,14 @@ describe('getEntitlements planSource', () => {
     expect(e.planSource).toBe('ACCOUNT');
     expect(e.isPaid).toBe(true);
     expect(getEntitlements({ plan: 'FREE' }).planSource).toBeNull();
+  });
+
+  it('InvitedReaders is a Premium feature and not a FREE one', () => {
+    expect(
+      getEntitlements({ plan: 'PREMIUM' }).features.has(Feature.InvitedReaders),
+    ).toBe(true);
+    expect(
+      getEntitlements({ plan: 'FREE' }).features.has(Feature.InvitedReaders),
+    ).toBe(false);
   });
 });

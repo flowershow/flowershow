@@ -17,7 +17,9 @@ type Props = { params: Promise<{ siteId: string; annotationId: string }> };
 
 /**
  * POST /api/sites/id/:siteId/annotations/:annotationId/status
- * Resolve or reopen. Open to anyone who can comment on the page, or the owner;
+ * Resolve or reopen. Open to anyone who can comment on the page (on a
+ * members-only site, commenters and above, recorded under their account
+ * name), or the owner;
  * delete stays owner-only (bulk route). See ADR 0015.
  */
 export async function POST(request: NextRequest, props: Props) {
@@ -37,7 +39,15 @@ export async function POST(request: NextRequest, props: Props) {
     where: { id: gate.annotation.id },
     data:
       status === 'resolved'
-        ? { status, resolvedAt: new Date(), resolvedBy: authorName || null }
+        ? {
+            status,
+            resolvedAt: new Date(),
+            // Members-only sites name the account; elsewhere the body's free text.
+            resolvedBy:
+              gate.authorName !== undefined
+                ? gate.authorName
+                : authorName || null,
+          }
         : { status, resolvedAt: null, resolvedBy: null },
     include: { replies: { orderBy: { createdAt: 'asc' } } },
   });

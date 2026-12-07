@@ -37,8 +37,11 @@ import { appRouter } from '@/server/api/root';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
 import PostHogClient from '@/lib/server-posthog';
 import { INVITE_TTL_MS, hashInviteToken } from '@/lib/site-invites';
-import { dashboardSitePath } from '@/lib/site-authz';
-import SiteInviteEmail from '@/emails/site-invite';
+import { inviteLanding } from '@/lib/site-authz';
+import SiteInviteEmail, {
+  siteInviteSubject,
+  siteInviteVerb,
+} from '@/emails/site-invite';
 
 type Site = {
   id: string;
@@ -46,6 +49,9 @@ type Site = {
   plan: 'FREE' | 'PREMIUM';
   planSource?: string | null;
   projectName: string;
+  subdomain: string;
+  customDomain?: string | null;
+  customDomainLiveAt?: Date | null;
   user: { email: string; name: string; username: string };
 };
 
@@ -54,6 +60,8 @@ const premium: Site = {
   userId: 'owner-1',
   plan: 'PREMIUM',
   projectName: 'notes',
+  subdomain: 'notes',
+  customDomain: null,
   user: { email: 'Owner@Example.com', name: 'Olu', username: 'olu' },
 };
 const lapsedSite: Site = { ...premium, plan: 'FREE' };
@@ -112,6 +120,7 @@ function makeDb({
     siteMember: {
       findMany: vi.fn(async () =>
         members.map((m) => ({
+          siteId: m.siteId ?? 'site-1',
           userId: m.userId,
           role: roleOf(m),
           createdAt: new Date('2026-01-01'),
@@ -173,8 +182,17 @@ function makeDb({
       ),
     },
     user: {
-      findUnique: vi.fn(
-        async ({ where }: any) => me ?? usersById[where.id] ?? null,
+      // `me` answers the caller lookup (the one that reads emailVerified);
+      // every other lookup by id (an inviter's name) reads `usersById`.
+      findUnique: vi.fn(async ({ where, select }: any) =>
+        select?.emailVerified
+          ? (me ?? usersById[where.id] ?? null)
+          : (usersById[where.id] ?? null),
+      ),
+      findMany: vi.fn(async ({ where }: any) =>
+        Object.entries(usersById)
+          .filter(([id]) => where.id.in.includes(id))
+          .map(([id, u]) => ({ id, name: u.name, username: u.username })),
       ),
       findFirst: vi.fn(
         async ({ where }: any) =>
@@ -222,7 +240,7 @@ describe('siteMember.invite', () => {
     expect(data.invitedBy).toBe('admin-1');
     let arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.subject).toBe(
-      'Ada Admin invited you to edit notes on Flowershow',
+      'Ada Admin invited you to edit notes, a Flowershow site',
     );
     let html = await render(arg.react);
     expect(html).toContain('invited you to edit');
@@ -238,34 +256,51 @@ describe('siteMember.invite', () => {
     expect(data.invitedBy).toBe('admin-1');
     arg = (sendTransactionalEmail as any).mock.calls[1][0];
     expect(arg.subject).toBe(
-      'Ada Admin invited you to help run notes on Flowershow',
+      'Ada Admin invited you to help run notes, a Flowershow site',
     );
     html = await render(arg.react);
     expect(html).toContain('invited you to help run');
     expect(html).not.toContain('Olu');
   });
 
-  it('invite defaults to EDITOR', async () => {
-    const db = makeDb({ site: premium });
+  it('invite defaults to VIEWER and accepts VIEWER and COMMENTER', async () => {
+    const db = makeDb({ site: premium, members: [admin()] });
     await createCallerAs(db, 'owner-1').siteMember.invite({
       siteId: 'site-1',
       email: 'ada@example.com',
     });
-    expect(db.siteInvite.create.mock.calls[0][0].data.role).toBe('EDITOR');
-  });
+    expect(db.siteInvite.create.mock.calls[0][0].data.role).toBe('VIEWER');
 
-  it('invite rejects VIEWER and COMMENTER in PR 1 (BAD_REQUEST from zod)', async () => {
-    const db = makeDb({ site: premium });
-    for (const role of ['VIEWER', 'COMMENTER', 'OWNER']) {
+    // An admin may invite readers too.
+    const caller = createCallerAs(db, 'admin-1');
+    for (const [i, role] of (['VIEWER', 'COMMENTER'] as const).entries()) {
       await expect(
-        createCallerAs(db, 'owner-1').siteMember.invite({
+        caller.siteMember.invite({
           siteId: 'site-1',
-          email: 'ada@example.com',
-          role: role as any,
+          email: `r${i}@example.com`,
+          role,
         }),
-      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      ).resolves.toMatchObject({ role });
     }
-    expect(db.siteInvite.create).not.toHaveBeenCalled();
+    expect(
+      db.siteInvite.create.mock.calls.map((c: any) => c[0].data.role),
+    ).toEqual(['VIEWER', 'VIEWER', 'COMMENTER']);
+    const subjects = (sendTransactionalEmail as any).mock.calls.map(
+      (c: any) => c[0].subject,
+    );
+    expect(subjects).toEqual([
+      'Olu invited you to view notes, a Flowershow site',
+      'Ada Admin invited you to view notes, a Flowershow site',
+      'Ada Admin invited you to comment on notes, a Flowershow site',
+    ]);
+
+    await expect(
+      createCallerAs(db, 'owner-1').siteMember.invite({
+        siteId: 'site-1',
+        email: 'x@example.com',
+        role: 'OWNER' as any,
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   it("normalises the email and refuses the owner's address in any case", async () => {
@@ -326,7 +361,9 @@ describe('siteMember.invite', () => {
     const arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.to).toBe('ada@example.com');
     expect(arg.type).toBe('site_invite');
-    expect(arg.subject).toBe('Olu invited you to edit notes on Flowershow');
+    expect(arg.subject).toBe(
+      'Olu invited you to view notes, a Flowershow site',
+    );
     expect(arg.idempotencyKey).toBe('site-invite:inv-1');
     expect(await render(arg.react)).toContain('/invite/fs_inv_');
   });
@@ -460,7 +497,7 @@ describe('siteMember.invite', () => {
     });
     const arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.subject).toBe(
-      `${'N'.repeat(80)} invited you to edit notes on Flowershow`,
+      `${'N'.repeat(80)} invited you to view notes, a Flowershow site`,
     );
   });
 
@@ -475,12 +512,23 @@ describe('siteMember.invite', () => {
       email: 'ada@example.com',
     });
     expect((sendTransactionalEmail as any).mock.calls[0][0].subject).toBe(
-      'adaadmin invited you to edit notes on Flowershow',
+      'adaadmin invited you to view notes, a Flowershow site',
     );
   });
 
-  it('refuses a 21st member and a 21st pending invite', async () => {
-    const members = Array.from({ length: 20 }, (_, i) => ({ userId: `m${i}` }));
+  it('refuses a 51st member and a 21st pending invite', async () => {
+    const roomFor = makeDb({
+      site: premium,
+      members: Array.from({ length: 49 }, (_, i) => ({ userId: `m${i}` })),
+    });
+    await expect(
+      createCallerAs(roomFor, 'owner-1').siteMember.invite({
+        siteId: 'site-1',
+        email: 'ada@example.com',
+      }),
+    ).resolves.toMatchObject({ role: 'VIEWER' });
+
+    const members = Array.from({ length: 50 }, (_, i) => ({ userId: `m${i}` }));
     const full = makeDb({ site: premium, members });
     await expect(
       createCallerAs(full, 'owner-1').siteMember.invite({
@@ -489,7 +537,7 @@ describe('siteMember.invite', () => {
       }),
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'This site already has 20 members',
+      message: 'This site already has 50 members',
     });
 
     const invites = Array.from({ length: 20 }, (_, i) => ({
@@ -642,18 +690,25 @@ describe('siteMember.setRole', () => {
     expect(db.siteMember.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('setRole rejects VIEWER and COMMENTER in PR 1 (BAD_REQUEST from zod)', async () => {
-    const db = makeDb({ site: premium, members: [editor()] });
-    for (const role of ['VIEWER', 'COMMENTER']) {
-      await expect(
-        createCallerAs(db, 'owner-1').siteMember.setRole({
-          siteId: 'site-1',
-          userId: 'editor-1',
-          role: role as any,
-        }),
-      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  it('setRole moves a member to VIEWER or COMMENTER; an unknown role is BAD_REQUEST', async () => {
+    const db = makeDb({ site: premium, members: [admin(), editor()] });
+    for (const role of ['VIEWER', 'COMMENTER'] as const) {
+      await createCallerAs(db, 'admin-1').siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role,
+      });
     }
-    expect(db.siteMember.updateMany).not.toHaveBeenCalled();
+    expect(
+      db.siteMember.updateMany.mock.calls.map((c: any) => c[0].data.role),
+    ).toEqual(['VIEWER', 'COMMENTER']);
+    await expect(
+      createCallerAs(db, 'owner-1').siteMember.setRole({
+        siteId: 'site-1',
+        userId: 'editor-1',
+        role: 'OWNER' as any,
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   it('editors and strangers cannot set roles (NOT_FOUND)', async () => {
@@ -1035,6 +1090,32 @@ describe('SiteInviteEmail', () => {
     expect(html).not.toContain('invited you to edit');
   });
 
+  it('SiteInviteEmail says "view" for a viewer and "comment on" for a commenter', async () => {
+    const html = (role: 'VIEWER' | 'COMMENTER') =>
+      render(
+        SiteInviteEmail({
+          inviterName: 'Olu',
+          projectName: 'notes',
+          role,
+          acceptUrl: 'https://cloud.example.com/invite/fs_inv_abc',
+        }),
+      );
+    const viewer = await html('VIEWER');
+    expect(viewer).toContain('to view a site');
+    expect(viewer).toContain('invited you to view');
+    const commenter = await html('COMMENTER');
+    expect(commenter).toContain('to comment on a site');
+    expect(commenter).toContain('invited you to comment on');
+    expect(siteInviteSubject('Ada', 'notes', 'COMMENTER')).toBe(
+      'Ada invited you to comment on notes, a Flowershow site',
+    );
+    expect(commenter).toContain('notes</strong>, a Flowershow site');
+    expect(siteInviteVerb('VIEWER')).toBe('view');
+    expect(siteInviteVerb('COMMENTER')).toBe('comment on');
+    expect(siteInviteVerb('EDITOR')).toBe('edit');
+    expect(siteInviteVerb('ADMIN')).toBe('help run');
+  });
+
   it('does not turn markdown in user-controlled names into links', async () => {
     const html = await render(
       SiteInviteEmail({
@@ -1050,6 +1131,7 @@ describe('SiteInviteEmail', () => {
 });
 
 const token = 'fs_inv_abc';
+const SITE_URL = 'http://notes.test.localhost';
 const invite = (o = {}) => ({
   id: 'inv-1',
   siteId: 'site-1',
@@ -1090,7 +1172,11 @@ describe('siteMember.accept', () => {
     const db = makeDb({ site: premium, invites: [invite()], me: ada });
     await expect(
       createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).resolves.toEqual({ siteId: 'site-1', access: 'editor' });
+    ).resolves.toEqual({
+      siteId: 'site-1',
+      access: 'editor',
+      siteUrl: SITE_URL,
+    });
     expect(db.$transaction).toHaveBeenCalled();
     expect(db.siteMember.create).toHaveBeenCalledWith({
       data: {
@@ -1177,13 +1263,17 @@ describe('siteMember.accept', () => {
     });
     await expect(
       createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).resolves.toEqual({ siteId: 'site-1', access: 'admin' });
+    ).resolves.toEqual({
+      siteId: 'site-1',
+      access: 'admin',
+      siteUrl: SITE_URL,
+    });
     expect(db.siteMember.create.mock.calls[0][0].data.role).toBe('ADMIN');
   });
 
-  it('accept returns access so the caller lands on history (editor) or settings (admin)', async () => {
+  it('accept returns the site URL; readers are sent to the site, editors to history, admins to settings', async () => {
     const landing: string[] = [];
-    for (const role of ['EDITOR', 'ADMIN']) {
+    for (const role of ['VIEWER', 'COMMENTER', 'EDITOR', 'ADMIN']) {
       const db = makeDb({
         site: premium,
         invites: [invite({ role })],
@@ -1192,9 +1282,34 @@ describe('siteMember.accept', () => {
       const res = await createCallerAs(db, 'ada-1').siteMember.accept({
         token,
       });
-      landing.push(dashboardSitePath(res.siteId, res.access));
+      expect(res.siteUrl).toBe(SITE_URL);
+      landing.push(inviteLanding(res));
     }
-    expect(landing).toEqual(['/site/site-1/history', '/site/site-1/settings']);
+    expect(landing).toEqual([
+      SITE_URL,
+      SITE_URL,
+      '/site/site-1/history',
+      '/site/site-1/settings',
+    ]);
+    // A custom domain is used only once it is live; before that it may point anywhere.
+    for (const [liveAt, siteUrl] of [
+      [new Date('2026-01-01'), 'http://notes.example.com'],
+      [null, SITE_URL],
+    ] as const) {
+      const custom = {
+        ...premium,
+        customDomain: 'notes.example.com',
+        customDomainLiveAt: liveAt,
+      };
+      const db = makeDb({
+        site: custom,
+        invites: [invite({ role: 'VIEWER', site: custom })],
+        me: ada,
+      });
+      await expect(
+        createCallerAs(db, 'ada-1').siteMember.accept({ token }),
+      ).resolves.toMatchObject({ siteUrl });
+    }
 
     const pending = makeDb({
       site: premium,
@@ -1205,7 +1320,11 @@ describe('siteMember.accept', () => {
       createCallerAs(pending, 'ada-1').siteMember.acceptPending({
         inviteId: 'inv-1',
       }),
-    ).resolves.toEqual({ siteId: 'site-1', access: 'admin' });
+    ).resolves.toEqual({
+      siteId: 'site-1',
+      access: 'admin',
+      siteUrl: SITE_URL,
+    });
   });
 
   it.each([
@@ -1252,7 +1371,7 @@ describe('siteMember.accept', () => {
       { callerId: 'owner-1', me: { ...ada, email: 'ada@example.com' } },
       'BAD_REQUEST',
     ],
-    ['a full site', { memberCount: 20 }, 'FORBIDDEN'],
+    ['a full site', { memberCount: 50 }, 'FORBIDDEN'],
   ])('accept refuses %s', async (_l, o, code) => {
     const db = makeDb({
       site: premium,
@@ -1268,16 +1387,35 @@ describe('siteMember.accept', () => {
     expect(db.siteMember.create).not.toHaveBeenCalled();
   });
 
+  it('accept runs serializable, so concurrent accepts cannot overshoot the cap; an abort is CONFLICT', async () => {
+    const db = makeDb({ site: premium, invites: [invite()], me: ada });
+    await createCallerAs(db, 'ada-1').siteMember.accept({ token });
+    expect(db.$transaction.mock.calls[0][1]).toEqual({
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+
+    const aborted = makeDb({ site: premium, invites: [invite()], me: ada });
+    aborted.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('serialization failure', {
+        code: 'P2034',
+        clientVersion: 'test',
+      }),
+    );
+    await expect(
+      createCallerAs(aborted, 'ada-1').siteMember.accept({ token }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
   it('accept refuses a full site with a members message', async () => {
     const db = makeDb({
       site: premium,
       invites: [invite()],
       me: ada,
-      memberCount: 20,
+      memberCount: 50,
     });
     await expect(
       createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).rejects.toMatchObject({ message: 'This site already has 20 members' });
+    ).rejects.toMatchObject({ message: 'This site already has 50 members' });
   });
 
   it('accept deletes an expired invite and the delete is not rolled back', async () => {
@@ -1330,7 +1468,11 @@ describe('siteMember.accept', () => {
     });
     await expect(
       createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).resolves.toEqual({ siteId: 'site-1', access: 'admin' });
+    ).resolves.toEqual({
+      siteId: 'site-1',
+      access: 'admin',
+      siteUrl: SITE_URL,
+    });
     expect(db.siteMember.create).not.toHaveBeenCalled();
     expect(db.siteInvite.delete).toHaveBeenCalledWith({
       where: { id: 'inv-1' },
@@ -1352,6 +1494,7 @@ describe('siteMember.getInvite', () => {
       siteId: 'site-1',
       projectName: 'notes',
       ownerUsername: 'olu',
+      inviterName: 'Olu',
       role: 'EDITOR',
       invitedEmail: 'ada@example.com',
     });
@@ -1362,6 +1505,23 @@ describe('siteMember.getInvite', () => {
         token: 'fs_inv_other',
       }),
     ).resolves.toEqual({ state: 'not_found' });
+  });
+
+  it('getInvite links an existing member to their landing: the site for a reader', async () => {
+    for (const [role, landing] of [
+      ['VIEWER', SITE_URL],
+      ['EDITOR', '/site/site-1/history'],
+    ]) {
+      const db = makeDb({
+        site: premium,
+        members: [{ userId: 'ada-1', role }],
+        invites: [invite()],
+        me: ada,
+      });
+      await expect(
+        createCallerAs(db, 'ada-1').siteMember.getInvite({ token }),
+      ).resolves.toMatchObject({ state: 'already_member', landing });
+    }
   });
 
   it('getInvite maps each check to a state and never writes', async () => {
@@ -1427,13 +1587,84 @@ describe('siteMember.pendingForMe / acceptPending', () => {
         siteId: 'site-1',
         projectName: 'notes',
         ownerUsername: 'olu',
+        inviterName: 'Olu',
         role: 'ADMIN',
       },
     ]);
     const where = trusted.siteInvite.findMany.mock.calls[0][0].where;
     expect(where.email).toBe('ada@example.com');
     expect(where.expiresAt.gt).toBeInstanceOf(Date);
-    expect(where.site).toEqual({ plan: 'PREMIUM' });
+  });
+
+  it('pendingForMe uses isPaid and hides invites whose inviter lost access', async () => {
+    const other = { ...premium, id: 'site-2', projectName: 'other' };
+    const free = { ...premium, id: 'site-3', plan: 'FREE' as const };
+    const db = makeDb({
+      site: premium,
+      // admin-1 is an admin on site-1 only; on site-2 an editor.
+      members: [admin(), { ...editor('admin-1'), siteId: 'site-2' }],
+      invites: [
+        invite({ id: 'ok-owner' }),
+        invite({ id: 'ok-admin', role: 'COMMENTER', invitedBy: 'admin-1' }),
+        invite({
+          id: 'lost',
+          siteId: 'site-2',
+          site: other,
+          invitedBy: 'admin-1',
+        }),
+        invite({ id: 'gone', invitedBy: 'gone-1' }),
+        invite({ id: 'unpaid', siteId: 'site-3', site: free }),
+      ],
+      me: ada,
+    });
+    const rows = await createCallerAs(db, 'ada-1').siteMember.pendingForMe();
+    expect(rows.map((r) => r.id)).toEqual(['ok-owner', 'ok-admin']);
+    // The plan is checked with isPaid after the query, not a plan literal.
+    const where = db.siteInvite.findMany.mock.calls[0][0].where;
+    expect(where).not.toHaveProperty('site');
+  });
+
+  it('getInvite and pendingForMe name the inviter, not the owner', async () => {
+    const db = makeDb({
+      site: premium,
+      members: [admin()],
+      invites: [invite({ role: 'VIEWER', invitedBy: 'admin-1' })],
+      me: ada,
+    });
+    const caller = createCallerAs(db, 'ada-1');
+    await expect(caller.siteMember.getInvite({ token })).resolves.toMatchObject(
+      {
+        state: 'ok',
+        ownerUsername: 'olu',
+        inviterName: 'Ada Admin',
+        role: 'VIEWER',
+      },
+    );
+    await expect(caller.siteMember.pendingForMe()).resolves.toMatchObject([
+      { id: 'inv-1', inviterName: 'Ada Admin', role: 'VIEWER' },
+    ]);
+
+    // No name: the username.
+    const noName = makeDb({
+      site: premium,
+      members: [admin()],
+      invites: [invite({ invitedBy: 'admin-1' })],
+      usersById: { 'admin-1': { name: null, username: 'adaadmin' } },
+      me: ada,
+    });
+    await expect(
+      createCallerAs(noName, 'ada-1').siteMember.getInvite({ token }),
+    ).resolves.toMatchObject({ inviterName: 'adaadmin' });
+
+    // The inviter's account is gone: name the owner, not "Someone".
+    const gone = makeDb({
+      site: premium,
+      invites: [invite({ invitedBy: 'gone-1' })],
+      me: ada,
+    });
+    await expect(
+      createCallerAs(gone, 'ada-1').siteMember.getInvite({ token }),
+    ).resolves.toMatchObject({ inviterName: 'olu' });
   });
 
   it('pendingForMe returns [] for a linked Google account with no verified email', async () => {
@@ -1454,7 +1685,11 @@ describe('siteMember.pendingForMe / acceptPending', () => {
       createCallerAs(db, 'ada-1').siteMember.acceptPending({
         inviteId: 'inv-1',
       }),
-    ).resolves.toEqual({ siteId: 'site-1', access: 'editor' });
+    ).resolves.toEqual({
+      siteId: 'site-1',
+      access: 'editor',
+      siteUrl: SITE_URL,
+    });
     expect(db.$transaction).toHaveBeenCalled();
     expect(db.siteMember.create).toHaveBeenCalledTimes(1);
   });

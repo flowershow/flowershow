@@ -3,6 +3,7 @@ import {
   type AnnotationsBulkResponse,
 } from '@flowershow/api-contract';
 import { type NextRequest, NextResponse } from 'next/server';
+import { moderatorResolvedBy } from '@/lib/annotations/author-name';
 import { applyAnnotationsBulk } from '@/lib/annotations/bulk';
 import {
   authorizeSiteManager,
@@ -26,7 +27,7 @@ export async function POST(
   const owner = await authorizeSiteManager(request, siteId, (uid) =>
     prisma.site.findUnique({
       where: { id: siteId },
-      select: { id: true, ...siteAuthzSelect(uid) },
+      select: { id: true, privacyMode: true, ...siteAuthzSelect(uid) },
     }),
   );
   if ('response' in owner) return owner.response;
@@ -39,7 +40,16 @@ export async function POST(
   if (Boolean(parsed.data.ids) === Boolean(parsed.data.all))
     return errorResponse(400, 'bad_request', 'Pass either ids or all: true');
 
-  const count = await applyAnnotationsBulk(prisma, siteId, parsed.data);
+  const resolvedBy =
+    parsed.data.action === 'resolve'
+      ? await moderatorResolvedBy(prisma, owner.site, owner.userId)
+      : null;
+  const count = await applyAnnotationsBulk(
+    prisma,
+    siteId,
+    parsed.data,
+    resolvedBy,
+  );
   if (parsed.data.action === 'resolve')
     track(owner.userId, 'annotations_resolved', { siteId, count });
   return NextResponse.json({ count } satisfies AnnotationsBulkResponse);

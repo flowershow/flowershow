@@ -1,6 +1,6 @@
 ---
 title: Invite people to a site
-description: Invite people by email as admins or editors to help run or publish to your Flowershow site, while you stay in charge of billing, the domain and ownership.
+description: Invite people by email as viewers or commenters who read your Flowershow site, or as editors or admins who publish to it and help run it, while you stay in charge of billing, the domain and ownership.
 ---
 
 > [!tip] Using an AI assistant?
@@ -9,21 +9,25 @@ description: Invite people by email as admins or editors to help run or publish 
 > [!note]
 > Sharing a site needs it to be on Premium. There's no charge per person.
 
-Run a site with other people, each using their own account, so nobody has to share a login. Once someone accepts your invite, the site appears in their dashboard under **Shared with me**, and they can publish to it with `fl`, and admins can also change its settings. You stay the site's only owner.
+Share a site with other people, each using their own account, so nobody has to share a login or a password. Once someone accepts your invite, the site appears in their dashboard under **Shared with me**. Viewers and commenters read the site (and commenters leave notes); editors publish to it with `fl`; admins also change its settings. You stay the site's only owner.
 
 ## Invite someone
 
 1. Go to your [Flowershow dashboard](https://cloud.flowershow.app) and open your site
 2. Open the **Members** tab
-3. Enter the person's email address, choose a role (**Editor** or **Admin**) and click **Invite**
+3. Enter the person's email address, choose a role (**Viewer**, **Commenter**, **Editor** or **Admin**) and click **Invite**
 
-They get an email with a link to accept. The link lasts 14 days. To send a new one, click **Revoke** next to the pending invite and invite the same address again.
+![The Members tab: an email field, a role picker listing Viewer, Commenter, Editor and Admin, and the Invite button](/assets/members-role-picker.webp)
 
-A site can have up to 20 members and 20 pending invites.
+They get an email that says what the role lets them do, such as "Ada invited you to view notes, a Flowershow site", with a link to accept. The link lasts 14 days. To send a new one, click **Revoke** next to the pending invite and invite the same address again.
+
+A site can have up to 50 members and 20 pending invites.
 
 ## Accept an invite
 
-Open the link in the email and sign in with the address the invite was sent to. An email sign-in link works, so you don't need a GitHub account. Then click **Accept**.
+Open the link in the email and sign in with the address the invite was sent to. An email sign-in link works, so you don't need a GitHub account. Then click **Accept**. Editors and admins land in the dashboard; viewers and commenters land on the site, where they click **Sign in**.
+
+Viewers and commenters can also skip the link: go to the site, click **Sign in**, sign in with the invited address and click **Continue**. That accepts the invite.
 
 Your account's email must match the invite and be verified. If you're signed in as someone else, or your address isn't verified yet, the page shows a **Sign in with** button for the invited address, which emails you a sign-in link. You can't accept as a different account, so a forwarded invite gives nobody else access. If you already use Flowershow with a different email, ask the owner to invite that email instead. Signing in with an address that has no account creates a new, separate account, and the site is shared with that one.
 
@@ -31,35 +35,44 @@ If your account already has that address, verified, the invite also appears on y
 
 ## What each role can do
 
-| Action | Owner | Admin | Editor |
-| --- | --- | --- | --- |
-| Publish to the site (`fl`, your AI, REST, dashboard) | Yes | Yes | Yes |
-| See publish history | Yes | Yes | Yes |
-| Moderate annotations | Yes | Yes | Yes |
-| Change dashboard settings (search, comments, branding) | Yes | Yes | No |
-| Turn password protection on or off | Yes | Yes | No |
-| See analytics | Yes | Yes | No |
-| See members and their emails | Yes | Yes | No |
-| Invite people as editors or admins | Yes | Yes | No |
-| Change the role of, or remove, editors | Yes | Yes | No |
-| Change the role of, or remove, admins | Yes | No | No |
-| Leave the site | n/a | Yes | Yes |
-| Custom domain | Yes | No | No |
-| Root directory | Yes | No | No |
-| Rename the site | Yes | No | No |
-| Connect or disconnect GitHub | Yes | No | No |
-| Billing | Yes | No | No |
-| Delete the site | Yes | No | No |
+| Action | Owner | Admin | Editor | Commenter | Viewer |
+| --- | --- | --- | --- | --- | --- |
+| Read a password-protected or private site without the password | Yes | Yes | Yes | Yes | Yes |
+| Leave, reply to and resolve annotations on a private site | Yes | Yes | Yes | Yes | No |
+| Publish to the site (`fl`, your AI, REST, dashboard) | Yes | Yes | Yes | No | No |
+| See publish history | Yes | Yes | Yes | No | No |
+| Moderate annotations | Yes | Yes | Yes | No | No |
+| Change dashboard settings (search, comments, branding) | Yes | Yes | No | No | No |
+| Change **Who can read** (password, invited people) | Yes | Yes | No | No | No |
+| See analytics | Yes | Yes | No | No | No |
+| See members and their emails | Yes | Yes | No | No | No |
+| Invite people in any role | Yes | Yes | No | No | No |
+| Change the role of, or remove, viewers, commenters and editors | Yes | Yes | No | No | No |
+| Change the role of, or remove, admins | Yes | No | No | No | No |
+| Leave the site | n/a | Yes | Yes | No | No |
+| Custom domain | Yes | No | No | No | No |
+| Root directory | Yes | No | No | No | No |
+| Rename the site | Yes | No | No | No | No |
+| Connect or disconnect GitHub | Yes | No | No | No | No |
+| Billing | Yes | No | No | No | No |
+| Delete the site | Yes | No | No | No | No |
 
 An admin can't act on other admins, the owner or their own role. They can leave the site.
+
+Viewers and commenters have no dashboard pages for the site: it shows under **Shared with me** with an **Open site** button, and it doesn't appear in `fl list` or AI tools. On a public site a viewer or commenter role changes nothing a visitor can't already do; on a password-protected site it lets them in without the password, and on a private site it's what lets them in at all.
 
 Editors can't change settings in the dashboard or with `fl settings`, but editors and admins can both publish a `config.json`, which carries custom head code, analytics and annotation settings, and head code runs scripts for every visitor. Invite only people you trust.
 
 ## Choose a role
 
-Pick the role when you invite someone. To change it later, use the role dropdown next to their name on the **Members** tab. Admins can invite other admins and make editors admins. Only the owner can change or remove an admin.
+Pick the role when you invite someone. To change it later, use the role dropdown next to their name on the **Members** tab. Admins can invite in any role, including other admins, and change the role of anyone below admin. Only the owner can change or remove an admin.
 
-Make someone an **admin** to help run the site: settings, password protection, people and analytics. Make them an **editor** to limit them to publishing and moderating annotations.
+- **Viewer**: reads the site.
+- **Commenter**: reads the site and leaves notes with [[annotations|annotations]], under their account name.
+- **Editor**: publishes to the site and moderates annotations.
+- **Admin**: helps run the site: settings, **Who can read**, people and analytics.
+
+On a [[private-sites|private site]] the invite form starts at **Viewer**; otherwise at **Editor**.
 
 ## Existing editors
 
@@ -102,14 +115,14 @@ Agree on one source for the site, such as a folder you all sync. The site's **Hi
 
 ## Leave a site or remove someone
 
-- **To leave:** as an editor, click **Leave site** on the site's **History** tab. As an admin, click it on the **Members** tab.
-- **To remove someone:** open the **Members** tab and click **Remove**. Admins can remove editors, and only the owner can remove an admin.
+- **To leave:** as an editor, click **Leave site** on the site's **History** tab. As an admin, click it on the **Members** tab. Viewers and commenters have no dashboard page for the site, so they ask the owner or an admin to remove them.
+- **To remove someone:** open the **Members** tab and click **Remove**. Admins can remove viewers, commenters and editors, and only the owner can remove an admin.
 
-Either way, the person loses access at once, though a publish already running can finish.
+Either way, the person loses access at once, though a publish already running can finish, and a tab a reader already has open keeps what it loaded.
 
 ## If Premium lapses
 
-Admins and editors lose access until the owner renews. Memberships are kept, so nobody needs inviting again.
+Members in every role lose access until the owner renews. Memberships are kept, so nobody needs inviting again. On a private site, only the owner can read it meanwhile; see [[private-sites|Share a site with only the people you invite]].
 
 While the site is lapsed, it shows greyed out under **Shared with me**, members can't open it or leave it from the dashboard, `fl` and your AI can't publish to it, and invites can't be sent or accepted. The owner can still remove members and revoke invites.
 
@@ -126,11 +139,13 @@ A site has one owner, and you can't transfer ownership yourself yet. Write to [s
 - **The invite form is disabled and says "Inviting people needs Premium"** → Put the site on Premium, then invite again.
 - **"That address already has a pending invite"** → Click **Revoke** next to it, then invite again.
 - **`fl` says a site "is shared with you" and publishes nothing** → The folder isn't linked to that site. Check that you mean to replace its content, then add `--overwrite`.
-- **A shared site is missing from `fl list`** → [Update `fl`](/docs/reference/cli#upgrade). If it's still missing, the site's Premium may have lapsed: ask the owner.
+- **A shared site is missing from `fl list`** → [Update `fl`](/docs/reference/cli#upgrade). If it's still missing, the site's Premium may have lapsed: ask the owner. Sites shared with you as a viewer or commenter never appear there; open them from your dashboard.
+- **"This site already has 50 members"** → Remove someone on the **Members** tab before inviting more.
 
 ## Next steps
 
+- [[private-sites|Share a site with only the people you invite]]: make a site private and invite its readers
 - [Flowershow CLI](/docs/reference/cli): every `fl` command and flag
 - [Flowershow connector](/docs/agents/mcp): publish from AI tools (shared sites need a personal access token)
-- [[password-protection|Password protection]]: restrict who can view the site
+- [[password-protection|Password protection]]: one password for every visitor
 - [[annotations|Annotations]]: collect and moderate notes on your pages

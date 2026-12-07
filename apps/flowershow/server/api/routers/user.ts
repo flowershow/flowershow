@@ -18,7 +18,6 @@ import { getEntitlements } from '@/lib/entitlements';
 import {
   isSiteOwner,
   memberAccess,
-  PUBLISH_ROLES,
   type SiteAccess,
   siteAuthzSelect,
 } from '@/lib/site-authz';
@@ -28,6 +27,8 @@ export type DashboardSite = {
   projectName: string;
   subdomain: string;
   customDomain: string | null;
+  /** When the custom domain was first served; until then it is not used for links. */
+  customDomainLiveAt: Date | null;
   plan: Plan;
   /** The caller's access: owner, or a member's role as granted on a paid site. */
   role: SiteAccess;
@@ -82,11 +83,9 @@ export const userRouter = createTRPCRouter({
         where: {
           OR: [
             { userId: callerId },
-            {
-              members: {
-                some: { userId: callerId, role: { in: [...PUBLISH_ROLES] } },
-              },
-            },
+            // Every membership, readers included: the dashboard shows them a
+            // card that opens the site. REST and MCP keep the publish filter.
+            { members: { some: { userId: callerId } } },
           ],
         },
         select: {
@@ -94,6 +93,7 @@ export const userRouter = createTRPCRouter({
           projectName: true,
           subdomain: true,
           customDomain: true,
+          customDomainLiveAt: true,
           privacyMode: true,
           user: { select: { username: true } },
           ...siteAuthzSelect(callerId),
@@ -117,6 +117,7 @@ export const userRouter = createTRPCRouter({
             projectName: row.projectName,
             subdomain: row.subdomain,
             customDomain: row.customDomain,
+            customDomainLiveAt: row.customDomainLiveAt,
             plan: row.plan,
             role,
             lapsed: !owned && !getEntitlements(row).isPaid,

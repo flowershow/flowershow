@@ -3,12 +3,17 @@ import { roleAllows, siteRole, type SiteAuthzFields } from '@/lib/site-authz';
 import { after, type NextRequest, NextResponse } from 'next/server';
 import { validateAccessToken } from '@/lib/cli-auth';
 import { siteAccessDenied } from '@/lib/site-auth';
+import { isMembersOnly } from '@/lib/privacy-mode';
 import PostHogClient from '@/lib/server-posthog';
 import {
   getSiteManagerFromRequest,
   isSameOriginRequest,
   readOwnerCookie,
 } from '@/lib/site-owner-session';
+import { getSiteViewer } from '@/lib/site-viewer';
+import { accountAuthorName } from './author-name';
+import { ASK_FOR_COMMENTER_ACCESS } from './copy';
+import prisma from '@/server/db';
 
 export function errorResponse(status: number, error: string, message: string) {
   return NextResponse.json({ error, message }, { status });
@@ -73,13 +78,24 @@ export async function isSiteManager(
     userId: string,
   ) => Promise<({ id: string } & SiteAuthzFields) | null>,
 ): Promise<boolean> {
+  return (await siteManagerId(request, siteId, loadSite)) !== null;
+}
+
+/** Like {@link isSiteManager}, but returns the manager's user id (null when not a manager). */
+export async function siteManagerId(
+  request: NextRequest,
+  siteId: string,
+  loadSite: (
+    userId: string,
+  ) => Promise<({ id: string } & SiteAuthzFields) | null>,
+): Promise<string | null> {
   if (
     !request.headers.has('authorization') &&
     !readOwnerCookie(request.headers)
   )
-    return false;
+    return null;
   const manager = await authorizeSiteManager(request, siteId, loadSite);
-  return !('response' in manager);
+  return 'response' in manager ? null : manager.userId;
 }
 
 /**
@@ -166,6 +182,49 @@ async function authorizeSiteManagerCookie<
     };
   }
   return { site: loaded.site, userId };
+}
+
+/**
+ * Members-only sites: the signed-in commenter (or above) behind a visitor
+ * write, with the name to store on it (the account's name, else its username;
+ * never the email). Null on PUBLIC and PASSWORD sites, where today's rule
+ * applies (anyone who can read the page, free-text name). Call it after
+ * `openPage` has passed, so a refusal here is about the role, not the page.
+ */
+export async function authorizeVisitorComment(
+  request: NextRequest,
+  site: { id: string; privacyMode: string },
+): Promise<{ authorName: string } | { response: NextResponse } | null> {
+  if (!isMembersOnly(site.privacyMode)) return null;
+  const viewer = await getSiteViewer(site.id, request.headers);
+  if (!viewer || !roleAllows(viewer.role, 'read'))
+    return {
+      response: errorResponse(
+        404,
+        'not_found',
+        'Annotations are not on for this page',
+      ),
+    };
+  if (!roleAllows(viewer.role, 'comment'))
+    return {
+      response: errorResponse(403, 'forbidden', ASK_FOR_COMMENTER_ACCESS),
+    };
+  // The site cookie is SameSite=Lax and sibling *.flowershow.me sites are
+  // same-site: writes must come from this origin.
+  if (!isSameOriginRequest(request))
+    return {
+      response: errorResponse(403, 'forbidden', 'Cross-origin request'),
+    };
+  const authorName = await accountAuthorName(prisma, viewer.userId);
+  if (authorName === null)
+    return {
+      response: errorResponse(
+        404,
+        'not_found',
+        'Annotations are not on for this page',
+      ),
+    };
+  return { authorName };
 }
 
 /**

@@ -28,7 +28,7 @@ import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
 } from '@/lib/site-create-limit';
-import { isRestricted } from '@/lib/privacy-mode';
+import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSiteTree } from '@/lib/build-site-tree';
@@ -54,6 +54,7 @@ import {
   validDomainRegex,
 } from '@/lib/domains';
 import { sendEmail } from '@/lib/email';
+import { getEntitlements } from '@/lib/entitlements';
 import { Feature, isFeatureEnabled } from '@/lib/feature-flags';
 import { checkIfBranchExists } from '@/lib/github';
 import { isEmoji } from '@/lib/is-emoji';
@@ -137,7 +138,7 @@ async function narrowSiteForCaller(
     ctx,
   );
   if (access) return rest;
-  // No access to this PASSWORD site: drop internal metadata, keep routing fields.
+  // No access to this restricted site: drop internal metadata, keep routing fields.
   const {
     ghRepository: _ghRepository,
     ghBranch: _ghBranch,
@@ -566,11 +567,11 @@ export const siteRouter = createTRPCRouter({
       revalidateTag(`${site.id}`);
       return fresh;
     }),
-  setPasswordProtection: protectedProcedure
+  setReadAccess: protectedProcedure
     .input(
       z.object({
         id: z.string().min(1),
-        enabled: z.boolean().optional(),
+        mode: z.enum(['PUBLIC', 'PASSWORD', 'MEMBERS']),
         password: z
           .string()
           .refine((s) => asciiPrintableNoEdgeSpaces.test(s), {
@@ -594,71 +595,98 @@ export const siteRouter = createTRPCRouter({
         });
       }
 
-      if (input.enabled) {
-        if (!isFeatureEnabled(Feature.PasswordProtection, site)) {
+      const { mode } = input;
+      const closing = isRestricted(mode);
+      const wasRestricted = isRestricted(site.privacyMode);
+
+      // An unpaid site may only go public; each restricted mode needs its feature.
+      if (closing) {
+        const members = isMembersOnly(mode);
+        const feature = members
+          ? Feature.InvitedReaders
+          : Feature.PasswordProtection;
+        if (!getEntitlements(site).isPaid || !isFeatureEnabled(feature, site)) {
           throw new TRPCError({
             code: 'FORBIDDEN',
-            message: 'Password protection requires a Premium plan',
+            message: members
+              ? 'Only invited people needs a Premium plan'
+              : 'Password protection requires a Premium plan',
           });
         }
-        if (!input.password) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: 'You need to provide a password to set',
-          });
-        } else {
-          const hash = await bcrypt.hash(input.password, 12);
-          // Gate first: if the marker write fails nothing was written, and if the DB update
-          // then fails the files are just restricted early (fails closed).
-          try {
-            await setSiteRestricted(input.id, isRestricted('PASSWORD'));
-          } catch (e) {
-            console.error('Restricted-site marker write failed', e);
-            throw new TRPCError({
-              code: 'INTERNAL_SERVER_ERROR',
-              message: "Couldn't update file protection. Please try again.",
-            });
-          }
-          try {
-            await ctx.db.site.update({
-              where: { id: input.id },
-              data: {
-                privacyMode: 'PASSWORD',
-                accessPasswordHash: hash,
-                accessPasswordUpdatedAt: new Date(),
-                tokenVersion: { increment: 1 },
-              },
-            });
-          } catch (err) {
-            // No compensating marker delete: on an already-protected site that would open the files.
-            if (!isRestricted(site.privacyMode)) {
-              console.error(
-                `DB/marker drift for site ${input.id}: run scripts/sync-restricted-site-markers.ts`,
-                err,
-              );
-            }
-            throw new TRPCError({
-              code: 'INTERNAL_SERVER_ERROR',
-              message: "Couldn't update file protection. Please try again.",
-            });
-          }
-        }
-      } else {
-        await ctx.db.site.update({
-          where: { id: input.id },
-          data: {
-            privacyMode: 'PUBLIC',
-            accessPasswordHash: null,
-            accessPasswordUpdatedAt: new Date(),
-          },
+      }
+
+      const usesPassword = mode === 'PASSWORD';
+      if (input.password && !usesPassword) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'A password only applies to Anyone with the password',
+        });
+      }
+      // The stored hash is kept only while the site stays on the password;
+      // leaving the password clears it, so coming back needs a new one.
+      const keptHash =
+        site.privacyMode === 'PASSWORD' ? site.accessPasswordHash : null;
+      const accessPasswordHash = !usesPassword
+        ? null
+        : input.password
+          ? await bcrypt.hash(input.password, 12)
+          : keptHash;
+      if (usesPassword && !accessPasswordHash) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'You need to provide a password to set',
         });
       }
 
-      // On disable the DB is updated first, then the gate is opened. If that
-      // fails, restore the previous protection state so the gate and DB agree.
-      if (!input.enabled) {
+      // Old visitor (password) cookies stop working whenever who can read
+      // changes, or the password does.
+      const bumpTokens = site.privacyMode !== mode || !!input.password;
+      const data = {
+        privacyMode: mode,
+        accessPasswordHash,
+        accessPasswordUpdatedAt: new Date(),
+        ...(bumpTokens ? { tokenVersion: { increment: 1 } } : {}),
+      };
+      const friendlyError = () =>
+        new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: "Couldn't update file protection. Please try again.",
+        });
+
+      if (closing) {
+        // Gate first, on every restricted target: the write is idempotent, so
+        // a missing marker on an already-restricted site is repaired. If it
+        // fails nothing was written; if the DB update then fails the files are
+        // just restricted early (fails closed).
         try {
-          await setSiteRestricted(input.id, isRestricted('PUBLIC'));
+          await setSiteRestricted(input.id, true);
+        } catch (e) {
+          console.error('Restricted-site marker write failed', e);
+          throw friendlyError();
+        }
+        try {
+          await ctx.db.site.update({ where: { id: input.id }, data });
+        } catch (err) {
+          // No compensating marker delete: that could open the files.
+          if (!wasRestricted) {
+            console.error(
+              `DB/marker drift for site ${input.id}: run scripts/sync-restricted-site-markers.ts`,
+              err,
+            );
+          }
+          throw friendlyError();
+        }
+      } else {
+        // Opening: the DB first, then the gate. If opening the gate fails,
+        // restore the previous state so the gate and the DB agree.
+        try {
+          await ctx.db.site.update({ where: { id: input.id }, data });
+        } catch (err) {
+          console.error('Read access update failed', err);
+          throw friendlyError();
+        }
+        try {
+          await setSiteRestricted(input.id, false);
         } catch (e) {
           console.error('Restricted-site marker write failed', e);
           try {
@@ -677,14 +705,11 @@ export const siteRouter = createTRPCRouter({
               err,
             );
           }
-          throw new TRPCError({
-            code: 'INTERNAL_SERVER_ERROR',
-            message: "Couldn't update file protection. Please try again.",
-          });
+          throw friendlyError();
         }
       }
 
-      // Cached public branding must not outlive a change of protection.
+      // Cached public branding must not outlive a change of who can read.
       revalidateTag(input.id);
       revalidateTag(`${input.id}-branding`);
 

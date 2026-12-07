@@ -1,8 +1,12 @@
+// @vitest-environment node
 import { Prisma } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mocks must be declared before the imports they affect (vi.mock is hoisted)
+
+// Who is reading the site: no one unless a test says otherwise.
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
 
 vi.mock('@/server/db', () => ({
   default: { site: { findFirst: vi.fn() }, $queryRaw: vi.fn() },
@@ -12,6 +16,11 @@ vi.mock('@/lib/get-site-url', () => ({
   getSiteUrl: vi.fn().mockReturnValue('http://site.test'),
 }));
 
+import {
+  refusedOnMembers,
+  visitorCookie,
+} from '@/__tests__/helpers/site-identities';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
 
@@ -34,9 +43,9 @@ const row = (
 // The site's own host in the test env (NEXT_PUBLIC_SITE_DOMAIN=test.localhost).
 const SITE_HOST = 'notes-victim.test.localhost';
 
-function makeReq(host = SITE_HOST): NextRequest {
+function makeReq(host = SITE_HOST, cookie?: string): NextRequest {
   return new NextRequest(`http://${host}/api/sitemap/victim/notes`, {
-    headers: { host },
+    headers: { host, ...(cookie ? { cookie } : {}) },
   });
 }
 
@@ -57,6 +66,7 @@ const passwordSite = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSiteViewer).mockResolvedValue(null);
   queryRaw.mockResolvedValue([]);
 });
 
@@ -77,6 +87,34 @@ describe('GET /api/sitemap — password gate', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('<urlset');
     expect(res.headers.get('x-robots-tag')).toBeNull();
+  });
+});
+
+describe('GET /api/sitemap — MEMBERS', () => {
+  const viewer = vi.mocked(getSiteViewer);
+
+  it('MEMBERS: 404 for anonymous, lapsed, uninvited and visitor-cookie callers; 200 for a viewer', async () => {
+    findFirst.mockResolvedValue({ ...passwordSite, privacyMode: 'MEMBERS' });
+    for (const [who, as, cookie] of await refusedOnMembers()) {
+      viewer.mockResolvedValue(as);
+      const res = await GET(makeReq(SITE_HOST, cookie), makeParams());
+      expect([who, res.status]).toEqual([who, 404]);
+    }
+    expect(queryRaw).not.toHaveBeenCalled();
+
+    viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
+    const res = await GET(makeReq(), makeParams());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('<urlset');
+  });
+
+  it('the same visitor cookie admits on a PASSWORD site (the cookie is valid)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    const res = await GET(
+      makeReq(SITE_HOST, await visitorCookie()),
+      makeParams(),
+    );
+    expect(res.status).toBe(200);
   });
 });
 

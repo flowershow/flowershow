@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (must come before imports that depend on them) ──────────
@@ -70,7 +71,9 @@ vi.mock('@/lib/content-store', () => ({
 // ── Imports ───────────────────────────────────────────────────────
 
 import { isDraft, tagIdentity } from '@flowershow/core';
+import { visitorCookie } from '@/__tests__/helpers/site-identities';
 import { Prisma } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 import { revalidateTag } from 'next/cache';
 import { fetchFile } from '@/lib/content-store';
 import { customCssVersion } from '@/lib/custom-css';
@@ -1467,6 +1470,168 @@ describe('site read-path authorization', () => {
   });
 });
 
+// MEMBERS: only readers get in. The visitor password cookie never admits, an
+// account that is not a member never admits, and a viewer always does.
+describe('site read-path authorization on a MEMBERS site', () => {
+  const membersSite = () =>
+    makeSite({
+      privacyMode: 'MEMBERS',
+      plan: 'PREMIUM',
+      tokenVersion: 1,
+      members: [{ userId: 'viewer-1', role: 'VIEWER' }],
+    });
+
+  const membersBlobs = () => [
+    makeBlob({
+      id: 'secret-1',
+      path: 'secret/plan.md',
+      appPath: '/secret/plan',
+      metadata: { title: 'Secret roadmap', publish: true, tags: ['x'] },
+      // getBlobContent reads the access fields through the blob's site.
+      site: {
+        privacyMode: 'MEMBERS',
+        tokenVersion: 1,
+        userId: 'user-1',
+      },
+    }),
+  ];
+
+  type Caller = ReturnType<typeof createCaller>;
+  // Every public read that self-enforces access (assertSiteAccess).
+  const READS: Record<string, (c: Caller) => Promise<unknown>> = {
+    getCustomStylesheet: (c) =>
+      c.site.getCustomStylesheet({ siteId: 'site-1' }),
+    getSiteChromeFile: (c) =>
+      c.site.getSiteChromeFile({ siteId: 'site-1', path: '_footer.html' }),
+    getConfig: (c) => c.site.getConfig({ siteId: 'site-1' }),
+    getSiteTree: (c) => c.site.getSiteTree({ siteId: 'site-1' }),
+    getListComponentItems: (c) =>
+      c.site.getListComponentItems({ siteId: 'site-1', dir: '/secret' }),
+    getChangelogEntries: (c) =>
+      c.site.getChangelogEntries({ siteId: 'site-1', dir: '/secret' }),
+    getBlob: (c) => c.site.getBlob({ siteId: 'site-1', slug: '/secret/plan' }),
+    getBlobByPath: (c) =>
+      c.site.getBlobByPath({ siteId: 'site-1', path: 'secret/plan.md' }),
+    getBlobContent: (c) => c.site.getBlobContent({ id: 'secret-1' }),
+    getAuthors: (c) => c.site.getAuthors({ siteId: 'site-1', authors: ['a'] }),
+    getPermalinksMapping: (c) =>
+      c.site.getPermalinksMapping({ siteId: 'site-1' }),
+    getPermalinks: (c) => c.site.getPermalinks({ siteId: 'site-1' }),
+    getAllBlobPaths: (c) => c.site.getAllBlobPaths({ siteId: 'site-1' }),
+    getImageDimensionsMap: (c) =>
+      c.site.getImageDimensionsMap({ siteId: 'site-1' }),
+    getBacklinks: (c) =>
+      c.site.getBacklinks({ siteId: 'site-1', blobId: 'secret-1' }),
+    getGraphData: (c) => c.site.getGraphData({ siteId: 'site-1' }),
+    getTagIndex: (c) => c.site.getTagIndex({ siteId: 'site-1' }),
+    getPagesByTag: (c) => c.site.getPagesByTag({ siteId: 'site-1', tag: 'x' }),
+  };
+
+  /** The error message a read rejects with, or 'ok'. */
+  const outcome = (p: Promise<unknown>) =>
+    p.then(
+      () => 'ok',
+      (e: Error) => e.message,
+    );
+
+  it('every public read throws UNAUTHORIZED on a MEMBERS site for an anonymous caller, a visitor-cookie holder and an uninvited signed-in user, and passes for a viewer', async () => {
+    const cookie = await visitorCookie();
+    const viewerOutcomes: Record<string, string> = {};
+    for (const [name, read] of Object.entries(READS)) {
+      // No session, no cookie.
+      const anonymous = createCaller(
+        createMockDb({ site: membersSite(), blobs: membersBlobs() }),
+      );
+      expect([name, await outcome(read(anonymous))]).toEqual([
+        name,
+        'Site access required',
+      ]);
+
+      // A visitor password cookie, presented on the site's own host.
+      const cookieHolder = appRouter.createCaller({
+        session: null,
+        db: createMockDb({ site: membersSite(), blobs: membersBlobs() }) as any,
+        headers: new Headers({ host: 'my-site.test.localhost', cookie }),
+        siteViewerCache: new Map(),
+      });
+      expect([name, await outcome(read(cookieHolder))]).toEqual([
+        name,
+        'Site access required',
+      ]);
+
+      // Signed in on the cloud host, but not a member.
+      const stranger = createCloudCallerAs(
+        createMockDb({ site: membersSite(), blobs: membersBlobs() }),
+        'stranger',
+        membersSite(),
+      );
+      expect([name, await outcome(read(stranger))]).toEqual([
+        name,
+        'Site access required',
+      ]);
+
+      const viewer = createCloudCallerAs(
+        createMockDb({ site: membersSite(), blobs: membersBlobs() }),
+        'viewer-1',
+        membersSite(),
+      );
+      viewerOutcomes[name] = await outcome(read(viewer));
+    }
+    // A viewer reads every one of them.
+    expect(viewerOutcomes).toEqual(
+      Object.fromEntries(Object.keys(READS).map((name) => [name, 'ok'])),
+    );
+  });
+
+  it('narrowSiteForCaller withholds sensitive fields from a non-member on a MEMBERS site and returns them to a viewer', async () => {
+    const cookie = await visitorCookie();
+    const SENSITIVE = [
+      'ghRepository',
+      'ghBranch',
+      'rootDir',
+      'plan',
+      'giscusRepoId',
+      'giscusCategoryId',
+      'installationRepository',
+      'isTemporary',
+      'expiresAt',
+      'anonymousOwnerId',
+    ] as const;
+    const lookup = (c: Caller) =>
+      c.site.get({ username: 'testuser', projectName: 'my-site' });
+
+    const nonMembers: Caller[] = [
+      createCaller(createMockDb({ site: membersSite() })),
+      appRouter.createCaller({
+        session: null,
+        db: createMockDb({ site: membersSite() }) as any,
+        headers: new Headers({ host: 'my-site.test.localhost', cookie }),
+        siteViewerCache: new Map(),
+      }),
+      createCloudCallerAs(
+        createMockDb({ site: membersSite() }),
+        'stranger',
+        membersSite(),
+      ),
+    ];
+    for (const caller of nonMembers) {
+      const site = (await lookup(caller)) as Record<string, unknown> | null;
+      expect(site?.id).toBe('site-1');
+      expect(site?.privacyMode).toBe('MEMBERS');
+      for (const key of SENSITIVE) expect(site?.[key]).toBeUndefined();
+    }
+
+    const viewer = createCloudCallerAs(
+      createMockDb({ site: membersSite() }),
+      'viewer-1',
+      membersSite(),
+    );
+    const full = await lookup(viewer);
+    expect(full?.ghRepository).toBe('user/repo');
+    expect(full?.plan).toBe('PREMIUM');
+  });
+});
+
 describe('site.getById authorization', () => {
   it('rejects an unauthenticated caller', async () => {
     const db = createMockDb();
@@ -2335,12 +2500,12 @@ describe('site router: publish vs admin', () => {
     expect((db.site as any).update).toHaveBeenCalledTimes(1);
   });
 
-  it('editor cannot set password protection, updateDbConfig, getDbConfig or getAssetUploadUrl', async () => {
+  it('editor cannot set read access, updateDbConfig, getDbConfig or getAssetUploadUrl', async () => {
     const db = createMockDb({ site: editorSite() });
     (db.site as any).update = vi.fn(async () => editorSite());
     const c = createCallerAs(db, 'editor-2');
     await expect(
-      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+      c.site.setReadAccess({ id: 'site-1', mode: 'PUBLIC' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(
       c.site.updateDbConfig({ siteId: 'site-1', config: { siteName: 'X' } }),
@@ -2407,6 +2572,9 @@ describe('site router: publish vs admin', () => {
     await expect(
       c.site.getLatestPublishState({ id: 'site-1' }),
     ).rejects.toThrow('Site not found');
+    await expect(
+      c.site.setReadAccess({ id: 'site-1', mode: 'PUBLIC' }),
+    ).rejects.toThrow('Site not found');
     expect(await c.site.getById({ id: 'site-1' })).toBeNull();
   });
 
@@ -2431,12 +2599,12 @@ describe('site router: publish vs admin', () => {
     expect((await c.site.getById({ id: 'site-1' }))?.id).toBe('site-1');
   });
 
-  it('admin on a Premium site can set password protection off, update config and get an upload URL', async () => {
+  it('admin on a Premium site can make the site public, update config and get an upload URL', async () => {
     const db = createMockDb({ site: sharedSite() });
     (db.site as any).update = vi.fn(async () => sharedSite());
     const c = createCallerAs(db, 'admin-1');
     await expect(
-      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+      c.site.setReadAccess({ id: 'site-1', mode: 'PUBLIC' }),
     ).resolves.toBeTruthy();
     await expect(
       c.site.updateDbConfig({ siteId: 'site-1', config: { siteName: 'X' } }),
@@ -2703,8 +2871,8 @@ describe('public read paths select only narrow Site fields', () => {
   });
 });
 
-describe('site.setPasswordProtection marker', () => {
-  const protectedSite = () =>
+describe('site.setReadAccess', () => {
+  const passwordSite = () =>
     makeSite({
       plan: 'PREMIUM',
       privacyMode: 'PASSWORD',
@@ -2712,81 +2880,234 @@ describe('site.setPasswordProtection marker', () => {
       accessPasswordUpdatedAt: new Date(1000),
       tokenVersion: 4,
     });
+  const membersSite = (plan: 'FREE' | 'PREMIUM' = 'PREMIUM') =>
+    makeSite({
+      plan,
+      privacyMode: 'MEMBERS',
+      accessPasswordHash: null,
+      accessPasswordUpdatedAt: new Date(1000),
+      tokenVersion: 4,
+    });
+
+  function setup(site: ReturnType<typeof makeSite>) {
+    const db = createMockDb({ site });
+    (db.site as any).update = vi.fn(async () => site);
+    return { db, update: (db.site as any).update };
+  }
+  const markerOrder = () =>
+    vi.mocked(setSiteRestricted).mock.invocationCallOrder.at(-1)!;
 
   beforeEach(() => {
     vi.mocked(setSiteRestricted).mockReset().mockResolvedValue(undefined);
   });
 
-  it('enable writes the marker before the DB update; disable deletes it after', async () => {
-    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
-    (db.site as any).update = vi.fn(async () => makeSite());
-    const c = createCallerAs(db, 'user-1');
-    const markerOrder = () =>
-      vi.mocked(setSiteRestricted).mock.invocationCallOrder.at(-1)!;
-    const updateOrder = () =>
-      (db.site as any).update.mock.invocationCallOrder.at(-1)!;
-    await c.site.setPasswordProtection({
+  it('PUBLIC -> MEMBERS writes the marker first, sets MEMBERS, clears the hash and bumps tokenVersion', async () => {
+    const { db, update } = setup(makeSite({ plan: 'PREMIUM' }));
+    await createCallerAs(db, 'user-1').site.setReadAccess({
       id: 'site-1',
-      enabled: true,
+      mode: 'MEMBERS',
+    });
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    expect(markerOrder()).toBeLessThan(update.mock.invocationCallOrder[0]!);
+    expect(update.mock.calls[0][0].data).toMatchObject({
+      privacyMode: 'MEMBERS',
+      accessPasswordHash: null,
+      accessPasswordUpdatedAt: expect.any(Date),
+      tokenVersion: { increment: 1 },
+    });
+  });
+
+  it('PASSWORD -> MEMBERS keeps the marker, clears the hash and bumps tokenVersion', async () => {
+    const { db, update } = setup(passwordSite());
+    await createCallerAs(db, 'user-1').site.setReadAccess({
+      id: 'site-1',
+      mode: 'MEMBERS',
+    });
+    // Rewritten (idempotent) before the DB, so a missing marker is repaired.
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    expect(markerOrder()).toBeLessThan(update.mock.invocationCallOrder[0]!);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0].data).toMatchObject({
+      privacyMode: 'MEMBERS',
+      accessPasswordHash: null,
+      tokenVersion: { increment: 1 },
+    });
+  });
+
+  it('MEMBERS -> PASSWORD needs a password and sets the hash', async () => {
+    const { db, update } = setup(membersSite());
+    const c = createCallerAs(db, 'user-1');
+    await expect(
+      c.site.setReadAccess({ id: 'site-1', mode: 'PASSWORD' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(update).not.toHaveBeenCalled();
+
+    await c.site.setReadAccess({
+      id: 'site-1',
+      mode: 'PASSWORD',
       password: 'correct horse',
     });
-    expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', true);
-    expect(markerOrder()).toBeLessThan(updateOrder());
-    await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    expect(markerOrder()).toBeLessThan(update.mock.invocationCallOrder[0]!);
+    const data = update.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      privacyMode: 'PASSWORD',
+      tokenVersion: { increment: 1 },
+    });
+    expect(await bcrypt.compare('correct horse', data.accessPasswordHash)).toBe(
+      true,
+    );
+  });
+
+  it('staying PASSWORD keeps the stored hash; a new password replaces it and bumps tokenVersion', async () => {
+    const { db, update } = setup(passwordSite());
+    const c = createCallerAs(db, 'user-1');
+    await c.site.setReadAccess({ id: 'site-1', mode: 'PASSWORD' });
+    expect(update.mock.calls[0][0].data.accessPasswordHash).toBe('oldhash');
+    expect(update.mock.calls[0][0].data.tokenVersion).toBeUndefined();
+    await c.site.setReadAccess({
+      id: 'site-1',
+      mode: 'PASSWORD',
+      password: 'correct horse',
+    });
+    expect(update.mock.calls[1][0].data.accessPasswordHash).not.toBe('oldhash');
+    expect(update.mock.calls[1][0].data.tokenVersion).toEqual({
+      increment: 1,
+    });
+  });
+
+  it('a stale hash on a non-PASSWORD site is never reused', async () => {
+    const { db, update } = setup(
+      makeSite({ plan: 'PREMIUM', accessPasswordHash: 'stale' }),
+    );
+    await expect(
+      createCallerAs(db, 'user-1').site.setReadAccess({
+        id: 'site-1',
+        mode: 'PASSWORD',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(update).not.toHaveBeenCalled();
+    expect(setSiteRestricted).not.toHaveBeenCalled();
+  });
+
+  it('refuses a password with any mode but PASSWORD', async () => {
+    const { db, update } = setup(makeSite({ plan: 'PREMIUM' }));
+    await expect(
+      createCallerAs(db, 'user-1').site.setReadAccess({
+        id: 'site-1',
+        mode: 'MEMBERS',
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('MEMBERS needs Feature.InvitedReaders; an unpaid site may only go PUBLIC', async () => {
+    const free = setup(makeSite({ plan: 'FREE' }));
+    const c = createCallerAs(free.db, 'user-1');
+    await expect(
+      c.site.setReadAccess({ id: 'site-1', mode: 'MEMBERS' }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Only invited people needs a Premium plan',
+    });
+    await expect(
+      c.site.setReadAccess({
+        id: 'site-1',
+        mode: 'PASSWORD',
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(free.update).not.toHaveBeenCalled();
+    expect(setSiteRestricted).not.toHaveBeenCalled();
+
+    // A lapsed MEMBERS site can still be opened, and only opened.
+    const lapsed = setup(membersSite('FREE'));
+    const lc = createCallerAs(lapsed.db, 'user-1');
+    await expect(
+      lc.site.setReadAccess({
+        id: 'site-1',
+        mode: 'PASSWORD',
+        password: 'correct horse',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await lc.site.setReadAccess({ id: 'site-1', mode: 'PUBLIC' });
+    expect(lapsed.update.mock.calls[0][0].data).toMatchObject({
+      privacyMode: 'PUBLIC',
+      accessPasswordHash: null,
+    });
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', false);
+  });
+
+  it('-> PUBLIC updates the DB first and reverts when the marker delete fails', async () => {
+    const ok = setup(membersSite());
+    await createCallerAs(ok.db, 'user-1').site.setReadAccess({
+      id: 'site-1',
+      mode: 'PUBLIC',
+    });
+    expect(ok.update.mock.calls[0][0].data).toMatchObject({
+      privacyMode: 'PUBLIC',
+      accessPasswordHash: null,
+      tokenVersion: { increment: 1 },
+    });
     expect(setSiteRestricted).toHaveBeenLastCalledWith('site-1', false);
-    expect(updateOrder()).toBeLessThan(markerOrder());
-  });
+    expect(ok.update.mock.invocationCallOrder[0]!).toBeLessThan(markerOrder());
 
-  it('revalidates the site and branding cache tags on enable and disable', async () => {
-    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
-    (db.site as any).update = vi.fn(async () => makeSite());
-    const c = createCallerAs(db, 'user-1');
-    vi.mocked(revalidateTag).mockClear();
-    await c.site.setPasswordProtection({
-      id: 'site-1',
-      enabled: true,
-      password: 'correct horse',
-    });
-    expect(revalidateTag).toHaveBeenCalledWith('site-1');
-    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
-    vi.mocked(revalidateTag).mockClear();
-    await c.site.setPasswordProtection({ id: 'site-1', enabled: false });
-    expect(revalidateTag).toHaveBeenCalledWith('site-1');
-    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
-  });
-
-  it('marker failure on enable leaves the DB untouched', async () => {
-    const prev = makeSite({ plan: 'PREMIUM' });
-    const db = createMockDb({ site: prev });
-    (db.site as any).update = vi.fn(async () => prev);
     vi.mocked(setSiteRestricted).mockRejectedValue(
       new Error('marker store down'),
     );
-    const c = createCallerAs(db, 'user-1');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bad = setup(passwordSite());
     await expect(
-      c.site.setPasswordProtection({
+      createCallerAs(bad.db, 'user-1').site.setReadAccess({
         id: 'site-1',
-        enabled: true,
-        password: 'correct horse',
+        mode: 'PUBLIC',
       }),
     ).rejects.toMatchObject({
       code: 'INTERNAL_SERVER_ERROR',
       message: "Couldn't update file protection. Please try again.",
     });
-    expect((db.site as any).update).not.toHaveBeenCalled();
+    expect(bad.update.mock.calls[1][0].data).toMatchObject({
+      privacyMode: 'PASSWORD',
+      accessPasswordHash: 'oldhash',
+      accessPasswordUpdatedAt: new Date(1000),
+      tokenVersion: 4,
+    });
+    errSpy.mockRestore();
   });
 
-  it('enable: a DB failure after the marker write logs drift, hides the error and does not delete the key', async () => {
+  it('marker failure when closing a public site leaves the DB untouched', async () => {
+    const { db, update } = setup(makeSite({ plan: 'PREMIUM' }));
+    vi.mocked(setSiteRestricted).mockRejectedValue(
+      new Error('marker store down'),
+    );
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(
+      createCallerAs(db, 'user-1').site.setReadAccess({
+        id: 'site-1',
+        mode: 'MEMBERS',
+      }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: "Couldn't update file protection. Please try again.",
+    });
+    expect(update).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('closing: a DB failure after the marker write logs drift, hides the error and does not delete the marker', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
     (db.site as any).update = vi
       .fn()
       .mockRejectedValue(new Error('prisma: secret detail'));
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const c = createCallerAs(db, 'user-1');
     await expect(
-      c.site.setPasswordProtection({
+      createCallerAs(db, 'user-1').site.setReadAccess({
         id: 'site-1',
-        enabled: true,
+        mode: 'PASSWORD',
         password: 'correct horse',
       }),
     ).rejects.toMatchObject({
@@ -2802,30 +3123,8 @@ describe('site.setPasswordProtection marker', () => {
     errSpy.mockRestore();
   });
 
-  it('reverts the DB when the marker delete fails on disable', async () => {
-    const prev = protectedSite();
-    const db = createMockDb({ site: prev });
-    (db.site as any).update = vi.fn(async () => prev);
-    vi.mocked(setSiteRestricted).mockRejectedValue(
-      new Error('marker store down'),
-    );
-    const c = createCallerAs(db, 'user-1');
-    await expect(
-      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
-    ).rejects.toMatchObject({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: "Couldn't update file protection. Please try again.",
-    });
-    expect((db.site as any).update.mock.calls[1][0].data).toMatchObject({
-      privacyMode: 'PASSWORD',
-      accessPasswordHash: 'oldhash',
-      accessPasswordUpdatedAt: new Date(1000),
-      tokenVersion: 4,
-    });
-  });
-
   it('a failed revert logs drift and still throws the friendly error', async () => {
-    const prev = protectedSite();
+    const prev = passwordSite();
     const db = createMockDb({ site: prev });
     (db.site as any).update = vi
       .fn()
@@ -2835,9 +3134,11 @@ describe('site.setPasswordProtection marker', () => {
       new Error('marker store down'),
     );
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const c = createCallerAs(db, 'user-1');
     await expect(
-      c.site.setPasswordProtection({ id: 'site-1', enabled: false }),
+      createCallerAs(db, 'user-1').site.setReadAccess({
+        id: 'site-1',
+        mode: 'PUBLIC',
+      }),
     ).rejects.toMatchObject({
       code: 'INTERNAL_SERVER_ERROR',
       message: "Couldn't update file protection. Please try again.",
@@ -2847,6 +3148,29 @@ describe('site.setPasswordProtection marker', () => {
       expect.any(Error),
     );
     errSpy.mockRestore();
+  });
+
+  it('revalidates the site and branding cache tags', async () => {
+    const { db } = setup(makeSite({ plan: 'PREMIUM' }));
+    vi.mocked(revalidateTag).mockClear();
+    await createCallerAs(db, 'user-1').site.setReadAccess({
+      id: 'site-1',
+      mode: 'MEMBERS',
+    });
+    expect(revalidateTag).toHaveBeenCalledWith('site-1');
+    expect(revalidateTag).toHaveBeenCalledWith('site-1-branding');
+  });
+
+  it('editor cannot set read access (NOT_FOUND)', async () => {
+    const { db, update } = setup(editorSite());
+    await expect(
+      createCallerAs(db, 'editor-2').site.setReadAccess({
+        id: 'site-1',
+        mode: 'PUBLIC',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(update).not.toHaveBeenCalled();
+    expect(setSiteRestricted).not.toHaveBeenCalled();
   });
 });
 

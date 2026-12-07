@@ -1,10 +1,11 @@
-import { SwitchAccountButton } from './switch-account-button';
+import { NoAccess } from './no-access';
 
 /**
- * Shown on the password page when the visitor is signed in to this site with
- * an account that cannot read it (not a member, or a lapsed one). Never shows
- * the account's email: this page is on the site's origin, where the site's
- * own HTML could read it.
+ * Shown under the password form when the visitor is signed in to this site
+ * with an account that cannot read it (not a member, or a lapsed one). Same
+ * text and button as the members-only no-access page; never the email. Never
+ * the lapsed text: the password still opens a password site, so "only its
+ * owner can read it" would be wrong here.
  */
 export function SignedInAs({
   siteId,
@@ -14,14 +15,8 @@ export function SignedInAs({
   returnPath: string;
 }) {
   return (
-    <div className="mt-6 border-t border-stone-200 pt-6 text-sm text-stone-600">
-      <p>
-        You&apos;re signed in, but this account doesn&apos;t have access to this
-        site. Ask the person who runs it.
-      </p>
-      <p className="mt-3">
-        <SwitchAccountButton siteId={siteId} returnPath={returnPath} />
-      </p>
+    <div className="mt-6 border-t border-stone-200 pt-6">
+      <NoAccess lapsed={false} siteId={siteId} returnPath={returnPath} />
     </div>
   );
 }

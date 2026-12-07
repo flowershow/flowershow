@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { env } from '@/env.mjs';
 import { hashToken } from '@/lib/cli-auth';
 
-export const MAX_SITE_MEMBERS = 20;
+export const MAX_SITE_MEMBERS = 50;
 export const MAX_PENDING_INVITES = 20;
 export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 

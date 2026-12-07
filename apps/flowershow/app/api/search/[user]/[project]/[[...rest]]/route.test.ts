@@ -1,5 +1,9 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Who is reading the site: no one unless a test says otherwise.
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
 
 vi.mock('@/server/db', () => ({
   default: { site: { findFirst: vi.fn() } },
@@ -22,6 +26,11 @@ vi.mock('@/lib/search-proxy', async (importOriginal) => {
 import { buildMultiSearch } from '@/lib/search-proxy';
 import { hasSiteAccess } from '@/lib/site-access';
 import { typesenseSearch } from '@/lib/typesense';
+import {
+  refusedOnMembers,
+  visitorCookie,
+} from '@/__tests__/helpers/site-identities';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET, POST } from './route';
 
@@ -38,13 +47,13 @@ const site = {
 };
 const body = { searches: [{ q: 'hello', page: 1, per_page: 5 }] };
 
-function req(payload: unknown = body) {
+function req(payload: unknown = body, cookie = 'a=b') {
   return new NextRequest(
     'http://localhost/api/search/alice/blog/multi_search?x-typesense-api-key=evil',
     {
       method: 'POST',
       body: typeof payload === 'string' ? payload : JSON.stringify(payload),
-      headers: { cookie: 'a=b', 'x-typesense-api-key': 'evil' },
+      headers: { cookie, 'x-typesense-api-key': 'evil' },
     },
   );
 }
@@ -55,6 +64,7 @@ function params(rest: string[] = ['multi_search']) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSiteViewer).mockResolvedValue(null);
   findFirst.mockResolvedValue(site);
   access.mockResolvedValue(true);
   perform.mockResolvedValue({ results: [{ hits: [] }] });
@@ -171,5 +181,38 @@ describe('POST /api/search/[user]/[project]/multi_search', () => {
     const res = await GET();
     expect(res.status).toBe(405);
     expect(perform).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST multi_search — MEMBERS (real hasSiteAccess)', () => {
+  const viewer = vi.mocked(getSiteViewer);
+
+  beforeEach(async () => {
+    const actual =
+      await vi.importActual<typeof import('@/lib/site-access')>(
+        '@/lib/site-access',
+      );
+    access.mockImplementation(actual.hasSiteAccess);
+    findFirst.mockResolvedValue({ ...site, privacyMode: 'MEMBERS' });
+  });
+
+  it('MEMBERS: 401 for anonymous, lapsed, uninvited and visitor-cookie callers; 200 for a viewer', async () => {
+    for (const [who, as, cookie] of await refusedOnMembers()) {
+      viewer.mockResolvedValue(as);
+      const res = await POST(req(body, cookie), params());
+      expect([who, res.status]).toEqual([who, 401]);
+    }
+    expect(perform).not.toHaveBeenCalled();
+
+    viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
+    const res = await POST(req(), params());
+    expect(res.status).toBe(200);
+    expect(perform).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same visitor cookie admits on a PASSWORD site (the cookie is valid)', async () => {
+    findFirst.mockResolvedValue(site);
+    const res = await POST(req(body, await visitorCookie()), params());
+    expect(res.status).toBe(200);
   });
 });

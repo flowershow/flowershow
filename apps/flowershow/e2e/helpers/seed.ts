@@ -156,6 +156,79 @@ const PASSWORD_SITE_MEMBERS: ReadonlyArray<{
   },
 ];
 
+// Members-only sites (members-site*.spec.ts): Premium, `privacyMode:
+// 'MEMBERS'`, owned by TEST_USER, with a viewer and a commenter as members of
+// both. ROLES_EDITOR is the signed-in account that is not a member. One site
+// is reached on its subdomain, the other on a custom domain seeded live (the
+// not-live case is the password custom-domain site's).
+export const MEMBERS_SITE = {
+  id: 'e2e-members-site-id',
+  projectName: 'e2e-members-site',
+};
+export const MEMBERS_SITE_SUBDOMAIN = `${MEMBERS_SITE.projectName}-${TEST_USER.username}`;
+export const MEMBERS_SITE_BASE_URL = `http://${MEMBERS_SITE_SUBDOMAIN}.${process.env.NEXT_PUBLIC_SITE_DOMAIN || 'localhost:3000'}`;
+
+// Its own /etc/hosts entry, like PREMIUM_SITE_CUSTOM_DOMAIN.
+export const MEMBERS_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN =
+  process.env.E2E_MEMBERS_CUSTOM_DOMAIN || 'e2e-members.flowershow.local:3000';
+export const MEMBERS_CUSTOM_DOMAIN_SITE = {
+  id: 'e2e-members-premium-site-id',
+  projectName: 'e2e-members-premium-site',
+  customDomain: MEMBERS_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN,
+};
+export const MEMBERS_CUSTOM_DOMAIN_SITE_SUBDOMAIN = `${MEMBERS_CUSTOM_DOMAIN_SITE.projectName}-${TEST_USER.username}`;
+export const MEMBERS_CUSTOM_DOMAIN_SITE_BASE_URL = `http://${MEMBERS_CUSTOM_DOMAIN_SITE_SUBDOMAIN}.${process.env.NEXT_PUBLIC_SITE_DOMAIN || 'localhost:3000'}`;
+
+export const MEMBERS_VIEWER = {
+  id: 'e2e-members-viewer-id',
+  username: 'e2e-members-viewer',
+  email: 'e2e-members-viewer@flowershow.app',
+  name: 'E2E Members Viewer',
+};
+
+export const MEMBERS_COMMENTER = {
+  id: 'e2e-members-commenter-id',
+  username: 'e2e-members-commenter',
+  email: 'e2e-members-commenter@flowershow.app',
+  name: 'E2E Members Commenter',
+};
+
+const MEMBERS_SITE_USERS: ReadonlyArray<{
+  user: typeof ROLES_ADMIN;
+  role: SiteMemberRole;
+}> = [
+  { user: MEMBERS_VIEWER, role: SiteMemberRole.VIEWER },
+  { user: MEMBERS_COMMENTER, role: SiteMemberRole.COMMENTER },
+];
+
+/**
+ * Put a members-only site back as seeded: the viewer and the commenter as
+ * members, members-only reading. Defaults to both sites; each spec passes its
+ * own so a reset in one never undoes another spec's removal mid-test. Clears
+ * the site's cached data when it had to change who can read.
+ */
+export async function resetMembersSiteMembers(
+  siteIds: string[] = [MEMBERS_SITE.id, MEMBERS_CUSTOM_DOMAIN_SITE.id],
+): Promise<void> {
+  const db = getPrisma();
+  const changed: string[] = [];
+  for (const siteId of siteIds) {
+    for (const { user, role } of MEMBERS_SITE_USERS) {
+      await db.siteMember.upsert({
+        where: { siteId_userId: { siteId, userId: user.id } },
+        create: { siteId, userId: user.id, role },
+        update: { role },
+      });
+    }
+    const { count } = await db.site.updateMany({
+      where: { id: siteId, privacyMode: { not: 'MEMBERS' } },
+      data: { privacyMode: 'MEMBERS' },
+    });
+    if (count > 0) changed.push(siteId);
+  }
+  if (changed.length > 0) await revalidateCache(changed);
+}
+
 // Personal access tokens (plaintext; only the SHA-256 hash is stored, as
 // lib/cli-auth.ts hashToken does) for REST calls as the roles site's editor and
 // first admin. Annotation settings over REST accept a bearer token or the
@@ -584,7 +657,17 @@ async function seedBacklinksForSite(
 
 const ROOT_DOMAIN = process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'cloud.local:3000';
 
-async function revalidateCache(): Promise<void> {
+async function revalidateCache(
+  tags: string[] = [
+    FREE_SITE.id,
+    PREMIUM_SITE.id,
+    PASSWORD_SITE.id,
+    PASSWORD_CUSTOM_DOMAIN_SITE.id,
+    LISTINGS_SITE.id,
+    MEMBERS_SITE.id,
+    MEMBERS_CUSTOM_DOMAIN_SITE.id,
+  ],
+): Promise<void> {
   const url = `http://${ROOT_DOMAIN}/api/internal/revalidate`;
   const secret = process.env.INTERNAL_API_SECRET;
   const res = await fetch(url, {
@@ -593,15 +676,7 @@ async function revalidateCache(): Promise<void> {
       'Content-Type': 'application/json',
       ...(secret ? { 'x-internal-secret': secret } : {}),
     },
-    body: JSON.stringify({
-      tags: [
-        FREE_SITE.id,
-        PREMIUM_SITE.id,
-        PASSWORD_SITE.id,
-        PASSWORD_CUSTOM_DOMAIN_SITE.id,
-        LISTINGS_SITE.id,
-      ],
-    }),
+    body: JSON.stringify({ tags }),
   });
   if (!res.ok) {
     console.warn(`⚠️  Cache revalidation failed (${res.status}), continuing…`);
@@ -800,11 +875,61 @@ export async function seed(): Promise<void> {
   }
   await resetRolesSiteMembers();
 
+  // 5d. Members-only sites: a viewer and a commenter on both
+  for (const { user } of MEMBERS_SITE_USERS) {
+    await db.user
+      .deleteMany({
+        where: { OR: [{ id: user.id }, { username: user.username }] },
+      })
+      .catch(() => {});
+    await db.user.create({
+      data: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        name: user.name,
+      },
+    });
+  }
+  for (const { site, subdomain, customDomain } of [
+    {
+      site: MEMBERS_SITE,
+      subdomain: MEMBERS_SITE_SUBDOMAIN,
+      customDomain: null,
+    },
+    {
+      site: MEMBERS_CUSTOM_DOMAIN_SITE,
+      subdomain: MEMBERS_CUSTOM_DOMAIN_SITE_SUBDOMAIN,
+      customDomain: MEMBERS_CUSTOM_DOMAIN_SITE.customDomain,
+    },
+  ]) {
+    const data = {
+      projectName: site.projectName,
+      subdomain,
+      customDomain,
+      // Live: the domain already reaches us.
+      customDomainLiveAt: customDomain ? new Date() : null,
+      plan: Plan.PREMIUM,
+      privacyMode: 'MEMBERS' as const,
+      accessPasswordHash: null,
+      tokenVersion: 1,
+      configJson: { annotations: true },
+    };
+    await db.site.upsert({
+      where: { id: site.id },
+      create: { id: site.id, userId: TEST_USER.id, ...data },
+      update: data,
+    });
+  }
+  await resetMembersSiteMembers();
+
   // 6. Upload fixtures to MinIO and create Blob records for all sites
   await uploadFixturesForSite(FREE_SITE.id, db, s3);
   await uploadFixturesForSite(PREMIUM_SITE.id, db, s3);
   await uploadFixturesForSite(PASSWORD_SITE.id, db, s3);
   await uploadFixturesForSite(PASSWORD_CUSTOM_DOMAIN_SITE.id, db, s3);
+  await uploadFixturesForSite(MEMBERS_SITE.id, db, s3);
+  await uploadFixturesForSite(MEMBERS_CUSTOM_DOMAIN_SITE.id, db, s3);
   await uploadFixturesForSite(LISTINGS_SITE.id, db, s3, {
     dir: LISTINGS_SITE_DIR,
     encodeAppPath: true,
@@ -827,7 +952,7 @@ export async function teardown(): Promise<void> {
   await db.accessToken
     .deleteMany({ where: { id: { in: ROLES_PATS.map((t) => t.id) } } })
     .catch(() => {});
-  for (const { user } of ROLES_MEMBERS) {
+  for (const { user } of [...ROLES_MEMBERS, ...MEMBERS_SITE_USERS]) {
     await db.user.delete({ where: { id: user.id } }).catch(() => {});
   }
   await db.$disconnect();

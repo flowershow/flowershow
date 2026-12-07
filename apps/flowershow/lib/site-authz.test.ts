@@ -147,8 +147,8 @@ describe('role constants', () => {
   it('PUBLISH_ROLES are ADMIN and EDITOR', () => {
     expect(PUBLISH_ROLES).toEqual(['ADMIN', 'EDITOR']);
   });
-  it('INVITABLE_ROLES are EDITOR and ADMIN in PR 1', () => {
-    expect(INVITABLE_ROLES).toEqual(['EDITOR', 'ADMIN']);
+  it('INVITABLE_ROLES are every member role, lowest first', () => {
+    expect(INVITABLE_ROLES).toEqual(['VIEWER', 'COMMENTER', 'EDITOR', 'ADMIN']);
   });
 });
 

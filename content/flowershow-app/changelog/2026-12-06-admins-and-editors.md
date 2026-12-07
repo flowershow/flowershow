@@ -5,6 +5,7 @@ description: Invite people to a site as admins who help run it, or as editors wh
 authors:
   - rufuspollock
 showToc: false
+image: "[[assets/members-role-picker.webp]]"
 ---
 
 Sites you share can now have two kinds of helper. Admins help run a site: settings, password protection, analytics and people. Editors only publish and moderate annotations. See [[collaborators|Invite people to a site]].

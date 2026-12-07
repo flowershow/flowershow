@@ -19,7 +19,9 @@ type Props = { params: Promise<{ siteId: string; annotationId: string }> };
 
 /**
  * POST /api/sites/id/:siteId/annotations/:annotationId/replies
- * Open to anyone who can comment on the page, or the owner (sets byOwner). See ADR 0015.
+ * Open to anyone who can comment on the page (on a members-only site,
+ * commenters and above, under their account name), or the owner (sets
+ * byOwner). See ADR 0015.
  */
 export async function POST(request: NextRequest, props: Props) {
   const { siteId, annotationId } = await props.params;
@@ -48,7 +50,11 @@ export async function POST(request: NextRequest, props: Props) {
     data: {
       annotationId: gate.annotation.id,
       note: parsed.data.note,
-      authorName: parsed.data.authorName || null,
+      // Members-only sites name the account; elsewhere the body's free text.
+      authorName:
+        gate.authorName !== undefined
+          ? gate.authorName
+          : parsed.data.authorName || null,
       byOwner: gate.isOwner,
     },
   });

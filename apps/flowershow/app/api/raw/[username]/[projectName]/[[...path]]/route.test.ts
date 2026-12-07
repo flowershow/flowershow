@@ -1,7 +1,11 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mocks must be declared before the imports they affect (vi.mock is hoisted)
+
+// Who is reading the site: no one unless a test says otherwise.
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
 
 vi.mock('@/server/db', () => ({
   default: {
@@ -39,6 +43,11 @@ import {
 } from '@/lib/content-store';
 import { customCssVersion } from '@/lib/custom-css';
 import { hasSiteAccess } from '@/lib/site-access';
+import {
+  refusedOnMembers,
+  visitorCookie,
+} from '@/__tests__/helpers/site-identities';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
 
@@ -99,6 +108,7 @@ const fetchStreamMock = fetchFileStream as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSiteViewer).mockResolvedValue(null);
   fetchStreamMock.mockReset();
   fetchStreamMock.mockImplementation(async () => streamed('bytes'));
 });
@@ -234,6 +244,44 @@ describe('GET /api/raw — password gate', () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('s3.test.com');
+  });
+});
+
+describe('GET /api/raw — MEMBERS', () => {
+  const membersSite = { ...passwordSite, privacyMode: 'MEMBERS' };
+  const viewer = vi.mocked(getSiteViewer);
+
+  beforeEach(() => {
+    findFirst.mockResolvedValue(membersSite);
+    viewer.mockResolvedValue(null);
+  });
+
+  it('MEMBERS: 401 for anonymous, lapsed, uninvited and visitor-cookie callers; 200 for a viewer', async () => {
+    for (const [who, as, cookie] of await refusedOnMembers()) {
+      viewer.mockResolvedValue(as);
+      const res = await GET(
+        makeReq('cover.png', SITE_HOST, cookie ? { cookie } : {}),
+        makeParams('cover.png'),
+      );
+      expect([who, res.status]).toEqual([who, 401]);
+    }
+    expect(fetchFileStream).not.toHaveBeenCalled();
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled();
+
+    viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
+    const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(await res.text()).toBe('bytes');
+  });
+
+  it('the same visitor cookie admits on a PASSWORD site (the cookie is valid)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    const res = await GET(
+      makeReq('cover.png', SITE_HOST, { cookie: await visitorCookie() }),
+      makeParams('cover.png'),
+    );
+    expect(res.status).toBe(200);
   });
 });
 
@@ -947,6 +995,32 @@ describe('GET /api/raw — derived (converted document) assets', () => {
     );
     expect(res.headers.get('cache-control')).toBe('private, max-age=300');
     expect(res.headers.get('cache-control') ?? '').not.toMatch(/immutable/);
+  });
+
+  it('MEMBERS: 401 for anonymous, lapsed, uninvited and visitor-cookie callers; 200 for a viewer', async () => {
+    const viewer = vi.mocked(getSiteViewer);
+    findFirst.mockResolvedValue({ ...passwordSite, privacyMode: 'MEMBERS' });
+    const derivedReq = (cookie?: string) =>
+      makeReq(
+        '_derived/My%20Notes/r.docx/abc/image1.png',
+        SITE_HOST,
+        cookie ? { cookie } : {},
+      );
+
+    for (const [who, as, cookie] of await refusedOnMembers()) {
+      viewer.mockResolvedValue(as);
+      const res = await GET(derivedReq(cookie), derivedParams());
+      expect([who, res.status]).toEqual([who, 401]);
+    }
+    expect(fetchFileStream).not.toHaveBeenCalled();
+
+    viewer.mockResolvedValue({ userId: 'viewer-1', role: 'viewer' });
+    const res = await GET(derivedReq(), derivedParams());
+    expect(res.status).toBe(200);
+    expect(fetchFileStream).toHaveBeenCalledWith(
+      'site-1/main/derived/My Notes/r.docx/abc/image1.png',
+    );
+    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
   });
 
   it('serves only extracted images: the derived Markdown and other files 404', async () => {

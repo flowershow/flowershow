@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { escapeHtml } from '@/lib/escape-html';
 import { startAuthorization } from '@/lib/oauth/authorize';
 import { bindingCookieName, bindingCookieOptions } from '@/lib/oauth/binding';
 import { scheduleOAuthCleanup } from '@/lib/oauth/cleanup';
@@ -7,16 +8,6 @@ import { disabledResponse } from '@/lib/oauth/http';
 import { checkOAuthRateLimit } from '@/lib/oauth/rate-limit';
 
 export const dynamic = 'force-dynamic';
-
-const ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ESCAPES[c] as string);
 
 /** Our own error page, for requests whose redirect URI can't be trusted. */
 function errorPage(status: number, message: string) {

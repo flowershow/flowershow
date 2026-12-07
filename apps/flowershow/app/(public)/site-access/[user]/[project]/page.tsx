@@ -3,6 +3,7 @@ import { jwtVerify } from 'jose';
 import { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import type { ReactNode } from 'react';
 import { getConfig } from '@/lib/app-config';
 import { markCustomDomainLive } from '@/lib/custom-domain-redirect';
 import { isSocialCardsEnabled } from '@/lib/feature-flags';
@@ -18,7 +19,7 @@ import { internalGetSiteById } from '@/lib/db/internal';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { isEmoji } from '@/lib/is-emoji';
-import { isRestricted } from '@/lib/privacy-mode';
+import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
 import { safeReturnPath } from '@/lib/safe-return-path';
 import { roleAllows } from '@/lib/site-authz';
 import { resolveSiteName } from '@/lib/site-config';
@@ -31,6 +32,8 @@ import {
   fontDashboardHeading,
 } from '@/styles/fonts-dashboard';
 import { api } from '@/trpc/server';
+import { NoAccess } from './_components/no-access';
+import { PrivateSite } from './_components/private-site';
 import { SignedInAs } from './_components/signed-in-as';
 import { SiteLoginForm } from './_components/site-login-form';
 import { SiteSignInButton } from './_components/site-signin-button';
@@ -120,7 +123,12 @@ export default async function LoginPage(props: {
   const viewer = await getSiteViewer(site.id, await headers());
   if (roleAllows(viewer?.role, 'read')) redirect(returnPath);
 
-  if (await hasValidVisitorCookie(site.id)) redirect(returnPath);
+  const membersOnly = isMembersOnly(site.privacyMode);
+  // The visitor cookie admits on the password gate only; on a members-only
+  // site it would bounce straight back here.
+  if (!membersOnly && (await hasValidVisitorCookie(site.id))) {
+    redirect(returnPath);
+  }
 
   const siteBranding = await api.site.getSiteBranding
     .query({
@@ -131,6 +139,45 @@ export default async function LoginPage(props: {
   // Same resolution as the metadata (DB config only): siteName ?? title ?? projectName.
   const { dbConfig } = await loadProtectedCardSource(site.id);
   const siteName = String(resolveSiteName(dbConfig, site.projectName));
+  const signinHref = `${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`;
+  const heading = (
+    <h1 className="mt-6 text-center font-dashboard-heading text-3xl">
+      {siteName}
+    </h1>
+  );
+  const lapsed = viewer?.role === 'lapsed';
+
+  // Never the account's email on this page: it is on the site's origin, where
+  // the site's own HTML could read it.
+  let body: ReactNode;
+  if (membersOnly && !viewer) {
+    body = <PrivateSite siteName={siteName} signinHref={signinHref} />;
+  } else if (membersOnly && viewer) {
+    body = (
+      <>
+        {heading}
+        <div className="mt-6">
+          <NoAccess lapsed={lapsed} siteId={site.id} returnPath={returnPath} />
+        </div>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        {heading}
+        <p className="mt-2 text-sm text-stone-600">Authentication required</p>
+        <div className="mt-8">
+          <SiteLoginForm siteId={site.id} />
+        </div>
+        {/* Signed in to this site, but that account cannot read it. */}
+        {viewer ? (
+          <SignedInAs siteId={site.id} returnPath={returnPath} />
+        ) : (
+          <SiteSignInButton href={signinHref} />
+        )}
+      </>
+    );
+  }
 
   return (
     <div
@@ -146,24 +193,7 @@ export default async function LoginPage(props: {
           {logo}
         </span>
       )}
-      <h1 className="mt-6 text-center font-dashboard-heading text-3xl">
-        {siteName}
-      </h1>
-      <p className="mt-2 text-sm text-stone-600">Authentication required</p>
-
-      <div className="mt-8">
-        <SiteLoginForm siteId={site.id} />
-      </div>
-
-      {/* Signed in to this site, but that account cannot read it. No email:
-          this page is on the site's origin, where its own HTML could read it. */}
-      {viewer ? (
-        <SignedInAs siteId={site.id} returnPath={returnPath} />
-      ) : (
-        <SiteSignInButton
-          href={`${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`}
-        />
-      )}
+      {body}
     </div>
   );
 }

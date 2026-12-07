@@ -1,6 +1,7 @@
 import { roleAllows, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { lapsedReadersMessage } from '@/lib/settings-sections';
 import { getUmamiClient } from '@/lib/site-analytics/umami-client';
 import SiteTabs from '@/components/dashboard/site-tabs';
 import { fullSiteSelect } from '@/server/api/types';
@@ -46,9 +47,19 @@ export default async function SiteTabsLayout({
     where: { siteId: site.id, status: 'open' },
   });
 
+  const lapsedMessage = lapsedReadersMessage(site, access);
+
   return (
     <>
       <SiteSettingsHeader site={site} />
+      {lapsedMessage && (
+        <p
+          role="status"
+          className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+        >
+          {lapsedMessage}
+        </p>
+      )}
       <SiteTabs
         siteId={site.id}
         access={access}

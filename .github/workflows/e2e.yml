@@ -21,6 +21,10 @@ on:
         description: Also capture listing screenshots and upload them as an artifact
         type: boolean
         default: false
+      docs_screenshots:
+        description: Also capture docs screenshots (dashboard and private site) and upload them as an artifact
+        type: boolean
+        default: false
 
 jobs:
   e2e:
@@ -50,7 +54,7 @@ jobs:
         # runs. The two custom-domain sites resolve via their own *.flowershow.local hosts
         # entries; subdomain sites use *.localhost (auto-resolved). Keep this in sync with the
         # local dev /etc/hosts.
-        run: echo "127.0.0.1 flowershow.local my.flowershow.local cloud.flowershow.local api.flowershow.local e2e-premium.flowershow.local e2e-password-premium.flowershow.local" | sudo tee -a /etc/hosts
+        run: echo "127.0.0.1 flowershow.local my.flowershow.local cloud.flowershow.local api.flowershow.local e2e-premium.flowershow.local e2e-password-premium.flowershow.local e2e-members.flowershow.local" | sudo tee -a /etc/hosts
 
       - name: Verify required hostnames resolve
         # Preflight guard: fail loud and early if a hostname the e2e run depends on is
@@ -64,6 +68,7 @@ jobs:
             my.flowershow.local              # NEXT_PUBLIC_ROOT_DOMAIN, hit by seed revalidateCache()
             e2e-premium.flowershow.local     # PREMIUM_SITE_CUSTOM_DOMAIN
             e2e-password-premium.flowershow.local  # PASSWORD_CUSTOM_DOMAIN_SITE
+            e2e-members.flowershow.local     # MEMBERS_CUSTOM_DOMAIN_SITE
           )
           missing=0
           for h in "${required[@]}"; do
@@ -177,6 +182,22 @@ jobs:
         with:
           name: listing-screenshots
           path: apps/flowershow/test-results/listing-screenshots/
+
+      - name: Capture docs screenshots (opt-in)
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.docs_screenshots }}
+        working-directory: apps/flowershow
+        env:
+          CI: true
+          DOCS_SCREENSHOTS: "1"
+        # The main run's teardown project deleted the seeded data: re-seed, then capture
+        run: npx playwright test --project=setup && npx playwright test --project=docs-screenshots --no-deps docs-screenshots
+
+      - name: Upload docs screenshots
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.docs_screenshots }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-screenshots
+          path: apps/flowershow/test-results/docs-screenshots/
 
       - name: Collect debug logs
         if: ${{ !cancelled() }}

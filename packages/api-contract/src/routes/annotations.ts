@@ -65,13 +65,14 @@ export function registerAnnotationsRoutes(registry: OpenAPIRegistry) {
     operationId: 'createAnnotation',
     summary: 'Create an annotation',
     description:
-      'Open to anyone who can view the page (no account). Accepted only when annotations are on for the page. Limits: note 2000, name 60, quote 1000 characters; body 16 KB; 500 annotations per page and 2000 per site.',
+      'Open to anyone who can view the page (no account). Accepted only when annotations are on for the page. On a members-only site, commenters and above (site cookie, same-origin requests only); the author name is the account\'s (its name, else its username; managers included), whatever `authorName` says. A reader who may not comment gets 403 `forbidden` (`Ask for commenter access`). Limits: note 2000, name 60, quote 1000 characters; body 16 KB; 500 annotations per page and 2000 per site.',
     tags: ['Annotations'],
-    security: [],
+    security: [{ siteOwnerCookie: [] }, {}],
     request: { params: siteParams, body: { content: { 'application/json': { schema: CreateAnnotationRequest } } } },
     responses: {
       '201': ok('Annotation created', CreateAnnotationResponse),
       '400': error('Invalid request body'),
+      '403': error('Members-only site: the reader may not comment (`Ask for commenter access`), or a cross-origin request'),
       '404': error('Site not found, or annotations not on for this page'),
       '409': error('Annotation limit reached for this page or site (`limit_reached`)'),
       '413': error('Request body too large'),
@@ -87,13 +88,14 @@ export function registerAnnotationsRoutes(registry: OpenAPIRegistry) {
     operationId: 'createAnnotationReply',
     summary: 'Reply to an annotation',
     description:
-      'Open to anyone who can view the comment\'s page (annotations on, password gate passed), or the site owner or an editor on a Premium site (bearer token or owner cookie), whose reply is stored with `byOwner: true`. Limits: note 2000, name 60 characters; body 16 KB; 100 replies per annotation.',
+      'Open to anyone who can view the comment\'s page (annotations on, password gate passed), or the site owner or an editor on a Premium site (bearer token or owner cookie), whose reply is stored with `byOwner: true`. On a members-only site, commenters and above (site cookie, same-origin requests only); the author name is the account\'s (its name, else its username; managers included), whatever `authorName` says. A reader who may not comment gets 403 `forbidden` (`Ask for commenter access`). Limits: note 2000, name 60 characters; body 16 KB; 100 replies per annotation.',
     tags: ['Annotations'],
     security: [{ bearerToken: [] }, { siteOwnerCookie: [] }, {}],
     request: { params: annotationParams, body: { content: { 'application/json': { schema: CreateAnnotationReplyRequest } } } },
     responses: {
       '201': ok('Reply created', CreateAnnotationReplyResponse),
       '400': error('Invalid request body'),
+      '403': error('Members-only site: the reader may not comment (`Ask for commenter access`), or a cross-origin request'),
       '404': error('Annotation not found on this site, or annotations not on for its page'),
       '409': error('Reply limit reached for this annotation (`limit_reached`)'),
       '413': error('Request body too large'),
@@ -107,13 +109,14 @@ export function registerAnnotationsRoutes(registry: OpenAPIRegistry) {
     operationId: 'setAnnotationStatus',
     summary: 'Resolve or reopen an annotation',
     description:
-      'Open to anyone who can view the comment\'s page, or the site owner or an editor on a Premium site. Resolving sets `resolvedAt` and `resolvedBy` (the given name or null); reopening clears both. Deleting goes through the bulk route (owner or Premium editor).',
+      'Open to anyone who can view the comment\'s page, or the site owner or an editor on a Premium site. Resolving sets `resolvedAt` and `resolvedBy` (the given name or null); reopening clears both. On a members-only site, commenters and above (site cookie, same-origin requests only); `resolvedBy` is the account\'s (its name, else its username; managers included), whatever `authorName` says. A reader who may not comment gets 403 `forbidden` (`Ask for commenter access`). Deleting goes through the bulk route (owner or Premium editor).',
     tags: ['Annotations'],
     security: [{ bearerToken: [] }, { siteOwnerCookie: [] }, {}],
     request: { params: annotationParams, body: { content: { 'application/json': { schema: SetAnnotationStatusRequest } } } },
     responses: {
       '200': ok('The annotation with its replies', SetAnnotationStatusResponse),
       '400': error('Invalid request body'),
+      '403': error('Members-only site: the reader may not comment (`Ask for commenter access`), or a cross-origin request'),
       '404': error('Annotation not found on this site, or annotations not on for its page'),
       '413': error('Request body too large'),
       '415': error('Content-Type is not `application/json`'),

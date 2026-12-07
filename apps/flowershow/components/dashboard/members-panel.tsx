@@ -7,9 +7,11 @@ import { toast } from 'sonner';
 
 import LeaveSiteButton from '@/components/dashboard/leave-site-button';
 import type { MemberActionResult } from '@/lib/member-action-result';
-import { canManageMember, INVITABLE_ROLES } from '@/lib/site-authz';
-
-type InvitableRole = (typeof INVITABLE_ROLES)[number];
+import {
+  canManageMember,
+  INVITABLE_ROLES,
+  type InvitableRole,
+} from '@/lib/site-authz';
 
 interface Member {
   userId: string;
@@ -35,6 +37,8 @@ interface MembersPanelProps {
   members: Member[];
   invites: Invite[];
   isPremium: boolean;
+  /** The invite form's starting role: Viewer on a members-only site, else Editor. */
+  defaultInviteRole: InvitableRole;
   actions: {
     invite: (email: string, role: InvitableRole) => Promise<MemberActionResult>;
     setRole: (
@@ -81,11 +85,13 @@ export default function MembersPanel({
   members,
   invites,
   isPremium,
+  defaultInviteRole,
   actions,
 }: MembersPanelProps) {
   const router = useRouter();
   const [email, setEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<InvitableRole>('EDITOR');
+  const [inviteRole, setInviteRole] =
+    useState<InvitableRole>(defaultInviteRole);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,7 +147,7 @@ export default function MembersPanel({
               'Invite sent',
               () => {
                 setEmail('');
-                setInviteRole('EDITOR');
+                setInviteRole(defaultInviteRole);
                 router.refresh();
               },
             );
