@@ -3,20 +3,20 @@ import { formatAmount, formatVisits, perMonthDisplay } from './price-display';
 
 describe('perMonthDisplay', () => {
   it('shows a monthly price as is', () => {
-    expect(perMonthDisplay({ amount: 15, currency: 'USD' }, 'month')).toEqual({
-      perMonth: '$15/mo',
+    expect(perMonthDisplay({ amount: 17, currency: 'USD' }, 'month')).toEqual({
+      perMonth: '$17/mo',
       billed: null,
     });
   });
 
   it('divides a yearly price by twelve and shows what is billed', () => {
-    expect(perMonthDisplay({ amount: 120, currency: 'USD' }, 'year')).toEqual({
-      perMonth: '$10/mo',
-      billed: 'billed $120 yearly',
+    expect(perMonthDisplay({ amount: 96, currency: 'USD' }, 'year')).toEqual({
+      perMonth: '$8/mo',
+      billed: 'billed $96 yearly',
     });
-    expect(perMonthDisplay({ amount: 36, currency: 'USD' }, 'year')).toEqual({
-      perMonth: '$3/mo',
-      billed: 'billed $36 yearly',
+    expect(perMonthDisplay({ amount: 24, currency: 'USD' }, 'year')).toEqual({
+      perMonth: '$2/mo',
+      billed: 'billed $24 yearly',
     });
   });
 

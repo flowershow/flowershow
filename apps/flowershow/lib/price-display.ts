@@ -14,7 +14,7 @@ export function formatAmount(amount: number, currency: string): string {
 
 /**
  * What a price card shows: always the per-month price, plus for a yearly price
- * the amount billed each year. `$10/mo` + `billed $120 yearly`.
+ * the amount billed each year. `$8/mo` + `billed $96 yearly`.
  */
 export function perMonthDisplay(
   price: { amount: number; currency: string },

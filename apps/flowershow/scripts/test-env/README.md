@@ -42,7 +42,7 @@ Account plans are on under `next dev` only (`ACCOUNT_PLANS_LIVE` in `lib/account
 
 ## Stripe test mode
 
-Flowershow's Stripe account is Datopian (Viderum Inc), `acct_1GV04eCymwsModW3`; use its **Test mode**, not the Flowershow DEV or STAGING sandboxes, which lack the account-plan products. Its test key is `STRIPE_DATOPIAN_TEST_API_KEY` in Rufus's secrets store. Run the app on it with webhooks forwarded:
+Flowershow's Stripe account is Datopian (Viderum Inc), `acct_1GV04eCymwsModW3`; use its **Test mode**, not the Flowershow DEV or STAGING sandboxes, which lack the account-plan products. Its test key is `STRIPE_DATOPIAN_TEST_API_KEY` in Rufus's secrets store. Under local `next dev` all plan prices, per-site Premium included, come from the code ids for that test mode, so a `STRIPE_SECRET_KEY` for another sandbox gets "No such price" at checkout. Run the app on it with webhooks forwarded:
 
 ```bash
 WH=$(stripe listen --api-key "$STRIPE_DATOPIAN_TEST_API_KEY" --print-secret)
