@@ -351,7 +351,31 @@ describe('GET owner/callback (site host)', () => {
       expect(res.status).toBe(400);
       expect(res.headers.getSetCookie()).toEqual([]);
     }
-    expect(consumeCode).not.toHaveBeenCalled();
+    // The presented code is spent anyway (see the next test).
+    expect(consumeCode).toHaveBeenCalledTimes(cases.length);
+  });
+
+  it('a code presented with a mismatched state is spent: the retry with the right state gets nothing', async () => {
+    await useRealCodes();
+    siteFind.mockResolvedValue(SITE);
+    const code = await createOwnerCode('site-1', 'owner-1', SITE_HOST);
+    const p = `/_flowershow/site/callback?code=${encodeURIComponent(code)}&state=${STATE}&return=%2F`;
+
+    // Same-origin script reads this URL after the state check fails ...
+    const mismatched = await callback(
+      get(SITE_HOST, p, `${stateCookieName()}=other-state-0123456789`),
+      params(),
+    );
+    expect(mismatched.status).toBe(400);
+
+    // ... and replays it with a matching state cookie: nothing.
+    const retry = await callback(get(SITE_HOST, p, STATE_COOKIE), params());
+    expect(retry.status).toBe(400);
+    expect(
+      retry.headers
+        .getSetCookie()
+        .filter((c) => c.startsWith(ownerCookieName())),
+    ).toEqual([]);
   });
 
   it('rejects an expired, used or wrong-site code, and still spends the matched state', async () => {

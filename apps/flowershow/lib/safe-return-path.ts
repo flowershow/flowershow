@@ -11,6 +11,11 @@ export function safeReturnPath(raw: string | null | undefined): string {
     const base = 'http://return.invalid';
     const url = new URL(raw, base);
     if (url.origin !== base) return '/';
+    // Dot segments resolve after the checks above: `/.//evil.com`,
+    // `/x/..//evil.com` and `/%2e%2e//evil.com` all become `//evil.com`,
+    // which a browser reads as another host. Check the resolved path again.
+    if (url.pathname.startsWith('//') || url.pathname.includes('\\'))
+      return '/';
     // Never bounce back into the handshake itself, or into the sign-in page
     // (a reader sent to `/_login?returnTo=/_login` would loop).
     if (

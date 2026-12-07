@@ -27,6 +27,12 @@ describe('safeReturnPath (open-redirect guard)', () => {
     `/${'a'.repeat(3000)}`,
     '/_flowershow/owner/signin?return=/x',
     '/_flowershow/site/signin',
+    // Dot segments that resolve to a protocol-relative `//evil.com`.
+    '/.//evil.com',
+    '/x/..//evil.com',
+    '/%2e%2e//evil.com',
+    '/././/evil.com/path?x=1',
+    '/\\evil.com',
   ])('rejects %s', (raw) => {
     const result = safeReturnPath(raw as string | null | undefined);
     // Whatever comes back must be a single-slash relative path on this host.

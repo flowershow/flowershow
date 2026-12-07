@@ -95,12 +95,14 @@ export async function GET(
   });
   // Only ever set the cookie on the site's own host.
   if (!site || !isSiteOwnHost(host, site)) return failed(returnPath);
+  // Spend the code whenever one is presented, before the state check: a
+  // callback URL read by same-origin script after a failed state check must
+  // not stay redeemable elsewhere. The code only matches on the host it was
+  // issued for (see createOwnerCode).
+  const userId = await consumeOwnerCode(params.get('code'), site.id, host);
   // A callback link opened in a browser that did not start sign-in sets nothing.
   if (!stateMatches(request, params.get('state'))) return failed(returnPath);
-
-  // From here the state has matched: clear it whatever happens next. The code
-  // only redeems on the host it was issued for (see createOwnerCode).
-  const userId = await consumeOwnerCode(params.get('code'), site.id, host);
+  // From here the state has matched: clear it whatever happens next.
   if (!userId) return failed(returnPath, { clearState: true });
 
   const token = await signOwnerToken({ siteId: site.id, userId, host });

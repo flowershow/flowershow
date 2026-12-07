@@ -25,7 +25,6 @@ import { resolveSiteName } from '@/lib/site-config';
 import { siteKeyBytes } from '@/lib/site-hmac-key';
 import { SITE_PATHS } from '@/lib/site-owner-session';
 import { getSiteViewer } from '@/lib/site-viewer';
-import prisma from '@/server/db';
 import {
   fontBrand,
   fontDashboardBody,
@@ -123,16 +122,6 @@ export default async function LoginPage(props: {
 
   if (await hasValidVisitorCookie(site.id)) redirect(returnPath);
 
-  // Signed in to this site, but that account cannot read it.
-  const viewerEmail = viewer
-    ? ((
-        await prisma.user.findUnique({
-          where: { id: viewer.userId },
-          select: { email: true },
-        })
-      )?.email ?? null)
-    : null;
-
   const siteBranding = await api.site.getSiteBranding
     .query({
       siteId: site.id,
@@ -166,12 +155,10 @@ export default async function LoginPage(props: {
         <SiteLoginForm siteId={site.id} />
       </div>
 
+      {/* Signed in to this site, but that account cannot read it. No email:
+          this page is on the site's origin, where its own HTML could read it. */}
       {viewer ? (
-        <SignedInAs
-          email={viewerEmail}
-          siteId={site.id}
-          returnPath={returnPath}
-        />
+        <SignedInAs siteId={site.id} returnPath={returnPath} />
       ) : (
         <SiteSignInButton
           href={`${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`}

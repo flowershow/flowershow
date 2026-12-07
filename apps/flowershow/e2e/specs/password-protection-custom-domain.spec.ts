@@ -200,10 +200,25 @@ test.describe('signed-in members', () => {
       ).status(),
     ).toBe(200);
 
-    // The cookie is host-only: the custom domain still asks for a password.
-    expect(
-      siteCookie(await context.cookies(`http://${customDomainHost}`)),
-    ).toBeUndefined();
+    // The server binds the cookie to its host: the same value, sent
+    // explicitly to the custom domain, opens nothing there.
+    const cookie = siteCookie(
+      await context.cookies(PASSWORD_CUSTOM_DOMAIN_SITE_BASE_URL),
+    ) as { name: string; value: string };
+    // (This project's baseURL is the custom domain.)
+    const replayed = await page.request.get('/basic-syntax.md', {
+      headers: { cookie: `${cookie.name}=${cookie.value}` },
+      maxRedirects: 0,
+    });
+    const status = replayed.status();
+    if (status !== 401) {
+      expect([302, 303, 307, 308]).toContain(status);
+      const location = new URL(replayed.headers()['location'], replayed.url());
+      expect(location.host).toBe(customDomainHost);
+      expect(location.pathname).toBe('/_login');
+    }
+
+    // And in the browser the custom domain still asks for a password.
     await page.goto('/');
     const url = new URL(page.url());
     expect(url.host).toBe(customDomainHost);
@@ -255,8 +270,12 @@ test.describe('signed-in members', () => {
     expect(url.host).toBe(customDomainHost);
     expect(url.pathname).toBe('/_login');
     await expect(
-      page.getByText(`Signed in as ${ROLES_ADMIN_2.email}`),
+      page.getByText(
+        "You're signed in, but this account doesn't have access to this site. Ask the person who runs it.",
+      ),
     ).toBeVisible();
+    // Never the account's email on a site host: the site's own HTML shares this origin.
+    await expect(page.getByText(ROLES_ADMIN_2.email)).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Use a different account' }),
     ).toBeVisible();
