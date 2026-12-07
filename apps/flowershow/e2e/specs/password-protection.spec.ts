@@ -1,3 +1,4 @@
+import { signInAs } from '../helpers/auth';
 import { expectCustomCssLinked } from '../helpers/custom-css';
 import { expect, test } from '../helpers/fixtures';
 import {
@@ -6,6 +7,8 @@ import {
   PASSWORD_SITE_BASE_URL,
   PASSWORD_SITE_PASSWORD,
   PASSWORD_SITE_SUBDOMAIN,
+  ROLES_EDITOR,
+  resetPasswordSiteMembers,
   TEST_USER,
 } from '../helpers/seed';
 
@@ -181,6 +184,41 @@ test.describe('Password-protected site', () => {
       );
       expect(response.status()).toBe(200);
       expect(Array.isArray((await response.json()).annotations)).toBe(true);
+    });
+  });
+
+  // Signing in with a Flowershow account instead of the password (private
+  // sites PR 2a), on a subdomain; the custom-domain spec covers the other host
+  // kind. ROLES_EDITOR is an editor of this (Premium) site.
+  test.describe('signed-in members', () => {
+    test.beforeEach(async () => {
+      await resetPasswordSiteMembers();
+    });
+
+    test('an editor signs in and reads without the password', async ({
+      page,
+      context,
+    }) => {
+      await signInAs(context, ROLES_EDITOR);
+      await page.goto('/_login');
+      const href = await page
+        .getByRole('link', { name: 'Sign in', exact: true })
+        .getAttribute('href');
+      expect(href).toMatch(/^\/_flowershow\/site\/signin\?return=/);
+      // The whole handshake: subdomain -> cloud authorize -> callback here.
+      await page.goto(href as string);
+
+      const url = new URL(page.url());
+      expect(url.host).toBe(new URL(PASSWORD_SITE_BASE_URL).host);
+      expect(url.pathname).not.toBe('/_login');
+      expect((await page.request.get('/basic-syntax.md')).status()).toBe(200);
+      expect(
+        (
+          await page.request.get(
+            `/api/raw/${TEST_USER.username}/${PASSWORD_SITE.projectName}/basic-syntax.md`,
+          )
+        ).status(),
+      ).toBe(200);
     });
   });
 });

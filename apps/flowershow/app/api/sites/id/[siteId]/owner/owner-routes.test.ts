@@ -5,9 +5,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/server/auth', () => ({ authOptions: {} }));
-vi.mock('@/server/db', () => ({
-  default: { site: { findUnique: vi.fn() } },
-}));
+// In-memory SiteOwnerCode table, for the tests that run the real code module.
+const codeRows = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+vi.mock('@/server/db', async () => {
+  const { Prisma } = await import('@prisma/client');
+  return {
+    default: {
+      site: { findUnique: vi.fn() },
+      siteOwnerCode: {
+        create: vi.fn(
+          async ({ data }) => void codeRows.set(data.codeHash, data),
+        ),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        delete: vi.fn(async ({ where }) => {
+          const row = codeRows.get(where.codeHash);
+          if (!row)
+            throw new Prisma.PrismaClientKnownRequestError('not found', {
+              code: 'P2025',
+              clientVersion: 'test',
+            });
+          codeRows.delete(where.codeHash);
+          return row;
+        }),
+      },
+    },
+  };
+});
 vi.mock('@/lib/site-owner-code', () => ({
   createOwnerCode: vi.fn(),
   consumeOwnerCode: vi.fn(),
@@ -15,7 +38,11 @@ vi.mock('@/lib/site-owner-code', () => ({
 
 import { getServerSession } from 'next-auth';
 import { consumeOwnerCode, createOwnerCode } from '@/lib/site-owner-code';
-import { ownerCookieName, signOwnerToken } from '@/lib/site-owner-session';
+import {
+  ownerCookieName,
+  signOwnerToken,
+  stateCookieName,
+} from '@/lib/site-owner-session';
 import prisma from '@/server/db';
 import { GET as authorize } from './authorize/route';
 import { GET as callback } from './callback/route';
@@ -29,6 +56,7 @@ const consumeCode = consumeOwnerCode as ReturnType<typeof vi.fn>;
 
 const CLOUD = 'cloud.test.localhost';
 const SITE_HOST = 'notes-alice.test.localhost';
+const STATE = 'state-0123456789abcdef';
 const SITE = {
   id: 'site-1',
   userId: 'owner-1',
@@ -36,7 +64,7 @@ const SITE = {
   customDomain: null as string | null,
   customDomainLiveAt: null as Date | null,
   plan: 'FREE' as 'FREE' | 'PREMIUM',
-  members: [] as { userId: string }[],
+  members: [] as { userId: string; role?: string }[],
 };
 const EDITED = {
   ...SITE,
@@ -51,9 +79,20 @@ const get = (host: string, path: string, cookie?: string) =>
   new NextRequest(`http://${host}${path}`, {
     headers: { host, ...(cookie ? { cookie } : {}) },
   });
+const STATE_COOKIE = `${stateCookieName()}=${STATE}`;
+
+/** Run the real one-time code module (host binding) instead of the stubs. */
+async function useRealCodes() {
+  const real = await vi.importActual<typeof import('@/lib/site-owner-code')>(
+    '@/lib/site-owner-code',
+  );
+  createCode.mockImplementation(real.createOwnerCode);
+  consumeCode.mockImplementation(real.consumeOwnerCode);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
+  codeRows.clear();
   siteFind.mockResolvedValue(SITE);
   session.mockResolvedValue({ user: { id: 'owner-1' } });
   createCode.mockResolvedValue('the-code');
@@ -61,16 +100,19 @@ beforeEach(() => {
 });
 
 describe('GET owner/authorize (cloud)', () => {
-  const path = '/api/sites/id/site-1/owner/authorize?return=%2Fnotes%2Fdraft';
+  const base = '/api/sites/id/site-1/owner/authorize?return=%2Fnotes%2Fdraft';
+  const path = `${base}&state=${STATE}&host=${SITE_HOST}`;
+  // Started on a host that is not one of the site's (or an old client): no host.
+  const noHostPath = `${base}&state=${STATE}`;
+  const callbackOn = (host: string) =>
+    `http://${host}/_flowershow/site/callback?code=the-code&state=${STATE}&return=%2Fnotes%2Fdraft`;
 
   it('sends the owner back to the site host with a one-time code', async () => {
     const res = await authorize(get(CLOUD, path), params());
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(
-      `http://${SITE_HOST}/_flowershow/owner/callback?code=the-code&return=%2Fnotes%2Fdraft`,
-    );
+    expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(createCode).toHaveBeenCalledWith('site-1', 'owner-1');
+    expect(createCode).toHaveBeenCalledWith('site-1', 'owner-1', SITE_HOST);
   });
 
   it('uses the custom domain once it is live', async () => {
@@ -79,96 +121,169 @@ describe('GET owner/authorize (cloud)', () => {
       customDomain: 'notes.example.com',
       customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
     });
-    const res = await authorize(get(CLOUD, path), params());
-    expect(res.headers.get('location')).toMatch(
-      /^http:\/\/notes\.example\.com\/_flowershow\/owner\/callback\?/,
-    );
+    const res = await authorize(get(CLOUD, noHostPath), params());
+    expect(res.headers.get('location')).toBe(callbackOn('notes.example.com'));
   });
 
   it('uses the site host while the custom domain is pending', async () => {
     siteFind.mockResolvedValue({ ...SITE, customDomain: 'notes.example.com' });
-    const res = await authorize(get(CLOUD, path), params());
-    expect(res.headers.get('location')).toMatch(
-      new RegExp(`^http://${SITE_HOST}/_flowershow/owner/callback\\?`),
-    );
+    const res = await authorize(get(CLOUD, noHostPath), params());
+    expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
   });
 
-  it('sends a signed-out user to login and back here', async () => {
+  it('authorize sends the callback to the starting host when it is one of the site’s hosts', async () => {
+    // Live custom domain, sign-in started on the subdomain: stays there.
+    const live = {
+      ...SITE,
+      customDomain: 'Notes.Example.com',
+      customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
+    };
+    siteFind.mockResolvedValue(live);
+    const onSub = await authorize(get(CLOUD, path), params());
+    expect(onSub.headers.get('location')).toBe(callbackOn(SITE_HOST));
+    expect(createCode).toHaveBeenLastCalledWith('site-1', 'owner-1', SITE_HOST);
+    // Started on the live custom domain: back there.
+    const onCustom = await authorize(
+      get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
+      params(),
+    );
+    expect(onCustom.headers.get('location')).toBe(
+      callbackOn('notes.example.com'),
+    );
+    expect(createCode).toHaveBeenLastCalledWith(
+      'site-1',
+      'owner-1',
+      'notes.example.com',
+    );
+
+    // A host that is not the site's never receives the code.
+    siteFind.mockResolvedValue(SITE);
+    for (const evil of ['evil.example', 'evil-bob.test.localhost', '']) {
+      const res = await authorize(
+        get(CLOUD, `${base}&state=${STATE}&host=${encodeURIComponent(evil)}`),
+        params(),
+      );
+      expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+    }
+  });
+
+  it('authorize never sends a code to a custom domain that is not live: it may point anywhere', async () => {
+    siteFind.mockResolvedValue({ ...SITE, customDomain: 'notes.example.com' });
+    const res = await authorize(
+      get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
+      params(),
+    );
+    expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+    expect(createCode).toHaveBeenCalledWith('site-1', 'owner-1', SITE_HOST);
+  });
+
+  it('a code issued for one host is refused at a callback on another, even with the state cookie', async () => {
+    await useRealCodes();
+    siteFind.mockResolvedValue({
+      ...SITE,
+      customDomain: 'notes.example.com',
+      customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    // Issued for the custom domain (say its DNS now points at someone else's server).
+    const issued = await authorize(
+      get(CLOUD, `${base}&state=${STATE}&host=notes.example.com`),
+      params(),
+    );
+    const sent = new URL(issued.headers.get('location')!);
+    expect(sent.host).toBe('notes.example.com');
+    const code = sent.searchParams.get('code')!;
+
+    // Replayed on the subdomain with a matching state cookie: refused.
+    const replay = `/_flowershow/site/callback?code=${encodeURIComponent(code)}&state=${STATE}&return=%2F`;
+    const res = await callback(get(SITE_HOST, replay, STATE_COOKIE), params());
+    expect(res.status).toBe(400);
+    expect(
+      res.headers.getSetCookie().filter((c) => c.startsWith(ownerCookieName())),
+    ).toEqual([]);
+
+    // Where it was sent, it still works.
+    const ok = await callback(
+      get('notes.example.com', replay, STATE_COOKIE),
+      params(),
+    );
+    expect(ok.status).toBe(303);
+  });
+
+  it('authorize carries state and host through login and to the callback', async () => {
     session.mockResolvedValue(null);
     const res = await authorize(get(CLOUD, path), params());
     expect(res.status).toBe(302);
     const location = new URL(res.headers.get('location')!);
     expect(location.host).toBe(CLOUD);
     expect(location.pathname).toBe('/login');
-    expect(location.searchParams.get('callbackUrl')).toBe(path);
+    const callbackUrl = location.searchParams.get('callbackUrl')!;
+    expect(callbackUrl).toBe(path);
+    expect(callbackUrl).toContain(`state=${STATE}`);
+    expect(createCode).not.toHaveBeenCalled();
+
+    // Back from login, signed in: the code goes to the starting host with the state.
+    session.mockResolvedValue({ user: { id: 'owner-1' } });
+    const back = await authorize(get(CLOUD, callbackUrl), params());
+    const to = new URL(back.headers.get('location')!);
+    expect(to.host).toBe(SITE_HOST);
+    expect(to.searchParams.get('state')).toBe(STATE);
+  });
+
+  it('authorize without a valid state restarts at the site’s own signin', async () => {
+    for (const bad of ['', '&state=short', `&state=${STATE}%26x%3D1`]) {
+      const res = await authorize(get(CLOUD, `${base}${bad}`), params());
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(
+        `http://${SITE_HOST}/_flowershow/site/signin?return=%2Fnotes%2Fdraft`,
+      );
+    }
     expect(createCode).not.toHaveBeenCalled();
   });
 
-  it('refuses a signed-in user who does not own the site (non-owner)', async () => {
-    session.mockResolvedValue({ user: { id: 'mallory' } });
-    const res = await authorize(get(CLOUD, path), params());
-    expect(res.status).toBe(403);
-    expect(await res.text()).toBe(CANNOT_MANAGE);
-    expect(createCode).not.toHaveBeenCalled();
+  it('authorize issues a code to any signed-in account: viewer, lapsed member and stranger alike', async () => {
+    const cases: [string, typeof SITE][] = [
+      ['ed-1', { ...EDITED, members: [{ userId: 'ed-1', role: 'VIEWER' }] }],
+      ['ed-1', { ...EDITED, members: [{ userId: 'ed-1', role: 'COMMENTER' }] }],
+      ['ed-1', { ...EDITED, plan: 'FREE' }], // lapsed
+      ['mallory', EDITED], // stranger
+    ];
+    for (const [userId, site] of cases) {
+      createCode.mockClear();
+      session.mockResolvedValue({ user: { id: userId } });
+      siteFind.mockResolvedValue(site);
+      const res = await authorize(get(CLOUD, path), params());
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+      expect(createCode).toHaveBeenCalledWith('site-1', userId, SITE_HOST);
+    }
   });
 
-  it('authorize sends a Premium editor back to the site host with a one-time code', async () => {
+  it('authorize admits every signed-in account', async () => {
     session.mockResolvedValue({ user: { id: 'ed-1' } });
-    siteFind.mockResolvedValue(EDITED);
-    const res = await authorize(get(CLOUD, path), params());
-    expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(
-      `http://${SITE_HOST}/_flowershow/owner/callback?code=the-code&return=%2Fnotes%2Fdraft`,
-    );
-    expect(createCode).toHaveBeenCalledWith('site-1', 'ed-1');
-    expect(siteFind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        select: expect.objectContaining({
-          members: {
-            where: { userId: 'ed-1' },
-            select: { userId: true, role: true },
-          },
-        }),
-      }),
-    );
-  });
-
-  it('authorize refuses an editor of a FREE site', async () => {
-    session.mockResolvedValue({ user: { id: 'ed-1' } });
-    siteFind.mockResolvedValue({ ...EDITED, plan: 'FREE' });
-    const res = await authorize(get(CLOUD, path), params());
-    expect(res.status).toBe(403);
-    expect(await res.text()).toBe(CANNOT_MANAGE);
-    expect(createCode).not.toHaveBeenCalled();
-  });
-
-  it('authorize admits an editor and refuses a commenter', async () => {
-    session.mockResolvedValue({ user: { id: 'ed-1' } });
-    siteFind.mockResolvedValue({
-      ...EDITED,
-      members: [{ userId: 'ed-1', role: 'EDITOR' }],
-    });
-    const ok = await authorize(get(CLOUD, path), params());
-    expect(ok.status).toBe(302);
-    expect(createCode).toHaveBeenCalledWith('site-1', 'ed-1');
-
-    createCode.mockClear();
-    for (const role of ['COMMENTER', 'VIEWER']) {
+    for (const role of ['ADMIN', 'EDITOR', 'COMMENTER', 'VIEWER']) {
       siteFind.mockResolvedValue({
         ...EDITED,
         members: [{ userId: 'ed-1', role }],
       });
       const res = await authorize(get(CLOUD, path), params());
-      expect(res.status).toBe(403);
-      expect(await res.text()).toBe(CANNOT_MANAGE);
+      expect(res.status).toBe(302);
     }
-    expect(createCode).not.toHaveBeenCalled();
+    expect(createCode).toHaveBeenCalledTimes(4);
   });
 
-  it('gives the same answer for a site that does not exist', async () => {
+  it('authorize still refuses a site that does not exist', async () => {
     siteFind.mockResolvedValue(null);
     const res = await authorize(get(CLOUD, path), params());
     expect(res.status).toBe(403);
+    expect(await res.text()).toBe(CANNOT_MANAGE);
+    expect(createCode).not.toHaveBeenCalled();
+  });
+
+  it('404s for a site with no address to sign in to', async () => {
+    siteFind.mockResolvedValue({ ...SITE, subdomain: '' });
+    const res = await authorize(get(CLOUD, path), params());
+    expect(res.status).toBe(404);
+    expect(createCode).not.toHaveBeenCalled();
   });
 
   it.each(['https://evil.com', '//evil.com', '/\\evil.com'])(
@@ -177,7 +292,7 @@ describe('GET owner/authorize (cloud)', () => {
       const res = await authorize(
         get(
           CLOUD,
-          `/api/sites/id/site-1/owner/authorize?return=${encodeURIComponent(evil)}`,
+          `/api/sites/id/site-1/owner/authorize?return=${encodeURIComponent(evil)}&state=${STATE}`,
         ),
         params(),
       );
@@ -189,89 +304,121 @@ describe('GET owner/authorize (cloud)', () => {
 
   it('moves to the cloud host when called on another host', async () => {
     const res = await authorize(get(SITE_HOST, path), params());
-    expect(new URL(res.headers.get('location')!).host).toBe(CLOUD);
+    const location = new URL(res.headers.get('location')!);
+    expect(location.host).toBe(CLOUD);
+    expect(location.searchParams.get('state')).toBe(STATE);
+    expect(location.searchParams.get('host')).toBe(SITE_HOST);
     expect(session).not.toHaveBeenCalled();
     expect(createCode).not.toHaveBeenCalled();
   });
 });
 
 describe('GET owner/callback (site host)', () => {
-  const path = '/_flowershow/owner/callback?code=the-code&return=%2Fnotes';
+  const path = `/_flowershow/site/callback?code=the-code&state=${STATE}&return=%2Fnotes`;
 
-  it('sets a host-only, HttpOnly owner cookie and returns to the page', async () => {
-    const res = await callback(get(SITE_HOST, path), params());
-    expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('/notes');
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
-    const cookie = res.headers.get('set-cookie')!;
-    expect(cookie).toMatch(new RegExp(`^${ownerCookieName()}=`));
-    expect(cookie).toContain('HttpOnly');
-    expect(cookie).toContain('SameSite=Lax');
-    expect(cookie).toContain('Path=/');
-    expect(cookie).toContain(`Max-Age=${7 * 24 * 3600}`);
-    expect(cookie).not.toMatch(/domain=/i);
-    expect(consumeCode).toHaveBeenCalledWith('the-code', 'site-1');
+  it('callback sets the site cookie for any account and clears the state cookie', async () => {
+    for (const userId of ['owner-1', 'ed-1', 'stranger']) {
+      consumeCode.mockResolvedValue(userId);
+      const res = await callback(get(SITE_HOST, path, STATE_COOKIE), params());
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/notes');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+      const [site, state] = res.headers.getSetCookie();
+      expect(site).toMatch(new RegExp(`^${ownerCookieName()}=`));
+      expect(site).toContain('HttpOnly');
+      expect(site).toContain('SameSite=Lax');
+      expect(site).toContain('Path=/');
+      expect(site).toContain(`Max-Age=${7 * 24 * 3600}`);
+      expect(site).not.toMatch(/domain=/i);
+      expect(state).toMatch(new RegExp(`^${stateCookieName()}=;`));
+      expect(state).toContain('Max-Age=0');
+      expect(state).toContain('Path=/');
+      expect(state).not.toMatch(/domain=/i);
+    }
+    expect(consumeCode).toHaveBeenCalledWith('the-code', 'site-1', SITE_HOST);
   });
 
-  it('rejects an expired, used or wrong-site code', async () => {
+  it('callback refuses a missing or mismatched state cookie and sets no site cookie', async () => {
+    const cases: [string, string | undefined][] = [
+      [path, undefined], // no cookie: a link opened in a browser that did not start sign-in
+      [path, `${stateCookieName()}=other-state-0123456789`],
+      [path.replace(`&state=${STATE}`, ''), STATE_COOKIE], // no state param
+      [path.replace(`&state=${STATE}`, '&state='), `${stateCookieName()}=`],
+    ];
+    for (const [p, cookie] of cases) {
+      const res = await callback(get(SITE_HOST, p, cookie), params());
+      expect(res.status).toBe(400);
+      expect(res.headers.getSetCookie()).toEqual([]);
+    }
+    // The presented code is spent anyway (see the next test).
+    expect(consumeCode).toHaveBeenCalledTimes(cases.length);
+  });
+
+  it('a code presented with a mismatched state is spent: the retry with the right state gets nothing', async () => {
+    await useRealCodes();
+    siteFind.mockResolvedValue(SITE);
+    const code = await createOwnerCode('site-1', 'owner-1', SITE_HOST);
+    const p = `/_flowershow/site/callback?code=${encodeURIComponent(code)}&state=${STATE}&return=%2F`;
+
+    // Same-origin script reads this URL after the state check fails ...
+    const mismatched = await callback(
+      get(SITE_HOST, p, `${stateCookieName()}=other-state-0123456789`),
+      params(),
+    );
+    expect(mismatched.status).toBe(400);
+
+    // ... and replays it with a matching state cookie: nothing.
+    const retry = await callback(get(SITE_HOST, p, STATE_COOKIE), params());
+    expect(retry.status).toBe(400);
+    expect(
+      retry.headers
+        .getSetCookie()
+        .filter((c) => c.startsWith(ownerCookieName())),
+    ).toEqual([]);
+  });
+
+  it('rejects an expired, used or wrong-site code, and still spends the matched state', async () => {
     consumeCode.mockResolvedValue(null);
-    const res = await callback(get(SITE_HOST, path), params());
+    const res = await callback(get(SITE_HOST, path, STATE_COOKIE), params());
     expect(res.status).toBe(400);
-    expect(res.headers.get('set-cookie')).toBeNull();
+    const cookies = res.headers.getSetCookie();
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toMatch(new RegExp(`^${stateCookieName()}=;`));
+    expect(cookies[0]).toContain('Max-Age=0');
   });
 
-  it('rejects a code for a user who no longer owns the site', async () => {
+  it('callback sets the cookie; me then reports role null', async () => {
     consumeCode.mockResolvedValue('former-owner');
-    const res = await callback(get(SITE_HOST, path), params());
-    expect(res.status).toBe(400);
-    expect(res.headers.get('set-cookie')).toBeNull();
-  });
-
-  it('callback sets the cookie for a Premium editor', async () => {
-    consumeCode.mockResolvedValue('ed-1');
-    siteFind.mockResolvedValue(EDITED);
-    const res = await callback(get(SITE_HOST, path), params());
+    const res = await callback(get(SITE_HOST, path, STATE_COOKIE), params());
     expect(res.status).toBe(303);
-    expect(res.headers.get('set-cookie')).toMatch(
-      new RegExp(`^${ownerCookieName()}=`),
+    const siteCookie = res.headers.getSetCookie()[0]!.split(';')[0];
+    const status = await me(
+      get(SITE_HOST, '/_flowershow/site/me', siteCookie),
+      params(),
     );
-  });
-
-  it('callback sets the cookie for an editor and refuses a commenter', async () => {
-    consumeCode.mockResolvedValue('ed-1');
-    siteFind.mockResolvedValue({
-      ...EDITED,
-      members: [{ userId: 'ed-1', role: 'EDITOR' }],
+    expect(await status.json()).toEqual({
+      isOwner: false,
+      role: null,
+      canComment: false,
     });
-    const ok = await callback(get(SITE_HOST, path), params());
-    expect(ok.status).toBe(303);
-    expect(ok.headers.get('set-cookie')).toMatch(
-      new RegExp(`^${ownerCookieName()}=`),
-    );
-
-    siteFind.mockResolvedValue({
-      ...EDITED,
-      members: [{ userId: 'ed-1', role: 'COMMENTER' }],
-    });
-    const refused = await callback(get(SITE_HOST, path), params());
-    expect(refused.status).toBe(400);
-    expect(refused.headers.get('set-cookie')).toBeNull();
-  });
-
-  it('callback rejects a code whose user was removed as editor', async () => {
-    consumeCode.mockResolvedValue('ed-1');
-    siteFind.mockResolvedValue({ ...EDITED, members: [] });
-    const res = await callback(get(SITE_HOST, path), params());
-    expect(res.status).toBe(400);
-    expect(res.headers.get('set-cookie')).toBeNull();
   });
 
   it("refuses to set the cookie on a host that isn't the site's own", async () => {
-    const res = await callback(get('evil-bob.test.localhost', path), params());
+    const res = await callback(
+      get('evil-bob.test.localhost', path, STATE_COOKIE),
+      params(),
+    );
     expect(res.status).toBe(400);
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(consumeCode).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry that starts sign-in again', async () => {
+    const res = await callback(get(SITE_HOST, path), params());
+    expect(await res.text()).toContain(
+      'href="/_flowershow/site/signin?return=%2Fnotes"',
+    );
   });
 
   it.each(['https://evil.com', '//evil.com', '/\\evil.com'])(
@@ -280,7 +427,8 @@ describe('GET owner/callback (site host)', () => {
       const res = await callback(
         get(
           SITE_HOST,
-          `/_flowershow/owner/callback?code=c&return=${encodeURIComponent(evil)}`,
+          `/_flowershow/site/callback?code=c&state=${STATE}&return=${encodeURIComponent(evil)}`,
+          STATE_COOKIE,
         ),
         params(),
       );
@@ -295,19 +443,60 @@ describe('GET owner/me', () => {
     siteId = 'site-1',
     host = SITE_HOST,
   ) => `${ownerCookieName()}=${await signOwnerToken({ siteId, userId, host })}`;
+  const NOBODY = { isOwner: false, role: null, canComment: false };
+  const meAs = async (userId: string) =>
+    (
+      await me(
+        get(SITE_HOST, '/_flowershow/site/me', await cookieFor(userId)),
+        params(),
+      )
+    ).json();
 
   it('is false for an anonymous visitor, and never cached', async () => {
     const res = await me(get(SITE_HOST, '/_flowershow/owner/me'), params());
-    expect(await res.json()).toEqual({ isOwner: false });
+    expect(await res.json()).toEqual(NOBODY);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
   });
 
   it('is true with a valid owner cookie', async () => {
-    const res = await me(
-      get(SITE_HOST, '/_flowershow/owner/me', await cookieFor('owner-1')),
-      params(),
-    );
-    expect(await res.json()).toEqual({ isOwner: true });
+    expect(await meAs('owner-1')).toEqual({
+      isOwner: true,
+      role: 'owner',
+      canComment: true,
+    });
+  });
+
+  it('me reports role and canComment: viewer {false, viewer, false}; commenter canComment; editor isOwner; stranger role null', async () => {
+    const as = (role: string) =>
+      siteFind.mockResolvedValue({
+        ...EDITED,
+        members: [{ userId: 'ed-1', role }],
+      });
+    as('VIEWER');
+    expect(await meAs('ed-1')).toEqual({
+      isOwner: false,
+      role: 'viewer',
+      canComment: false,
+    });
+    as('COMMENTER');
+    expect(await meAs('ed-1')).toEqual({
+      isOwner: false,
+      role: 'commenter',
+      canComment: true,
+    });
+    as('EDITOR');
+    expect(await meAs('ed-1')).toEqual({
+      isOwner: true,
+      role: 'editor',
+      canComment: true,
+    });
+    siteFind.mockResolvedValue({ ...EDITED, members: [] });
+    expect(await meAs('stranger')).toEqual(NOBODY);
+  });
+
+  it('me reports role null for a lapsed member', async () => {
+    siteFind.mockResolvedValue({ ...EDITED, plan: 'FREE' });
+    expect(await meAs('ed-1')).toEqual(NOBODY);
   });
 
   it('is false for a cookie minted for another site', async () => {
@@ -319,7 +508,19 @@ describe('GET owner/me', () => {
       ),
       params(),
     );
-    expect(await res.json()).toEqual({ isOwner: false });
+    expect(await res.json()).toEqual(NOBODY);
+  });
+
+  it('is false for a cookie minted for another host', async () => {
+    const res = await me(
+      get(
+        SITE_HOST,
+        '/_flowershow/owner/me',
+        await cookieFor('owner-1', 'site-1', 'notes.example.com'),
+      ),
+      params(),
+    );
+    expect(await res.json()).toEqual(NOBODY);
   });
 
   it('is false for a forged cookie value', async () => {
@@ -331,16 +532,12 @@ describe('GET owner/me', () => {
       ),
       params(),
     );
-    expect(await res.json()).toEqual({ isOwner: false });
+    expect(await res.json()).toEqual(NOBODY);
   });
 
   it('is false once the site has a different owner', async () => {
     siteFind.mockResolvedValue({ ...SITE, userId: 'new-owner' });
-    const res = await me(
-      get(SITE_HOST, '/_flowershow/owner/me', await cookieFor('owner-1')),
-      params(),
-    );
-    expect(await res.json()).toEqual({ isOwner: false });
+    expect(await meAs('owner-1')).toEqual(NOBODY);
   });
 });
 
@@ -357,7 +554,7 @@ describe('GET owner/me (editors)', () => {
       get(SITE_HOST, '/_flowershow/owner/me', cookie),
       params(),
     );
-    expect(await before.json()).toEqual({ isOwner: true });
+    expect((await before.json()).isOwner).toBe(true);
     expect(siteFind).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'site-1' },
@@ -375,15 +572,30 @@ describe('GET owner/me (editors)', () => {
       get(SITE_HOST, '/_flowershow/owner/me', cookie),
       params(),
     );
-    expect(await after.json()).toEqual({ isOwner: false });
+    expect((await after.json()).isOwner).toBe(false);
   });
 });
 
 describe('POST owner/signout', () => {
+  const post = (origin?: string) =>
+    new Request(`http://${SITE_HOST}/_flowershow/site/signout`, {
+      method: 'POST',
+      headers: { host: SITE_HOST, ...(origin ? { origin } : {}) },
+    });
+
   it('clears the cookie', async () => {
-    const res = await signout();
+    const res = await signout(post(`http://${SITE_HOST}`));
+    expect(res.status).toBe(200);
     const cookie = res.headers.get('set-cookie')!;
     expect(cookie).toMatch(new RegExp(`^${ownerCookieName()}=;`));
     expect(cookie).toMatch(/Max-Age=0/i);
+  });
+
+  it('refuses a cross-origin or Origin-less sign-out (logout CSRF from a sibling site)', async () => {
+    for (const origin of ['http://evil-bob.test.localhost', undefined]) {
+      const res = await signout(post(origin));
+      expect(res.status).toBe(403);
+      expect(res.headers.get('set-cookie')).toBeNull();
+    }
   });
 });

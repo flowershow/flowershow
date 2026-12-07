@@ -12,8 +12,17 @@ import { getSiteUrl } from './lib/get-site-url';
 import { oauthEnabled } from './lib/oauth/config';
 import { resolveSiteAlias } from './lib/resolve-site-alias';
 import PostHogClient from './lib/server-posthog';
+import { roleAllows, type SiteRole } from './lib/site-authz';
 import { siteKeyBytes } from './lib/site-hmac-key';
-import { OWNER_PATHS, safeReturnPath } from './lib/site-owner-session';
+import { normalizeHost } from './lib/site-host';
+import {
+  OWNER_PATHS,
+  ownerCookieName,
+  safeReturnPath,
+  SITE_PATHS,
+  stateCookieAttributes,
+  stateCookieName,
+} from './lib/site-owner-session';
 
 export const config = {
   matcher: [
@@ -178,7 +187,11 @@ export default async function middleware(req: NextRequest) {
 
     const [, username, projectname, slug = ''] = match;
 
-    const site = await fetchSite(req, `/api/sites/${username}/${projectname}`);
+    const site = await fetchSite(
+      req,
+      `/api/sites/${username}/${projectname}`,
+      hostname,
+    );
     if (!site) return rewrite(`/not-found`, req, phBootstrap);
 
     const subdomain = site.subdomain;
@@ -235,7 +248,11 @@ export default async function middleware(req: NextRequest) {
       -(env.NEXT_PUBLIC_SITE_DOMAIN.length + 1),
     );
 
-    const site = await fetchSite(req, `/api/sites/_subdomain/${subdomain}`);
+    const site = await fetchSite(
+      req,
+      `/api/sites/_subdomain/${subdomain}`,
+      hostname,
+    );
     if (!site) return rewrite(`/not-found`, req, phBootstrap);
 
     const { username } = site.user;
@@ -245,7 +262,7 @@ export default async function middleware(req: NextRequest) {
       return rewrite(`/api/robots/${hostname}`, req, phBootstrap);
     }
 
-    const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap);
+    const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap, hostname);
     if (ownerRoute) return ownerRoute;
 
     if (pathname === '/_login') {
@@ -303,10 +320,10 @@ export default async function middleware(req: NextRequest) {
   }
 
   // Look up site
-  const site = await fetchSite(req, `/api/sites/_domain/${hostname}`);
+  const site = await fetchSite(req, `/api/sites/_domain/${hostname}`, hostname);
   if (!site) return rewrite(`/not-found`, req, phBootstrap);
 
-  const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap);
+  const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap, hostname);
   if (ownerRoute) return ownerRoute;
 
   // Per-site login page
@@ -444,38 +461,62 @@ function rewrite(targetPath: string, req: NextRequest, ph?: PHBootstrap) {
   );
 }
 
+/** 16 random bytes, base64url: the one-time sign-in state (matches STATE_PATTERN). */
+function newSignInState(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
 /**
- * Owner sign-in handshake on a site host (flowershow-1pr.15). Served before the
- * password gate so an owner can sign in on a protected site. The site id comes
- * from this host's lookup, never from the request, so a code or cookie can only
- * act for the site this host serves.
+ * Sign-in handshake on a site host, for every role (flowershow-1pr.15, PR 2).
+ * `/_flowershow/site/*` and the original `/_flowershow/owner/*` paths route
+ * identically. Served before the password gate so anyone can sign in on a
+ * restricted site. The site id comes from this host's lookup, never from the
+ * request, so a code or cookie can only act for the site this host serves.
+ * `hostname` is this request's host as the middleware computed it; authorize
+ * sends the callback back here when it is one of the site's hosts, so the state
+ * cookie set here is the one the callback checks.
  */
 export function siteOwnerRouteIfNeeded(
   req: NextRequest,
   site: { id: string },
   ph: PHBootstrap,
+  hostname: string,
 ) {
   const { pathname, search, searchParams } = req.nextUrl;
   const api = `/api/sites/id/${encodeURIComponent(site.id)}/owner`;
-  switch (pathname) {
-    case OWNER_PATHS.signin: {
+  const route = [OWNER_PATHS, SITE_PATHS]
+    .flatMap((paths) => Object.entries(paths))
+    .find(([, path]) => path === pathname)?.[0];
+  switch (route) {
+    case 'signin': {
       const returnPath = safeReturnPath(searchParams.get('return'));
       const secure =
         env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
         env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
       const cloud = `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
+      const state = newSignInState();
       const res = NextResponse.redirect(
-        `${cloud}${api}/authorize?return=${encodeURIComponent(returnPath)}`,
+        `${cloud}${api}/authorize?return=${encodeURIComponent(returnPath)}` +
+          `&state=${state}&host=${encodeURIComponent(normalizeHost(hostname))}`,
         302,
       );
+      res.cookies.set({
+        name: stateCookieName(),
+        value: state,
+        ...stateCookieAttributes(),
+      });
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
-    case OWNER_PATHS.callback:
+    case 'callback':
       return rewrite(`${api}/callback${search}`, req, ph);
-    case OWNER_PATHS.me:
+    case 'me':
       return rewrite(`${api}/me`, req, ph);
-    case OWNER_PATHS.signout:
+    case 'signout':
       return rewrite(`${api}/signout`, req, ph);
     default:
       return null;
@@ -488,39 +529,71 @@ function normalizePath(url: URL) {
   return { pathname, search };
 }
 
-async function fetchSite(req: NextRequest, apiPath: string) {
+/** The public site lookup, plus the role of the reader behind this request. */
+export type LookedUpSite = InternalSite & {
+  anonymous?: boolean;
+  viewerRole?: SiteRole | null;
+};
+
+/**
+ * Resolve a site through the lookup route. Forwards exactly two headers: the
+ * site-session cookie (when the request carries one; never any other cookie)
+ * and `x-flowershow-site-host`, the normalized host this middleware serves.
+ * The route verifies the cookie for that site and host and returns
+ * `viewerRole`, so the gate can admit invited readers.
+ */
+export async function fetchSite(
+  req: NextRequest,
+  apiPath: string,
+  hostname: string,
+): Promise<LookedUpSite | null> {
   try {
     const apiOrigin = `${req.nextUrl.protocol}//${env.NEXT_PUBLIC_ROOT_DOMAIN}`;
+    const headers = new Headers();
+    const sessionCookie = req.cookies.get(ownerCookieName())?.value;
+    if (sessionCookie) {
+      headers.set('cookie', `${ownerCookieName()}=${sessionCookie}`);
+    }
+    headers.set('x-flowershow-site-host', normalizeHost(hostname));
     const res = await fetch(new URL(apiPath, apiOrigin), {
       cache: 'no-store',
+      headers,
     });
     if (!res.ok) throw new Error('Site fetch failed');
     const site = await res.json();
-    return (site as InternalSite & { anonymous?: boolean }) ?? null;
+    return (site as LookedUpSite) ?? null;
   } catch {
     return null;
   }
 }
 
-async function ensureSiteAccess(
+/**
+ * The edge gate for a restricted site. A reader (viewer and up, from the
+ * forwarded site session) passes on any restricted mode; on a PASSWORD site
+ * the visitor cookie also passes. Everyone else goes to the login page.
+ */
+export async function ensureSiteAccess(
   req: NextRequest,
-  site: InternalSite,
+  site: InternalSite & { viewerRole?: SiteRole | null },
   ph: PHBootstrap,
 ) {
   if (!isRestricted(site.privacyMode)) return null;
+  if (roleAllows(site.viewerRole, 'read')) return null;
 
-  const cookie = req.cookies.get(SITE_ACCESS_COOKIE_NAME(site.id));
-  if (!cookie) {
-    return redirectToSiteLogin(req, site, ph);
+  if (site.privacyMode === 'PASSWORD') {
+    const cookie = req.cookies.get(SITE_ACCESS_COOKIE_NAME(site.id));
+    if (cookie) {
+      try {
+        const secret = await siteKeyBytes(site.id, site.tokenVersion);
+        await jwtVerify(cookie.value, secret, { audience: site.id });
+        return null; // verified
+      } catch {
+        // invalid or stale: fall through to the login page
+      }
+    }
   }
 
-  try {
-    const secret = await siteKeyBytes(site.id, site.tokenVersion);
-    await jwtVerify(cookie.value, secret, { audience: site.id });
-    return null; // verified
-  } catch {
-    return redirectToSiteLogin(req, site, ph);
-  }
+  return redirectToSiteLogin(req, site, ph);
 }
 
 function redirectToSiteLogin(

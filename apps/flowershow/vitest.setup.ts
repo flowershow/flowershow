@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 
+// `server-only` throws outside a React Server Component bundle; unit tests
+// import server modules directly (e.g. lib/site-viewer via lib/site-access).
+vi.mock('server-only', () => ({}));
+
 vi.mock('@/env.mjs', () => ({
   env: {
     // Server env vars

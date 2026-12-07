@@ -1,12 +1,15 @@
-import { canPublishToSite, siteAuthzSelect } from '@/lib/site-authz';
 import { type NextRequest } from 'next/server';
 import { consumeOwnerCode } from '@/lib/site-owner-code';
 import {
-  OWNER_PATHS,
   ownerCookieAttributes,
   ownerCookieName,
+  readStateCookie,
   safeReturnPath,
+  SITE_PATHS,
+  STATE_PATTERN,
   signOwnerToken,
+  stateCookieAttributes,
+  stateCookieName,
 } from '@/lib/site-owner-session';
 import { isSiteOwnHost } from '@/lib/site-host';
 import prisma from '@/server/db';
@@ -17,8 +20,11 @@ const NO_STORE = {
   'Referrer-Policy': 'no-referrer',
 };
 
-function serializeCookie(name: string, value: string, maxAge: number) {
-  const attrs = ownerCookieAttributes(maxAge);
+function serializeCookie(
+  name: string,
+  value: string,
+  attrs: { path: string; maxAge: number; secure: boolean },
+) {
   return [
     `${name}=${value}`,
     `Path=${attrs.path}`,
@@ -29,25 +35,50 @@ function serializeCookie(name: string, value: string, maxAge: number) {
   ].join('; ');
 }
 
-function failed(returnPath: string) {
-  const retry = `${OWNER_PATHS.signin}?return=${encodeURIComponent(returnPath)}`;
+/** `Set-Cookie` that removes the state cookie: each state is good for one callback. */
+function clearStateCookie() {
+  return serializeCookie(stateCookieName(), '', stateCookieAttributes(0));
+}
+
+function failed(returnPath: string, opts: { clearState?: boolean } = {}) {
+  const retry = `${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`;
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    ...NO_STORE,
+  });
+  if (opts.clearState) headers.append('Set-Cookie', clearStateCookie());
   return new Response(
     `<!doctype html><meta charset="utf-8"><title>Sign-in link expired</title>` +
-      `<p>This owner sign-in link has expired or was already used.</p>` +
+      `<p>This sign-in link has expired or was already used.</p>` +
       `<p><a href="${retry.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">Try again</a></p>`,
-    {
-      status: 400,
-      headers: { 'Content-Type': 'text/html; charset=utf-8', ...NO_STORE },
-    },
+    { status: 400, headers },
   );
 }
 
+/** Constant-time string equality (runtime-agnostic: no node:crypto). */
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** True when the callback's `state` is well formed and matches this browser's state cookie. */
+function stateMatches(request: NextRequest, state: string | null): boolean {
+  if (!state || !STATE_PATTERN.test(state)) return false;
+  const cookie = readStateCookie(request.headers);
+  return cookie !== null && constantTimeEqual(cookie, state);
+}
+
 /**
- * GET /_flowershow/owner/callback?code=&return=  (site host; middleware
- * rewrites it here with the host's own site id)
+ * GET /_flowershow/site/callback?code=&state=&return=  (site host; middleware
+ * rewrites it here with the host's own site id; `/_flowershow/owner/callback`
+ * routes the same)
  *
- * Step 3 of the owner sign-in handshake: redeem the one-time code and set the
- * site-scoped owner cookie on this host only.
+ * Step 3 of the sign-in handshake: check that this browser started the flow
+ * (the `state` matches the state cookie set by signin on this host), redeem the
+ * one-time code and set the site cookie on this host only. The cookie
+ * identifies the account for any role, or none: access is decided per request.
  */
 export async function GET(
   request: NextRequest,
@@ -58,35 +89,32 @@ export async function GET(
   const returnPath = safeReturnPath(params.get('return'));
   const host = request.headers.get('host') ?? '';
 
-  const hostSite = await prisma.site.findUnique({
+  const site = await prisma.site.findUnique({
     where: { id: siteId },
     select: { id: true, subdomain: true, customDomain: true },
   });
   // Only ever set the cookie on the site's own host.
-  if (!hostSite || !isSiteOwnHost(host, hostSite)) return failed(returnPath);
-
-  const userId = await consumeOwnerCode(params.get('code'), hostSite.id);
-  if (!userId) return failed(returnPath);
-  // The code proves who signed in; they must still be able to moderate the
-  // site now (owner, admin or editor): removal or a lapse since authorize fails.
-  const site = await prisma.site.findUnique({
-    where: { id: siteId },
-    select: { id: true, ...siteAuthzSelect(userId) },
-  });
-  if (!site || !canPublishToSite(userId, site)) return failed(returnPath);
+  if (!site || !isSiteOwnHost(host, site)) return failed(returnPath);
+  // Spend the code whenever one is presented, before the state check: a
+  // callback URL read by same-origin script after a failed state check must
+  // not stay redeemable elsewhere. The code only matches on the host it was
+  // issued for (see createOwnerCode).
+  const userId = await consumeOwnerCode(params.get('code'), site.id, host);
+  // A callback link opened in a browser that did not start sign-in sets nothing.
+  if (!stateMatches(request, params.get('state'))) return failed(returnPath);
+  // From here the state has matched: clear it whatever happens next.
+  if (!userId) return failed(returnPath, { clearState: true });
 
   const token = await signOwnerToken({ siteId: site.id, userId, host });
-  return new Response(null, {
-    status: 303,
-    headers: {
-      // Relative: stays on this host whatever `return` said.
-      Location: returnPath,
-      'Set-Cookie': serializeCookie(
-        ownerCookieName(),
-        token,
-        ownerCookieAttributes().maxAge,
-      ),
-      ...NO_STORE,
-    },
+  const headers = new Headers({
+    // Relative: stays on this host whatever `return` said.
+    Location: returnPath,
+    ...NO_STORE,
   });
+  headers.append(
+    'Set-Cookie',
+    serializeCookie(ownerCookieName(), token, ownerCookieAttributes()),
+  );
+  headers.append('Set-Cookie', clearStateCookie());
+  return new Response(null, { status: 303, headers });
 }

@@ -11,6 +11,7 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import superjson from 'superjson';
 import { ZodError } from 'zod';
 
+import type { SiteViewerCache } from '@/lib/site-viewer';
 import { getSession } from '@/server/auth';
 import { db } from '@/server/db';
 
@@ -31,6 +32,9 @@ export const createTRPCContext = async (opts: { headers: Headers }) => {
   return {
     session,
     db,
+    // Per-request memo for getSiteViewer, so several access checks in one
+    // request share one role lookup per site.
+    siteViewerCache: new Map() as SiteViewerCache,
     ...opts,
   };
 };

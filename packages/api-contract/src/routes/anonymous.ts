@@ -11,6 +11,7 @@ import {
   ClaimSiteWithTokenRequestSchema,
   ClaimSiteWithTokenResponseSchema,
   ErrorSchema,
+  SiteLookupPublicResponseSchema,
   SiteLookupResponseSchema,
   SuccessResponseSchema,
 } from '../schemas.js';
@@ -47,6 +48,10 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
   const SiteLookupResponse = registry.register(
     'SiteLookupResponse',
     SiteLookupResponseSchema.openapi('SiteLookupResponse'),
+  );
+  const SiteLookupPublicResponse = registry.register(
+    'SiteLookupPublicResponse',
+    SiteLookupPublicResponseSchema.openapi('SiteLookupPublicResponse'),
   );
 
   registry.registerPath({
@@ -350,7 +355,7 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
     operationId: 'lookupSite',
     summary: 'Look up a site by username and project name',
     description:
-      'Resolve a site by its owner and project name. Supports username, "anon", or "_domain" lookups.',
+      'Resolve a site by its owner and project name. Supports username, "anon", or "_domain" lookups. Owners and Premium editors with a bearer token get the extended form; everyone else gets the public form. Without a bearer token, the public form carries `viewerRole`: the role of the reader behind a site-session cookie on a restricted site, when the cookie is valid for the host named in `x-flowershow-site-host` (sent by the middleware), else null. Never cached.',
     tags: ['Sites'],
     security: [{ bearerToken: [] }, {}],
     request: {
@@ -364,7 +369,7 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
         description: 'Site found',
         content: {
           'application/json': {
-            schema: z.union([SiteLookupResponse, z.object({})]),
+            schema: z.union([SiteLookupResponse, SiteLookupPublicResponse]),
           },
         },
       },

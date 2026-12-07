@@ -1,9 +1,10 @@
 import clsx from 'clsx';
 import { jwtVerify } from 'jose';
 import { Metadata } from 'next';
-import { cookies } from 'next/headers';
-import { notFound, redirect } from 'next/navigation';
+import { cookies, headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { getConfig } from '@/lib/app-config';
+import { markCustomDomainLive } from '@/lib/custom-domain-redirect';
 import { isSocialCardsEnabled } from '@/lib/feature-flags';
 import {
   buildSocialMetadata,
@@ -17,16 +18,22 @@ import { internalGetSiteById } from '@/lib/db/internal';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { isEmoji } from '@/lib/is-emoji';
+import { isRestricted } from '@/lib/privacy-mode';
+import { safeReturnPath } from '@/lib/safe-return-path';
+import { roleAllows } from '@/lib/site-authz';
 import { resolveSiteName } from '@/lib/site-config';
-import { resolveContentLink } from '@/lib/resolve-link';
 import { siteKeyBytes } from '@/lib/site-hmac-key';
+import { SITE_PATHS } from '@/lib/site-owner-session';
+import { getSiteViewer } from '@/lib/site-viewer';
 import {
   fontBrand,
   fontDashboardBody,
   fontDashboardHeading,
 } from '@/styles/fonts-dashboard';
 import { api } from '@/trpc/server';
+import { SignedInAs } from './_components/signed-in-as';
 import { SiteLoginForm } from './_components/site-login-form';
+import { SiteSignInButton } from './_components/site-signin-button';
 
 const config = getConfig();
 
@@ -72,38 +79,48 @@ export async function generateMetadata(props: {
   };
 }
 
+/** True when the request carries a valid visitor-password cookie for this site. */
+async function hasValidVisitorCookie(siteId: string): Promise<boolean> {
+  const cookie = (await cookies()).get(SITE_ACCESS_COOKIE_NAME(siteId));
+  if (!cookie?.value) return false;
+  try {
+    const _site = await internalGetSiteById(siteId);
+    if (!_site) return false;
+    const secret = await siteKeyBytes(_site.id, _site.tokenVersion);
+    await jwtVerify(cookie.value, secret, { audience: siteId });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default async function LoginPage(props: {
   params: Promise<RouteParams>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   const params = await props.params;
   const userName = decodeURIComponent(params.user); // user's github username or "_domain" if on custom domain (see middleware)
   const projectName = decodeURIComponent(params.project);
+  const returnPath = safeReturnPath((await props.searchParams).returnTo);
 
   const site = await getSite(userName, projectName);
 
-  if (site.privacyMode === 'PUBLIC') {
-    // TODO redirect to returnTo
-    redirect(getSiteUrl(site));
+  if (userName === '_domain') {
+    // This request came in through the custom domain, so its DNS works. A
+    // restricted site's layout (which also does this) only renders after the
+    // gate, so a custom domain nobody can pass yet would never go live.
+    await markCustomDomainLive(site).catch((error) =>
+      console.error('[custom-domain] Failed to mark domain live', error),
+    );
   }
 
-  const cookie = (await cookies()).get(SITE_ACCESS_COOKIE_NAME(site.id));
+  // Every redirect() stays outside any try: it throws NEXT_REDIRECT.
+  if (!isRestricted(site.privacyMode)) redirect(returnPath);
 
-  if (cookie?.value) {
-    try {
-      const _site = await internalGetSiteById(site.id); // TODO should be a better way
-      if (!_site) {
-        notFound();
-      }
-      const secret = await siteKeyBytes(_site.id, _site.tokenVersion);
+  const viewer = await getSiteViewer(site.id, await headers());
+  if (roleAllows(viewer?.role, 'read')) redirect(returnPath);
 
-      await jwtVerify(cookie.value, secret, { audience: site.id });
-      // TODO redirect to returnTo
-      redirect(getSiteUrl(site));
-    } catch (_) {
-      console.log('Not authenticated');
-      // display the form
-    }
-  }
+  if (await hasValidVisitorCookie(site.id)) redirect(returnPath);
 
   const siteBranding = await api.site.getSiteBranding
     .query({
@@ -137,6 +154,16 @@ export default async function LoginPage(props: {
       <div className="mt-8">
         <SiteLoginForm siteId={site.id} />
       </div>
+
+      {/* Signed in to this site, but that account cannot read it. No email:
+          this page is on the site's origin, where its own HTML could read it. */}
+      {viewer ? (
+        <SignedInAs siteId={site.id} returnPath={returnPath} />
+      ) : (
+        <SiteSignInButton
+          href={`${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`}
+        />
+      )}
     </div>
   );
 }

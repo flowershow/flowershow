@@ -8,7 +8,12 @@ import {
 import { callProcedure } from '@trpc/server';
 import { observable } from '@trpc/server/observable';
 import { type TRPCErrorResponse } from '@trpc/server/rpc';
-import { cookies, type UnsafeUnwrappedCookies } from 'next/headers';
+import {
+  cookies,
+  headers,
+  type UnsafeUnwrappedCookies,
+  type UnsafeUnwrappedHeaders,
+} from 'next/headers';
 import { cache } from 'react';
 
 import { type AppRouter, appRouter } from '@/server/api/root';
@@ -24,6 +29,9 @@ const createContext = cache(() => {
   return createTRPCContext({
     headers: new Headers({
       cookie: (cookies() as unknown as UnsafeUnwrappedCookies).toString(),
+      // getSiteViewer picks the identity source by host (account session on
+      // app hosts, site cookie on site hosts).
+      host: (headers() as unknown as UnsafeUnwrappedHeaders).get('host') ?? '',
       'x-trpc-source': 'rsc',
     }),
   });

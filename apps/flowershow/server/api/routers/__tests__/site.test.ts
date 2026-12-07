@@ -16,7 +16,12 @@ vi.mock('@/server/auth', () => ({
 vi.mock('@/server/db', () => {
   const db: any = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    site: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+    site: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+    },
     accountSubscription: { findUnique: vi.fn() },
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
@@ -460,6 +465,7 @@ function createCaller(mockDb: ReturnType<typeof createMockDb>) {
     session: null,
     db: mockDb as any,
     headers: new Headers(),
+    siteViewerCache: new Map(),
   });
 }
 
@@ -471,6 +477,7 @@ function createCallerAs(
     session: { user: { id: userId }, expires: '' } as any,
     db: mockDb as any,
     headers: new Headers(),
+    siteViewerCache: new Map(),
   });
 }
 
@@ -489,8 +496,34 @@ function createAuthenticatedCaller(mockDb: ReturnType<typeof createMockDb>) {
     session: { user: { id: 'user-1' }, expires: '' } as any,
     db: mockDb as any,
     headers: new Headers(),
+    siteViewerCache: new Map(),
   });
 }
+
+/**
+ * A signed-in caller on the cloud host. hasSiteAccess identifies readers of a
+ * restricted site with getSiteViewer, which uses the account session only on
+ * an app host and loads the role through the default prisma client.
+ */
+function createCloudCallerAs(
+  mockDb: ReturnType<typeof createMockDb>,
+  userId: string,
+  site: ReturnType<typeof makeSite>,
+) {
+  vi.mocked((prisma as any).site.findUnique).mockResolvedValue(site);
+  return appRouter.createCaller({
+    session: { user: { id: userId }, expires: '' } as any,
+    db: mockDb as any,
+    headers: new Headers({ host: 'cloud.test.localhost' }),
+    siteViewerCache: new Map(),
+  });
+}
+
+// createCloudCallerAs stubs the module-level prisma site.findUnique; reset it
+// so a stubbed row never leaks into a later test.
+beforeEach(() => {
+  vi.mocked((prisma as any).site.findUnique).mockReset();
+});
 
 // ── Tests ─────────────────────────────────────────────────────────
 
@@ -1425,8 +1458,9 @@ describe('site read-path authorization', () => {
   });
 
   it('serves structure to the site owner even for a PASSWORD site', async () => {
-    const db = createMockDb({ site: passwordSite(), blobs: blobs() });
-    const caller = createAuthenticatedCaller(db);
+    const site = passwordSite();
+    const db = createMockDb({ site, blobs: blobs() });
+    const caller = createCloudCallerAs(db, 'user-1', site);
 
     const paths = await caller.site.getAllBlobPaths({ siteId: 'site-1' });
     expect(paths).toContain('/secret/plan.md');
@@ -1532,8 +1566,9 @@ describe('site anonymous-lookup field narrowing', () => {
     });
 
     it('returns the full record to the owner of a PASSWORD site', async () => {
-      const db = createMockDb({ site: passwordSite() });
-      const caller = createAuthenticatedCaller(db);
+      const row = passwordSite();
+      const db = createMockDb({ site: row });
+      const caller = createCloudCallerAs(db, 'user-1', row);
 
       const site = await caller.site.get({
         username: 'testuser',

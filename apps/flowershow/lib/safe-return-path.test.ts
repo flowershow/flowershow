@@ -27,6 +27,12 @@ describe('safeReturnPath (open-redirect guard)', () => {
     `/${'a'.repeat(3000)}`,
     '/_flowershow/owner/signin?return=/x',
     '/_flowershow/site/signin',
+    // Dot segments that resolve to a protocol-relative `//evil.com`.
+    '/.//evil.com',
+    '/x/..//evil.com',
+    '/%2e%2e//evil.com',
+    '/././/evil.com/path?x=1',
+    '/\\evil.com',
   ])('rejects %s', (raw) => {
     const result = safeReturnPath(raw as string | null | undefined);
     // Whatever comes back must be a single-slash relative path on this host.
@@ -34,6 +40,14 @@ describe('safeReturnPath (open-redirect guard)', () => {
     expect(result.startsWith('//')).toBe(false);
     expect(new URL(result, 'https://site.example').host).toBe('site.example');
     if (raw !== '/%0d%0aSet-Cookie:x') expect(result).toBe('/');
+  });
+
+  it('never bounces into /_login', () => {
+    expect(safeReturnPath('/_login?returnTo=/x')).toBe('/');
+    expect(safeReturnPath('/_login')).toBe('/');
+    expect(safeReturnPath('/_login/')).toBe('/');
+    // A page whose name merely starts with "_login" is still a page.
+    expect(safeReturnPath('/_logins')).toBe('/_logins');
   });
 
   it('keeps encoded CRLF encoded (no header injection)', () => {

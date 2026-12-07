@@ -36,6 +36,7 @@ function caller() {
     db: { site: { findUnique } } as any,
     session: null,
     headers: new Headers(),
+    siteViewerCache: new Map(),
   });
 }
 

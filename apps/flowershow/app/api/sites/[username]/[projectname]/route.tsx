@@ -5,13 +5,27 @@ import {
   siteAuthzSelect,
   siteRole,
   type SiteAuthzFields,
+  type SiteRole,
 } from '@/lib/site-authz';
 import { siteAccessDenied } from '@/lib/site-auth';
-import type { SiteLookupResponse } from '@flowershow/api-contract';
+import type {
+  SiteLookupPublicResponse,
+  SiteLookupResponse,
+} from '@flowershow/api-contract';
+import { isRestricted } from '@/lib/privacy-mode';
+import { isSiteOwnHost } from '@/lib/site-host';
+import { readOwnerCookie } from '@/lib/site-owner-session';
+import { getSiteViewer } from '@/lib/site-viewer';
 import { InternalSite, internalSiteSelect } from '@/lib/db/internal';
 import { validateAccessToken } from '@/lib/cli-auth';
 import prisma from '@/server/db';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
+
+// The response depends on the caller's cookie and forwarded host: never cache it.
+const NO_STORE = {
+  'Cache-Control': 'no-store',
+  Vary: 'Cookie, x-flowershow-site-host',
+};
 
 export async function GET(
   req: NextRequest,
@@ -143,32 +157,63 @@ export async function GET(
         ? `https://${extendedSite.customDomain}`
         : `https://${extendedSite.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
-      return NextResponse.json({
-        site: {
-          id: extendedSite.id,
-          projectName: extendedSite.projectName,
-          ghRepository: extendedSite.ghRepository,
-          ghBranch: extendedSite.ghBranch,
-          customDomain: extendedSite.customDomain,
-          subdomain: extendedSite.subdomain,
-          rootDir: extendedSite.rootDir,
-          plan: extendedSite.plan,
-          url: siteUrl,
-          fileCount: extendedSite._count.blobs,
-          totalSize,
-          updatedAt: extendedSite.updatedAt.toISOString(),
-          createdAt: extendedSite.createdAt.toISOString(),
-          role: restRole(role),
-          access: role,
-          owner: { username: extendedSite.user.username },
-        },
-      } satisfies SiteLookupResponse);
+      return NextResponse.json(
+        {
+          site: {
+            id: extendedSite.id,
+            projectName: extendedSite.projectName,
+            ghRepository: extendedSite.ghRepository,
+            ghBranch: extendedSite.ghBranch,
+            customDomain: extendedSite.customDomain,
+            subdomain: extendedSite.subdomain,
+            rootDir: extendedSite.rootDir,
+            plan: extendedSite.plan,
+            url: siteUrl,
+            fileCount: extendedSite._count.blobs,
+            totalSize,
+            updatedAt: extendedSite.updatedAt.toISOString(),
+            createdAt: extendedSite.createdAt.toISOString(),
+            role: restRole(role),
+            access: role,
+            owner: { username: extendedSite.user.username },
+          },
+        } satisfies SiteLookupResponse,
+        { headers: NO_STORE },
+      );
     }
+  }
+
+  // The middleware forwards the reader's site-session cookie and the host it
+  // serves, so the edge gate can admit invited readers by role. Only cookie
+  // holders on restricted sites cost a second query; the cookie is verified
+  // for this site and that host, so a forwarded host can't borrow another
+  // site's session. Bearer-token callers never get a viewerRole.
+  let viewerRole: SiteRole | null = null;
+  const host = req.headers.get('x-flowershow-site-host');
+  if (
+    !auth &&
+    isRestricted(site.privacyMode) &&
+    host &&
+    readOwnerCookie(req.headers) &&
+    isSiteOwnHost(host, site)
+  ) {
+    // A failed role lookup leaves viewerRole null: the gate then falls back
+    // to the login page, never open.
+    const viewer = await getSiteViewer(site.id, req.headers, { host }).catch(
+      (error: unknown) => {
+        console.error(
+          `Site lookup: viewer role lookup failed for site ${site.id}:`,
+          error instanceof Error ? error.message : error,
+        );
+        return null;
+      },
+    );
+    viewerRole = viewer?.role ?? null;
   }
 
   // Anyone who knows a site's public hostname can reach this unauthenticated,
   // so return only the fields the middleware needs — never internal metadata.
-  return NextResponse.json({
+  const body = {
     id: site.id,
     subdomain: site.subdomain,
     customDomain: site.customDomain,
@@ -178,5 +223,7 @@ export async function GET(
     user: { username: site.user.username },
     // Unclaimed anonymous site: the middleware adds abuse controls (flowershow-ctv).
     anonymous: site.user.id === ANONYMOUS_USER_ID,
-  });
+    ...(auth ? {} : { viewerRole }),
+  } satisfies SiteLookupPublicResponse;
+  return NextResponse.json(body, { headers: NO_STORE });
 }
