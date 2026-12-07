@@ -406,6 +406,16 @@ describe('POST (members-only site)', () => {
     expect(res.status).toBe(201);
     expect(annCreate.mock.calls[0]![0].data.authorName).toBe('Ada Lovelace');
     expect((await res.json()).annotation.authorName).toBe('Ada Lovelace');
+
+    // An editor writing from the site is named from their account the same way.
+    viewerMock.mockResolvedValue({ userId: 'ed-1', role: 'editor' });
+    userFind.mockResolvedValue({ name: 'Ed Itor', username: 'ed' });
+    const editor = await POST(
+      postReq({ ...BODY, authorName: 'Someone else' }, SAME_ORIGIN),
+      params(),
+    );
+    expect(editor.status).toBe(201);
+    expect(annCreate.mock.calls[1]![0].data.authorName).toBe('Ed Itor');
   });
 
   it('MEMBERS: a viewer cannot create; a stranger with a cookie gets 404', async () => {

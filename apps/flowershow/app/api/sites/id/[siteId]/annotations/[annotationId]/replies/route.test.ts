@@ -254,9 +254,31 @@ describe('POST replies', () => {
       params(),
     );
     expect(editor.status).toBe(201);
+    // Managers are named from their account too; the body's 'Ed' is ignored.
     expect((await editor.json()).reply).toMatchObject({
       byOwner: true,
-      authorName: 'Ed',
+      authorName: 'Ada Lovelace',
+    });
+  });
+
+  it('MEMBERS: a manager’s reply is named from their account, never the body', async () => {
+    validateToken.mockResolvedValue({ userId: 'owner-1' });
+    siteFind.mockResolvedValue(MEMBERS_SITE);
+    userFind.mockResolvedValue({ name: null, username: 'ada' });
+    const res = await POST(
+      postReq(
+        { note: 'Fixed', authorName: 'Someone else' },
+        { authorization: 'Bearer pat' },
+      ),
+      params(),
+    );
+    expect(res.status).toBe(201);
+    expect(userFind).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'owner-1' } }),
+    );
+    expect(replyCreate.mock.calls[0]![0].data).toMatchObject({
+      authorName: 'ada',
+      byOwner: true,
     });
   });
 });

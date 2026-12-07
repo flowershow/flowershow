@@ -86,6 +86,9 @@
   .fs-comments-bar.has-toggle .fs-comments-bar-hint {
     visibility: hidden;
   }
+  .fs-comments-bar.has-toggle .fs-comments-bar-hint.is-ask {
+    visibility: visible;
+  }
 }
 .fs-comments-bar-toggle {
   flex-shrink: 0;

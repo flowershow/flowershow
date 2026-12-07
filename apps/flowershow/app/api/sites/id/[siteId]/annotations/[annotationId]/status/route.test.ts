@@ -32,6 +32,7 @@ vi.mock('@/server/db', () => ({
   },
 }));
 
+import { validateAccessToken } from '@/lib/cli-auth';
 import PostHogClient from '@/lib/server-posthog';
 import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
@@ -42,6 +43,7 @@ const blobFind = prisma.blob.findUnique as ReturnType<typeof vi.fn>;
 const annFindFirst = prisma.annotation.findFirst as ReturnType<typeof vi.fn>;
 const annUpdate = prisma.annotation.update as ReturnType<typeof vi.fn>;
 const posthog = PostHogClient();
+const validateToken = validateAccessToken as ReturnType<typeof vi.fn>;
 
 const SITE = {
   id: 'site-1',
@@ -215,6 +217,27 @@ describe('POST status', () => {
     expect(res.status).toBe(200);
     expect(annUpdate.mock.calls[0]![0].data.resolvedBy).toBe('Ada Lovelace');
     expect((await res.json()).annotation.resolvedBy).toBe('Ada Lovelace');
+  });
+
+  it('MEMBERS: a manager resolves under their account name, whatever authorName says', async () => {
+    validateToken.mockResolvedValue({ userId: 'ed-1' });
+    siteFind.mockResolvedValue({
+      ...MEMBERS_SITE,
+      members: [{ userId: 'ed-1', role: 'EDITOR' }],
+    });
+    userFind.mockResolvedValue({ name: 'Ed Itor', username: 'ed' });
+    (prisma.blob.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    const res = await POST(
+      postReq({ status: 'resolved', authorName: 'Someone else' }, undefined, {
+        authorization: 'Bearer pat',
+      }),
+      params(),
+    );
+    expect(res.status).toBe(200);
+    expect(userFind).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'ed-1' } }),
+    );
+    expect(annUpdate.mock.calls[0]![0].data.resolvedBy).toBe('Ed Itor');
   });
 
   it('PUBLIC and PASSWORD: status keeps today’s rule (any reader, body authorName)', async () => {

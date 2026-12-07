@@ -26,7 +26,11 @@ import {
 } from '@/lib/annotations/anchoring';
 import { ANNOTATION_LIMITS } from '@/lib/annotations/limits';
 import { CommentItem, truncate } from './comment-item';
-import { CommentsBar, PANEL_ID } from './comments-bar';
+import {
+  ASK_FOR_COMMENTER_ACCESS,
+  CommentsBar,
+  PANEL_ID,
+} from './comments-bar';
 import '@/styles/annotations.css';
 
 const NAME_STORAGE_KEY = 'fs-annotator-name';
@@ -72,9 +76,6 @@ export interface PageAnnotationsProps {
   /** The site is members-only: only commenters and above write, under their account name. */
   membersOnly: boolean;
 }
-
-/** Shown to a members-only site's viewers in place of the composer. */
-export const ASK_FOR_COMMENTER_ACCESS = 'Ask for commenter access';
 
 function readStoredName(): string {
   try {
@@ -209,12 +210,12 @@ export default function PageAnnotations({
   const [error, setError] = useState<string | null>(null);
   /** Signed in as the site owner (site-scoped cookie), fetched after load. */
   const [isOwner, setIsOwner] = useState(false);
-  /** May write here (from `/me`). Only consulted on members-only sites; false until known. */
-  const [canComment, setCanComment] = useState(false);
-  /** Members-only viewer: reads comments but may not write (fails closed until `/me` answers). */
-  const readOnly = membersOnly && !canComment;
+  /** May write here (from `/me`; null until it answers). Only consulted on members-only sites. */
+  const [canComment, setCanComment] = useState<boolean | null>(null);
+  /** Members-only site, not (yet) known to be a commenter: no writing (fails closed until `/me` answers). */
+  const readOnly = membersOnly && canComment !== true;
   /** Members-only commenter: the server names the note from the account, so no name field. */
-  const accountNamed = membersOnly && canComment;
+  const accountNamed = membersOnly && canComment === true;
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -737,6 +738,8 @@ export default function PageAnnotations({
         toggleRef={toggleRef}
         style={fixedNavHeight ? { marginTop: fixedNavHeight } : undefined}
         isOwner={isOwner}
+        // Only once `/me` says so, so a commenter never sees it flash.
+        canComment={!(membersOnly && canComment === false)}
       />
       {mounted &&
         createPortal(

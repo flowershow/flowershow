@@ -50,7 +50,11 @@ export async function POST(request: NextRequest, props: Props) {
     data: {
       annotationId: gate.annotation.id,
       note: parsed.data.note,
-      authorName: gate.authorName ?? (parsed.data.authorName || null),
+      // Members-only sites name the account; elsewhere the body's free text.
+      authorName:
+        gate.authorName !== undefined
+          ? gate.authorName
+          : parsed.data.authorName || null,
       byOwner: gate.isOwner,
     },
   });

@@ -593,6 +593,11 @@ describe('PageAnnotations', () => {
     );
     renderOverlay({ membersOnly: true });
     await waitFor(() => expect(ownerMe).toHaveBeenCalled());
+    // Reachable without opening the panel: the bar says it in place of the hint.
+    expect(
+      await screen.findByText('Ask for commenter access'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Select text to comment')).toBeNull();
     fireEvent.click(
       await screen.findByRole('button', { name: 'Show comments' }),
     );
@@ -648,6 +653,36 @@ describe('PageAnnotations', () => {
     ).toBeInTheDocument();
     const [, init] = apiFetch.mock.calls[apiFetch.mock.calls.length - 1]!;
     expect(JSON.parse(init!.body as string)).not.toHaveProperty('authorName');
+  });
+
+  it('members-only site with no comments: a viewer sees Ask for commenter access in the bar, a commenter sees the usual hint', async () => {
+    mountContent();
+    ownerMe.mockImplementation(() =>
+      jsonResponse({ isOwner: false, role: 'viewer', canComment: false }),
+    );
+    apiFetch.mockReturnValueOnce(jsonResponse({ annotations: [] }));
+    renderOverlay({ membersOnly: true });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+    expect(
+      await screen.findByText('Ask for commenter access'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('No comments yet')).toBeInTheDocument();
+    expect(screen.queryByText('Open for comments')).toBeNull();
+    expect(screen.queryByRole('button', { name: /comments$/ })).toBeNull();
+    cleanup();
+    document.body.innerHTML = '';
+
+    mountContent();
+    ownerMe.mockImplementation(() =>
+      jsonResponse({ isOwner: false, role: 'commenter', canComment: true }),
+    );
+    apiFetch.mockReturnValueOnce(jsonResponse({ annotations: [] }));
+    renderOverlay({ membersOnly: true });
+    expect(
+      await screen.findByText('Select text to comment'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(ownerMe).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Ask for commenter access')).toBeNull();
   });
 
   it('warns up front when a long selection will be clamped', async () => {

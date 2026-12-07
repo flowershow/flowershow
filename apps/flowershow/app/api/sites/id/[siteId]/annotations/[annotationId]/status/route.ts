@@ -42,7 +42,11 @@ export async function POST(request: NextRequest, props: Props) {
         ? {
             status,
             resolvedAt: new Date(),
-            resolvedBy: gate.authorName ?? (authorName || null),
+            // Members-only sites name the account; elsewhere the body's free text.
+            resolvedBy:
+              gate.authorName !== undefined
+                ? gate.authorName
+                : authorName || null,
           }
         : { status, resolvedAt: null, resolvedBy: null },
     include: { replies: { orderBy: { createdAt: 'asc' } } },

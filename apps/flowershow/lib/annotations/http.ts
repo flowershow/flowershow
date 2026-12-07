@@ -76,13 +76,24 @@ export async function isSiteManager(
     userId: string,
   ) => Promise<({ id: string } & SiteAuthzFields) | null>,
 ): Promise<boolean> {
+  return (await siteManagerId(request, siteId, loadSite)) !== null;
+}
+
+/** Like {@link isSiteManager}, but returns the manager's user id (null when not a manager). */
+export async function siteManagerId(
+  request: NextRequest,
+  siteId: string,
+  loadSite: (
+    userId: string,
+  ) => Promise<({ id: string } & SiteAuthzFields) | null>,
+): Promise<string | null> {
   if (
     !request.headers.has('authorization') &&
     !readOwnerCookie(request.headers)
   )
-    return false;
+    return null;
   const manager = await authorizeSiteManager(request, siteId, loadSite);
-  return !('response' in manager);
+  return 'response' in manager ? null : manager.userId;
 }
 
 /**
@@ -205,11 +216,8 @@ export async function authorizeVisitorComment(
     return {
       response: errorResponse(403, 'forbidden', 'Cross-origin request'),
     };
-  const user = await prisma.user.findUnique({
-    where: { id: viewer.userId },
-    select: { name: true, username: true },
-  });
-  if (!user)
+  const authorName = await accountAuthorName(viewer.userId);
+  if (authorName === null)
     return {
       response: errorResponse(
         404,
@@ -217,11 +225,23 @@ export async function authorizeVisitorComment(
         'Annotations are not on for this page',
       ),
     };
-  const authorName = (user.name?.trim() || user.username).slice(
-    0,
-    ANNOTATION_LIMITS.name,
-  );
   return { authorName };
+}
+
+/**
+ * The name a members-only site shows on an account's notes, replies and
+ * resolves: the account's name, else its username (never the email), capped
+ * at the annotation name limit. Null if the account no longer exists.
+ */
+export async function accountAuthorName(
+  userId: string,
+): Promise<string | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { name: true, username: true },
+  });
+  if (!user) return null;
+  return (user.name?.trim() || user.username).slice(0, ANNOTATION_LIMITS.name);
 }
 
 /**

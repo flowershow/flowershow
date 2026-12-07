@@ -11,7 +11,12 @@ export interface CommentsBarProps {
   style?: CSSProperties;
   /** The viewer is signed in as the site owner (fetched after load, never in the HTML). */
   isOwner?: boolean;
+  /** False for a members-only site's viewer: the hint asks for commenter access instead. */
+  canComment?: boolean;
 }
+
+/** Shown to a members-only site's viewers wherever they would comment. */
+export const ASK_FOR_COMMENTER_ACCESS = 'Ask for commenter access';
 
 /**
  * Slim bar under the site navbar: tells a reader the page is open for comments,
@@ -24,11 +29,14 @@ export function CommentsBar({
   toggleRef,
   style,
   isOwner = false,
+  canComment = true,
 }: CommentsBarProps) {
   const status =
     count > 0
       ? `${count} ${count === 1 ? 'comment' : 'comments'}`
-      : 'Open for comments';
+      : canComment
+        ? 'Open for comments'
+        : 'No comments yet';
   // The owner can always open the panel (e.g. to reopen resolved comments).
   const hasToggle = count > 0 || open || isOwner;
   return (
@@ -49,7 +57,14 @@ export function CommentsBar({
             Owner
           </span>
         )}
-        <span className="fs-comments-bar-hint">Select text to comment</span>
+        {canComment ? (
+          <span className="fs-comments-bar-hint">Select text to comment</span>
+        ) : (
+          // Always shown, even on narrow phones: it is the viewer's only way to learn why they can't comment.
+          <span className="fs-comments-bar-hint is-ask">
+            {ASK_FOR_COMMENTER_ACCESS}
+          </span>
+        )}
         {hasToggle && (
           <button
             ref={toggleRef}
