@@ -38,17 +38,29 @@ Account plans are on under `next dev` only (`ACCOUNT_PLANS_LIVE` in `lib/account
 
 ## Checks
 
+- `checkout.ts`: buys Pro or Unlimited as `te-buyer` through real Stripe Checkout (test mode); see below.
 - `race-cover.ts`: covers two sites at once with one Pro slot free, against the real database; exactly one must succeed. It fails if the account-row lock in `setSiteCovered` is removed.
 
 ## Stripe test mode
 
-Checkout needs a Stripe **test** secret key as `STRIPE_SECRET_KEY` in `.env`, and webhooks forwarded to the app:
+Flowershow's Stripe account is Datopian (Viderum Inc), `acct_1GV04eCymwsModW3`; use its **Test mode**, not the Flowershow DEV or STAGING sandboxes, which lack the account-plan products. Its test key is `STRIPE_DATOPIAN_TEST_API_KEY` in Rufus's secrets store. Run the app on it with webhooks forwarded:
 
 ```bash
-stripe listen --forward-to localhost:3000/api/stripe/webhook   # prints the whsec_ for STRIPE_WEBHOOK_SECRET
+WH=$(stripe listen --api-key "$STRIPE_DATOPIAN_TEST_API_KEY" --print-secret)
+stripe listen --api-key "$STRIPE_DATOPIAN_TEST_API_KEY" \
+  --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.upcoming \
+  --forward-to localhost:3000/api/stripe/webhook &
+STRIPE_SECRET_KEY="$STRIPE_DATOPIAN_TEST_API_KEY" STRIPE_WEBHOOK_SECRET="$WH" pnpm dev
 ```
 
-Pay with card `4242 4242 4242 4242`, any future date and CVC. The account-plan products and prices in test mode come from `scripts/stripe-account-plans-setup.mjs` in the private product repo. Never pass `--live` to the Stripe CLI here.
+Then buy a plan through real Stripe Checkout with card 4242:
+
+```bash
+npx tsx --env-file=.env scripts/test-env/login.ts te-buyer
+npx tsx scripts/test-env/checkout.ts te-buyer Pro    # or Unlimited
+```
+
+It fills the card form, pays, and waits for the billing page to show the plan; screenshots go to `test-results/test-env/checkout-*.png`. Re-run `seed.ts` to reset `te-buyer`. The account-plan products and prices come from `scripts/stripe-account-plans-setup.mjs` in the private product repo. Never pass `--live` to the Stripe CLI here.
 
 ## Stop
 
