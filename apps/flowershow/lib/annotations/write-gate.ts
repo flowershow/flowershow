@@ -2,7 +2,7 @@ import type { NextRequest, NextResponse } from 'next/server';
 import { siteAuthzSelect } from '@/lib/site-authz';
 import prisma from '@/server/db';
 import type { PageInfo } from './dto';
-import { errorResponse, isSiteManager } from './http';
+import { authorizeVisitorComment, errorResponse, isSiteManager } from './http';
 import { annotationSiteSelect, loadCurrentPages, openPage } from './server';
 
 /**
@@ -10,7 +10,8 @@ import { annotationSiteSelect, loadCurrentPages, openPage } from './server';
  * annotation must belong to `siteId` (an id from another site is a 404), and
  * the caller must manage the site (owner or Premium editor; bearer token or
  * owner cookie) or be a visitor who may comment on the annotation's page right
- * now. Never trust the id alone.
+ * now: on a members-only site that means a commenter or above, whose account
+ * name comes back as `authorName`. Never trust the id alone.
  */
 export async function authorizeAnnotationWrite(
   request: NextRequest,
@@ -23,6 +24,8 @@ export async function authorizeAnnotationWrite(
       page: PageInfo | undefined;
       /** The caller manages the site (owner or Premium editor). */
       isOwner: boolean;
+      /** Members-only sites, non-manager callers: the account name to store. Undefined elsewhere. */
+      authorName?: string;
     }
   | { response: NextResponse }
 > {
@@ -47,7 +50,12 @@ export async function authorizeAnnotationWrite(
     }),
   );
   let page = (await openPage(site, annotation.path, request)) ?? undefined;
-  if (!isOwner && !page) return { response: notFound() };
+  if (!isOwner) {
+    if (!page) return { response: notFound() };
+    const commenter = await authorizeVisitorComment(request, site);
+    if (commenter && 'response' in commenter) return commenter;
+    return { annotation, page, isOwner, authorName: commenter?.authorName };
+  }
   if (!page) {
     page = (await loadCurrentPages(prisma, site, [annotation.path])).get(
       annotation.path,

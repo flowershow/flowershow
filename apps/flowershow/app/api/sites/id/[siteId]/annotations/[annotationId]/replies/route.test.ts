@@ -14,6 +14,7 @@ vi.mock('@/lib/cli-auth', async (importOriginal) => ({
   validateAccessToken: vi.fn(),
 }));
 vi.mock('@/lib/content-store', () => ({ fetchFile: vi.fn() }));
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -28,11 +29,13 @@ vi.mock('@/server/db', () => ({
     blob: { findUnique: vi.fn(), findMany: vi.fn() },
     annotation: { findFirst: vi.fn() },
     annotationReply: { count: vi.fn(), create: vi.fn() },
+    user: { findUnique: vi.fn() },
   },
 }));
 
 import { validateAccessToken } from '@/lib/cli-auth';
 import PostHogClient from '@/lib/server-posthog';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { POST } from './route';
 
@@ -61,6 +64,15 @@ const SITE = {
   user: { username: 'ada' },
 };
 
+const viewerMock = getSiteViewer as ReturnType<typeof vi.fn>;
+const userFind = prisma.user.findUnique as ReturnType<typeof vi.fn>;
+const MEMBERS_SITE = { ...SITE, privacyMode: 'MEMBERS', plan: 'PREMIUM' };
+const SITE_HOST = { host: 'notes-ada.flowershow.me' };
+const SAME_ORIGIN = {
+  ...SITE_HOST,
+  origin: 'https://notes-ada.flowershow.me',
+};
+
 const params = (siteId = 'site-1') => ({
   params: Promise.resolve({ siteId, annotationId: 'ann-1' }),
 });
@@ -80,6 +92,8 @@ const postReq = (
 
 beforeEach(() => {
   vi.clearAllMocks();
+  viewerMock.mockResolvedValue(null);
+  userFind.mockResolvedValue({ name: 'Ada Lovelace', username: 'ada' });
   siteFind.mockResolvedValue(SITE);
   annFindFirst.mockResolvedValue({ id: 'ann-1', path: 'notes/draft.md' });
   blobFind.mockResolvedValue({
@@ -201,5 +215,48 @@ describe('POST replies', () => {
     ).toBe(413);
     expect((await POST(postReq({ note: '   ' }), params())).status).toBe(400);
     expect((await POST(postReq('{nope'), params())).status).toBe(400);
+  });
+
+  it('MEMBERS: a commenter replies under their account name; a viewer gets 403; an editor’s reply is byOwner', async () => {
+    siteFind.mockResolvedValue(MEMBERS_SITE);
+    viewerMock.mockResolvedValue({ userId: 'u-2', role: 'commenter' });
+    const commenter = await POST(
+      postReq({ note: 'Agreed', authorName: 'Someone else' }, SAME_ORIGIN),
+      params(),
+    );
+    expect(commenter.status).toBe(201);
+    expect(replyCreate.mock.calls[0]![0].data).toMatchObject({
+      authorName: 'Ada Lovelace',
+      byOwner: false,
+    });
+
+    viewerMock.mockResolvedValue({ userId: 'u-1', role: 'viewer' });
+    const viewer = await POST(postReq({ note: 'Hi' }, SAME_ORIGIN), params());
+    expect(viewer.status).toBe(403);
+    expect((await viewer.json()).message).toBe('Ask for commenter access');
+    expect(replyCreate).toHaveBeenCalledTimes(1);
+
+    viewerMock.mockResolvedValue(null);
+    expect(
+      (await POST(postReq({ note: 'Hi' }, SAME_ORIGIN), params())).status,
+    ).toBe(404);
+
+    validateToken.mockResolvedValue({ userId: 'ed-1' });
+    siteFind.mockResolvedValue({
+      ...MEMBERS_SITE,
+      members: [{ userId: 'ed-1', role: 'EDITOR' }],
+    });
+    const editor = await POST(
+      postReq(
+        { note: 'Fixed', authorName: 'Ed' },
+        { authorization: 'Bearer pat' },
+      ),
+      params(),
+    );
+    expect(editor.status).toBe(201);
+    expect((await editor.json()).reply).toMatchObject({
+      byOwner: true,
+      authorName: 'Ed',
+    });
   });
 });

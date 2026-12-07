@@ -7,6 +7,7 @@ export function CommentItem({
   onSelect,
   focused = false,
   rememberedName,
+  accountNamed = false,
   replyOpen,
   onOpenReply,
   onCloseReply,
@@ -20,13 +21,17 @@ export function CommentItem({
   focused?: boolean;
   /** Name remembered from an earlier comment or reply, if any. */
   rememberedName: string;
+  /** Members-only site: the server names replies from the account, so no name field. */
+  accountNamed?: boolean;
   /** Only one comment's reply form is open at a time; the parent owns which. */
   replyOpen: boolean;
-  onOpenReply: () => void;
+  /** Absent when the reader may not reply (a members-only site's viewer). */
+  onOpenReply?: () => void;
   onCloseReply: () => void;
   /** Resolves to an error message, or null once the reply is posted. */
   onPostReply: (note: string, authorName: string) => Promise<string | null>;
-  onSetStatus: (status: 'open' | 'resolved') => void;
+  /** Absent when the reader may not resolve or reopen (a members-only site's viewer). */
+  onSetStatus?: (status: 'open' | 'resolved') => void;
   /** Present only for the signed-in site owner. */
   onDelete?: () => void;
 }) {
@@ -62,6 +67,7 @@ export function CommentItem({
       {replyOpen && (
         <ReplyForm
           rememberedName={rememberedName}
+          accountNamed={accountNamed}
           onCancel={onCloseReply}
           onPost={onPostReply}
         />
@@ -74,7 +80,7 @@ export function CommentItem({
         </p>
       )}
       <p className="fs-annotations-owner-actions">
-        {isOpen && !replyOpen && (
+        {isOpen && !replyOpen && onOpenReply && (
           <button
             type="button"
             className="fs-annotations-link"
@@ -83,13 +89,15 @@ export function CommentItem({
             Reply
           </button>
         )}
-        <button
-          type="button"
-          className="fs-annotations-link"
-          onClick={() => onSetStatus(isOpen ? 'resolved' : 'open')}
-        >
-          {isOpen ? 'Resolve' : 'Reopen'}
-        </button>
+        {onSetStatus && (
+          <button
+            type="button"
+            className="fs-annotations-link"
+            onClick={() => onSetStatus(isOpen ? 'resolved' : 'open')}
+          >
+            {isOpen ? 'Resolve' : 'Reopen'}
+          </button>
+        )}
         {onDelete && (
           <button
             type="button"
@@ -127,10 +135,12 @@ function ReplyItem({ reply }: { reply: AnnotationReply }) {
 
 function ReplyForm({
   rememberedName,
+  accountNamed,
   onCancel,
   onPost,
 }: {
   rememberedName: string;
+  accountNamed: boolean;
   onCancel: () => void;
   onPost: (note: string, authorName: string) => Promise<string | null>;
 }) {
@@ -144,7 +154,7 @@ function ReplyForm({
     if (!note.trim() || saving) return;
     setSaving(true);
     setError(null);
-    const message = await onPost(note.trim(), name.trim());
+    const message = await onPost(note.trim(), accountNamed ? '' : name.trim());
     // On success the parent closes the form, so only a failure needs the state back.
     if (message) {
       setError(message);
@@ -185,7 +195,7 @@ function ReplyForm({
         value={note}
         onChange={(e) => setNote(e.target.value)}
       />
-      {editingName ? (
+      {accountNamed ? null : editingName ? (
         <label>
           Your name (optional)
           <input

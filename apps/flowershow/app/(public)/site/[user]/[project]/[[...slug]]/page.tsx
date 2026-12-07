@@ -652,6 +652,7 @@ export default async function SitePage(props: {
         rootId={rootId}
         siteId={site.id}
         pagePath={blob.path}
+        membersOnly={isMembersOnly(site.privacyMode)}
         manageUrl={`${
           env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
           env.NEXT_PUBLIC_VERCEL_ENV === 'preview'

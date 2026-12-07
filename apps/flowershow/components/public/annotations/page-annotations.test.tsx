@@ -74,12 +74,13 @@ function select(root: HTMLElement, start = 10, end = 19) {
   document.dispatchEvent(new Event('selectionchange'));
 }
 
-const renderOverlay = () =>
+const renderOverlay = ({ membersOnly = false } = {}) =>
   render(
     <PageAnnotations
       siteId="site-1"
       pagePath="notes/draft.md"
       manageUrl="https://cloud.test/site/site-1/annotations"
+      membersOnly={membersOnly}
     />,
   );
 
@@ -570,6 +571,83 @@ describe('PageAnnotations', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Comment' }));
     expect(screen.queryByLabelText('Your name (optional)')).toBeNull();
     expect(screen.getByText(/Posting as Ada/)).toBeInTheDocument();
+  });
+
+  it('members-only site: viewer sees a disabled Comment button, no reply forms and no Resolve/Reopen; commenter composes without a name field', async () => {
+    const root = mountContent();
+    ownerMe.mockImplementation(() =>
+      jsonResponse({ isOwner: false, role: 'viewer', canComment: false }),
+    );
+    apiFetch.mockReturnValueOnce(
+      jsonResponse({
+        annotations: [
+          annotation(),
+          annotation({
+            id: 'a2',
+            note: 'Old note',
+            status: 'resolved',
+            resolvedBy: 'Ada',
+          }),
+        ],
+      }),
+    );
+    renderOverlay({ membersOnly: true });
+    await waitFor(() => expect(ownerMe).toHaveBeenCalled());
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Show comments' }),
+    );
+    const panel = screen.getByRole('complementary', { name: 'Comments' });
+    expect(within(panel).getByText('Make it red')).toBeInTheDocument();
+    for (const name of ['Reply', 'Resolve', 'Reopen'])
+      expect(within(panel).queryByRole('button', { name })).toBeNull();
+
+    select(root);
+    const comment = await screen.findByRole('button', { name: 'Comment' });
+    expect(comment).toBeDisabled();
+    expect(comment).toHaveAttribute('title', 'Ask for commenter access');
+    fireEvent.click(comment);
+    expect(screen.queryByLabelText('Comment')).toBeNull();
+    cleanup();
+    document.body.innerHTML = '';
+
+    // A commenter: the server names the note, so no name field and no name sent.
+    const root2 = mountContent();
+    ownerMe.mockImplementation(() =>
+      jsonResponse({ isOwner: false, role: 'commenter', canComment: true }),
+    );
+    apiFetch
+      .mockReturnValueOnce(jsonResponse({ annotations: [] }))
+      .mockReturnValueOnce(
+        jsonResponse(
+          {
+            annotation: annotation({
+              id: 'a3',
+              note: 'New note',
+              authorName: 'Ada Lovelace',
+            }),
+          },
+          201,
+        ),
+      );
+    localStorage.setItem('fs-annotator-name', 'Typed Name');
+    renderOverlay({ membersOnly: true });
+    await waitFor(() => expect(ownerMe).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
+    select(root2);
+    const enabled = await screen.findByRole('button', { name: 'Comment' });
+    await waitFor(() => expect(enabled).toBeEnabled());
+    fireEvent.click(enabled);
+    expect(screen.queryByLabelText('Your name (optional)')).toBeNull();
+    expect(screen.queryByText(/Posting as/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Comment'), {
+      target: { value: 'New note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(
+      await screen.findByText('New note', { selector: 'p' }),
+    ).toBeInTheDocument();
+    const [, init] = apiFetch.mock.calls[apiFetch.mock.calls.length - 1]!;
+    expect(JSON.parse(init!.body as string)).not.toHaveProperty('authorName');
   });
 
   it('warns up front when a long selection will be clamped', async () => {

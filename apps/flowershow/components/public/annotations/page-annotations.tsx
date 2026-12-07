@@ -69,7 +69,12 @@ export interface PageAnnotationsProps {
   manageUrl: string;
   /** Id of the element holding the rendered Markdown. */
   rootId?: string;
+  /** The site is members-only: only commenters and above write, under their account name. */
+  membersOnly: boolean;
 }
+
+/** Shown to a members-only site's viewers in place of the composer. */
+export const ASK_FOR_COMMENTER_ACCESS = 'Ask for commenter access';
 
 function readStoredName(): string {
   try {
@@ -175,6 +180,7 @@ export default function PageAnnotations({
   pagePath,
   manageUrl,
   rootId = 'mdxpage',
+  membersOnly,
 }: PageAnnotationsProps) {
   /** Client-only parts (panel, button, highlights) wait for mount; the bar renders on the server. */
   const [mounted, setMounted] = useState(false);
@@ -203,6 +209,12 @@ export default function PageAnnotations({
   const [error, setError] = useState<string | null>(null);
   /** Signed in as the site owner (site-scoped cookie), fetched after load. */
   const [isOwner, setIsOwner] = useState(false);
+  /** May write here (from `/me`). Only consulted on members-only sites; false until known. */
+  const [canComment, setCanComment] = useState(false);
+  /** Members-only viewer: reads comments but may not write (fails closed until `/me` answers). */
+  const readOnly = membersOnly && !canComment;
+  /** Members-only commenter: the server names the note from the account, so no name field. */
+  const accountNamed = membersOnly && canComment;
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -285,10 +297,18 @@ export default function PageAnnotations({
     let cancelled = false;
     fetch(OWNER_ME_PATH, { credentials: 'same-origin', cache: 'no-store' })
       .then((res) =>
-        res.ok ? (res.json() as Promise<{ isOwner?: unknown }>) : null,
+        res.ok
+          ? (res.json() as Promise<{
+              isOwner?: unknown;
+              role?: unknown;
+              canComment?: unknown;
+            }>)
+          : null,
       )
       .then((data) => {
-        if (!cancelled) setIsOwner(data?.isOwner === true);
+        if (cancelled) return;
+        setIsOwner(data?.isOwner === true);
+        setCanComment(data?.canComment === true);
       })
       .catch(() => {});
     return () => {
@@ -334,7 +354,9 @@ export default function PageAnnotations({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status,
-          ...(rememberedName ? { authorName: rememberedName } : {}),
+          ...(rememberedName && !accountNamed
+            ? { authorName: rememberedName }
+            : {}),
         }),
       });
       if (!res.ok) throw new Error('Could not update the comment.');
@@ -408,13 +430,15 @@ export default function PageAnnotations({
   const itemProps = (annotation: Annotation) => ({
     annotation,
     rememberedName,
-    replyOpen: replyingId === annotation.id,
-    onOpenReply: () => setReplyingId(annotation.id),
+    accountNamed,
+    replyOpen: !readOnly && replyingId === annotation.id,
+    onOpenReply: readOnly ? undefined : () => setReplyingId(annotation.id),
     onCloseReply: () => setReplyingId(null),
     onPostReply: (note: string, authorName: string) =>
       postReply(annotation, note, authorName),
-    onSetStatus: (status: 'open' | 'resolved') =>
-      void setStatus(annotation, status),
+    onSetStatus: readOnly
+      ? undefined
+      : (status: 'open' | 'resolved') => void setStatus(annotation, status),
     onDelete: isOwner ? () => void deleteAnnotation(annotation) : undefined,
   });
 
@@ -612,7 +636,7 @@ export default function PageAnnotations({
   };
 
   const startDraft = () => {
-    if (!selection) return;
+    if (!selection || readOnly) return;
     if (isSheetRef.current) {
       const current = document.getSelection();
       revealAboveSheet(
@@ -639,7 +663,7 @@ export default function PageAnnotations({
     if (!draft || !note.trim() || saving) return;
     setSaving(true);
     setError(null);
-    const authorName = name.trim();
+    const authorName = accountNamed ? '' : name.trim();
     const body: CreateAnnotationRequest = {
       path: pagePath,
       selector: draft.selector as AnnotationSelector,
@@ -734,6 +758,8 @@ export default function PageAnnotations({
                 onMouseDown={(event) => event.preventDefault()}
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={startDraft}
+                disabled={readOnly}
+                title={readOnly ? ASK_FOR_COMMENTER_ACCESS : undefined}
               >
                 Comment
               </button>
@@ -818,7 +844,7 @@ export default function PageAnnotations({
                         onChange={(e) => setNote(e.target.value)}
                         onKeyDown={onNoteKeyDown}
                       />
-                      {editingName ? (
+                      {accountNamed ? null : editingName ? (
                         <label>
                           Your name (optional)
                           <input
@@ -857,9 +883,11 @@ export default function PageAnnotations({
                   )}
                   {!draft && annotations.length === 0 && (
                     <p className="fs-annotations-empty">
-                      Select text on the page and choose “Comment” to leave one.
-                      No account needed. Everyone who can view this page can see
-                      comments.
+                      {readOnly
+                        ? `Only commenters can leave notes here. ${ASK_FOR_COMMENTER_ACCESS}.`
+                        : membersOnly
+                          ? 'Select text on the page and choose “Comment” to leave one. Everyone who can read this site can see comments.'
+                          : 'Select text on the page and choose “Comment” to leave one. No account needed. Everyone who can view this page can see comments.'}
                     </p>
                   )}
                   {placed.length > 0 && (

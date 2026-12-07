@@ -3,12 +3,15 @@ import { roleAllows, siteRole, type SiteAuthzFields } from '@/lib/site-authz';
 import { after, type NextRequest, NextResponse } from 'next/server';
 import { validateAccessToken } from '@/lib/cli-auth';
 import { siteAccessDenied } from '@/lib/site-auth';
+import { isMembersOnly } from '@/lib/privacy-mode';
 import PostHogClient from '@/lib/server-posthog';
 import {
   getSiteManagerFromRequest,
   isSameOriginRequest,
   readOwnerCookie,
 } from '@/lib/site-owner-session';
+import { getSiteViewer } from '@/lib/site-viewer';
+import prisma from '@/server/db';
 
 export function errorResponse(status: number, error: string, message: string) {
   return NextResponse.json({ error, message }, { status });
@@ -166,6 +169,59 @@ async function authorizeSiteManagerCookie<
     };
   }
   return { site: loaded.site, userId };
+}
+
+/** Copy for a reader who may read a members-only site but not comment on it. */
+export const ASK_FOR_COMMENTER_ACCESS = 'Ask for commenter access';
+
+/**
+ * Members-only sites: the signed-in commenter (or above) behind a visitor
+ * write, with the name to store on it (the account's name, else its username;
+ * never the email). Null on PUBLIC and PASSWORD sites, where today's rule
+ * applies (anyone who can read the page, free-text name). Call it after
+ * `openPage` has passed, so a refusal here is about the role, not the page.
+ */
+export async function authorizeVisitorComment(
+  request: NextRequest,
+  site: { id: string; privacyMode: string },
+): Promise<{ authorName: string } | { response: NextResponse } | null> {
+  if (!isMembersOnly(site.privacyMode)) return null;
+  const viewer = await getSiteViewer(site.id, request.headers);
+  if (!viewer || !roleAllows(viewer.role, 'read'))
+    return {
+      response: errorResponse(
+        404,
+        'not_found',
+        'Annotations are not on for this page',
+      ),
+    };
+  if (!roleAllows(viewer.role, 'comment'))
+    return {
+      response: errorResponse(403, 'forbidden', ASK_FOR_COMMENTER_ACCESS),
+    };
+  // The site cookie is SameSite=Lax and sibling *.flowershow.me sites are
+  // same-site: writes must come from this origin.
+  if (!isSameOriginRequest(request))
+    return {
+      response: errorResponse(403, 'forbidden', 'Cross-origin request'),
+    };
+  const user = await prisma.user.findUnique({
+    where: { id: viewer.userId },
+    select: { name: true, username: true },
+  });
+  if (!user)
+    return {
+      response: errorResponse(
+        404,
+        'not_found',
+        'Annotations are not on for this page',
+      ),
+    };
+  const authorName = (user.name?.trim() || user.username).slice(
+    0,
+    ANNOTATION_LIMITS.name,
+  );
+  return { authorName };
 }
 
 /**

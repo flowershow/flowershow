@@ -13,6 +13,7 @@ import {
 } from '@/lib/annotations/dto';
 import {
   authorizeSiteManager,
+  authorizeVisitorComment,
   errorResponse,
   invalidBodyResponse,
   readJsonBody,
@@ -100,7 +101,11 @@ export async function GET(request: NextRequest, props: Props) {
   } satisfies ListAnnotationsResponse);
 }
 
-/** POST /api/sites/id/:siteId/annotations: open to anyone who can view the page. See ADR 0015. */
+/**
+ * POST /api/sites/id/:siteId/annotations: open to anyone who can view the page;
+ * on a members-only site, commenters and above, under their account name.
+ * See ADR 0015.
+ */
 export async function POST(request: NextRequest, props: Props) {
   const { siteId } = await props.params;
 
@@ -133,6 +138,9 @@ export async function POST(request: NextRequest, props: Props) {
       'not_found',
       'Annotations are not on for this page',
     );
+  // Members-only sites: commenters and above, named by their account.
+  const commenter = await authorizeVisitorComment(request, site);
+  if (commenter && 'response' in commenter) return commenter.response;
 
   const [onPage, onSite] = await Promise.all([
     prisma.annotation.count({ where: { siteId, path } }),
@@ -160,7 +168,7 @@ export async function POST(request: NextRequest, props: Props) {
       endOffset: selector.end,
       blobSha: page.sha,
       note,
-      authorName: authorName || null,
+      authorName: commenter?.authorName ?? (authorName || null),
     },
   });
   track(`site:${siteId}`, 'annotation_created', {
