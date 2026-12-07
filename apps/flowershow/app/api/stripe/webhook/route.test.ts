@@ -82,8 +82,8 @@ vi.mock('@/lib/otel-logger', () => ({
 import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
 import { sendEmail } from '@/lib/email';
 import { log } from '@/lib/otel-logger';
-import { stripe } from '@/lib/stripe';
 import { getSiteStorageBytes } from '@/lib/storage-limits';
+import { stripe } from '@/lib/stripe';
 import prisma from '@/server/db';
 import { POST } from './route';
 
@@ -130,12 +130,9 @@ function mockDbSubscription(dbSub: any, site: Record<string, unknown> = {}) {
         id: dbSub.site.id,
         plan: 'PREMIUM',
         planSource: 'SITE',
-        coveredByAccountPlan: false,
-        createdAt: new Date('2026-01-01T00:00:00Z'),
         customDomain: dbSub.site.customDomain ?? null,
         storageAllowanceBytes: dbSub.site.storageAllowanceBytes ?? null,
         subscription: { status: written },
-        publishes: [],
         ...site,
       },
     ];
@@ -589,11 +586,7 @@ describe('stripe webhook — checkout.session.completed guards', () => {
     expect(res.status).toBe(200);
     expect(prisma.site.updateMany).toHaveBeenCalledWith({
       where: { id: 'site-1', plan: 'FREE', planSource: null },
-      data: {
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        coveredByAccountPlan: false,
-      },
+      data: { plan: 'PREMIUM', planSource: 'SITE' },
     });
     // The Subscription row is written before the reconciler reads it.
     expect(

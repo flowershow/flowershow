@@ -6,7 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
-import { isManualSite } from '@/lib/account-plans';
+import {
+  formatAmount,
+  formatVisits,
+  perMonthDisplay,
+} from '@/lib/price-display';
 import type { AppRouter } from '@/server/api/root';
 import { api } from '@/trpc/react';
 import { LoadingButton } from './loading-button';
@@ -14,20 +18,14 @@ import { LoadingButton } from './loading-button';
 export type AccountPlanData =
   inferRouterOutputs<AppRouter>['stripe']['getAccountPlan'];
 
-type Plan = 'PRO' | 'UNLIMITED';
+type Plan = 'UNLIMITED' | 'ULTRA';
 type Interval = 'month' | 'year';
 
-// Annual first.
+// Yearly first and the default.
 const frequencies = [
-  { value: 'year', label: 'Annually', suffix: '/year' },
-  { value: 'month', label: 'Monthly', suffix: '/month' },
+  { value: 'year', label: 'Yearly' },
+  { value: 'month', label: 'Monthly' },
 ] as const;
-
-// Amounts are in major units and come from Stripe, in the price's own currency.
-const formatAmount = (amount: number, currency: string) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
-    amount,
-  );
 
 const formatDate = (date: Date | string) =>
   new Date(date).toLocaleDateString('en-US', {
@@ -38,8 +36,15 @@ const formatDate = (date: Date | string) =>
   });
 
 const PLAN_NAME: Record<Plan, string> = {
-  PRO: 'Pro',
   UNLIMITED: 'Unlimited',
+  ULTRA: 'Ultra',
+};
+
+const PLAN_BLURB: Record<Plan, (visits: string) => string> = {
+  UNLIMITED: (visits) =>
+    `Every site on Premium · up to ${visits} visits a month`,
+  ULTRA: (visits) =>
+    `Every site on Premium · up to ${visits} visits a month · priority email support`,
 };
 
 // After checkout Stripe can redirect before the webhook lands; refresh until
@@ -47,35 +52,12 @@ const PLAN_NAME: Record<Plan, string> = {
 const ACTIVATING_POLL_MS = 2000;
 const ACTIVATING_MAX_POLLS = 15;
 
-type Site = AccountPlanData['sites'][number];
-
-// Both changes are hard to undo, so ask first. Returns the question, or null
-// when the click needs no confirmation. `consolidates`: the plan is active or
-// trialing, so covering a site cancels its own subscription now.
-export function coverConfirmation(
-  site: Site,
-  covered: boolean,
-  consolidates: boolean,
-): string | null {
-  // A covered site still on its own subscription stays Premium when uncovered.
-  if (!covered && site.covered && site.planSource !== 'SITE') {
-    return site.hasCustomDomain
-      ? `Remove ${site.projectName} from your plan? It goes back to Free and its custom domain is removed. Covering it again will not restore the domain.`
-      : `Remove ${site.projectName} from your plan? It goes back to Free.`;
-  }
-  if (covered && site.hasSiteSubscription && consolidates) {
-    return `Cover ${site.projectName} with your plan? Its own subscription is cancelled now, and the unused time is credited to your account.`;
-  }
-  return null;
-}
-
 export default function AccountBilling({ data }: { data: AccountPlanData }) {
   const router = useRouter();
   const [frequency, setFrequency] = useState<(typeof frequencies)[number]>(
     frequencies[0],
   );
   const [loading, setLoading] = useState(false);
-  const [pendingSiteId, setPendingSiteId] = useState<string | null>(null);
   const searchParams = useSearchParams();
   // Read once: the param is dropped from the URL below, so a reload, Back or a
   // bookmark later never shows a stale activating state.
@@ -93,6 +75,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     window.history.replaceState(window.history.state, '', url);
   }, [returnedFromCheckout]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: polls re-arms the timer after each refresh
   useEffect(() => {
     if (!stillActivating) return;
     const timer = setTimeout(() => {
@@ -122,20 +105,11 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     onSuccess: onRedirect,
     onError,
   });
-  const setCovered = api.stripe.setSiteCovered.useMutation({
-    onSuccess: () => router.refresh(),
-    onError: (error) => {
-      toast.error(error.message);
-    },
-    onSettled: () => setPendingSiteId(null),
-  });
-
   const choose = (plan: Plan) => {
     setLoading(true);
     checkout.mutate({ plan, interval: frequency.value as Interval });
   };
 
-  const coveredCount = data.sites.filter((s) => s.covered).length;
   const plan = data.plan as Plan | null;
   const creditLine = data.creditBalanceCents > 0 && (
     <p className="text-sm text-stone-500 dark:text-zinc-400">
@@ -193,27 +167,30 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
             </fieldset>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {(['PRO', 'UNLIMITED'] as const).map((p) => {
+              {(['UNLIMITED', 'ULTRA'] as const).map((p) => {
                 const price = data.prices[p][frequency.value];
+                const display =
+                  price && perMonthDisplay(price, frequency.value);
                 return (
                   <div
                     key={p}
                     className="flex flex-col space-y-3 rounded-md p-4 ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
                   >
-                    <p className="font-medium">
-                      {p === 'PRO'
-                        ? `Pro: up to ${data.proSiteAllowance} sites on Premium`
-                        : 'Unlimited: every site on Premium'}
+                    <p className="font-medium">{PLAN_NAME[p]}</p>
+                    <p className="text-sm text-stone-600 dark:text-zinc-300">
+                      {PLAN_BLURB[p](formatVisits(data.visitAllowance[p]))}
                     </p>
-                    {price && (
-                      <p className="flex items-baseline gap-x-1">
-                        <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-                          {formatAmount(price.amount, price.currency)}
-                        </span>
-                        <span className="text-stone-500 dark:text-zinc-400">
-                          {frequency.suffix}
-                        </span>
-                      </p>
+                    {display && (
+                      <div>
+                        <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
+                          {display.perMonth}
+                        </p>
+                        {display.billed && (
+                          <p className="text-sm text-stone-500 dark:text-zinc-400">
+                            {display.billed}
+                          </p>
+                        )}
+                      </div>
                     )}
                     <LoadingButton
                       onClick={() => choose(p)}
@@ -231,74 +208,15 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
         ) : (
           <>
             <p className="text-lg font-medium">
-              {`${PLAN_NAME[plan]}, ${coveredCount} of ${
-                plan === 'PRO' ? data.proSiteAllowance : 'all'
-              } sites covered`}
+              {`${PLAN_NAME[plan]}: all ${data.siteCount} ${
+                data.siteCount === 1 ? 'site' : 'sites'
+              } on Premium`}
             </p>
             {creditLine}
             {data.cancelAtPeriodEnd && data.currentPeriodEnd && (
               <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
                 Ends on {formatDate(data.currentPeriodEnd)}
               </p>
-            )}
-
-            {/* Unlimited covers every site; the covered flag is ignored there. */}
-            {plan === 'PRO' && (
-              <ul className="divide-y divide-stone-200 rounded-md ring-1 ring-inset ring-stone-200 dark:divide-zinc-700 dark:ring-zinc-700">
-                {data.sites.map((site) => {
-                  const manual = isManualSite(site);
-                  const atLimit =
-                    data.siteAllowance !== null &&
-                    coveredCount >= data.siteAllowance;
-                  return (
-                    <li key={site.id} className="px-4 py-3">
-                      <label className="flex items-start gap-3 text-sm">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5"
-                          aria-label={site.projectName}
-                          checked={manual || site.covered}
-                          disabled={
-                            manual ||
-                            pendingSiteId !== null ||
-                            (!site.covered && atLimit)
-                          }
-                          onChange={(e) => {
-                            const covered = e.target.checked;
-                            const question = coverConfirmation(
-                              site,
-                              covered,
-                              data.status === 'active' ||
-                                data.status === 'trialing',
-                            );
-                            if (question && !window.confirm(question)) return;
-                            setPendingSiteId(site.id);
-                            setCovered.mutate({ siteId: site.id, covered });
-                          }}
-                        />
-                        <span className="flex flex-col">
-                          <span className="font-medium">
-                            {site.projectName}
-                          </span>
-                          {manual ? (
-                            <span className="text-stone-500 dark:text-zinc-400">
-                              Premium (granted)
-                            </span>
-                          ) : (
-                            site.hasSiteSubscription &&
-                            !site.covered && (
-                              <span className="text-stone-500 dark:text-zinc-400">
-                                Own subscription; covering it cancels that
-                                subscription and credits the unused time
-                              </span>
-                            )
-                          )}
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
             )}
           </>
         )}

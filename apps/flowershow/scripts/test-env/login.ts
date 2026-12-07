@@ -7,8 +7,8 @@
  * .flowershow.local (the dev cookie domain in server/auth.ts).
  *
  * USAGE (from apps/flowershow):
- *   npx tsx --env-file=.env scripts/test-env/login.ts te-pro
- *   # -> test-results/test-env/auth/te-pro.json (gitignored)
+ *   npx tsx --env-file=.env scripts/test-env/login.ts te-ultra
+ *   # -> test-results/test-env/auth/te-ultra.json (gitignored)
  *
  * The browser must resolve *.flowershow.local to 127.0.0.1: either /etc/hosts
  * entries, or launch Chromium with

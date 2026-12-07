@@ -73,9 +73,9 @@ import { isDraft, tagIdentity } from '@flowershow/core';
 import { Prisma } from '@prisma/client';
 import { revalidateTag } from 'next/cache';
 import { fetchFile } from '@/lib/content-store';
+import { customCssVersion } from '@/lib/custom-css';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
-import { customCssVersion } from '@/lib/custom-css';
 import { appRouter } from '@/server/api/root';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
 import prisma from '@/server/db';
@@ -2562,12 +2562,9 @@ describe('site.create account plan', () => {
     id,
     plan: 'FREE',
     planSource: null,
-    coveredByAccountPlan: false,
-    createdAt: new Date('2026-01-01T00:00:00Z'),
     customDomain: null,
     storageAllowanceBytes: null,
     subscription: null,
-    publishes: [],
     ...overrides,
   });
 
@@ -2580,18 +2577,13 @@ describe('site.create account plan', () => {
     vi.mocked(prisma.accountSubscription.findUnique).mockReset();
   });
 
-  it('puts the new site on a live Pro with 4 covered sites', async () => {
+  it('puts the new site on a live account plan', async () => {
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'active',
-      siteAllowance: 5,
     } as any);
     vi.mocked(prisma.site.findMany).mockResolvedValue([
       ...['a', 'b', 'c', 'd'].map((id) =>
-        dbSite(id, {
-          plan: 'PREMIUM',
-          planSource: 'ACCOUNT',
-          coveredByAccountPlan: true,
-        }),
+        dbSite(id, { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
       ),
       dbSite('new-site'),
     ] as any);
@@ -2603,11 +2595,7 @@ describe('site.create account plan', () => {
     expect(prisma.site.updateMany).toHaveBeenCalledTimes(1);
     expect(prisma.site.updateMany).toHaveBeenCalledWith({
       where: { id: 'new-site', plan: 'FREE', planSource: null },
-      data: {
-        plan: 'PREMIUM',
-        planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-      },
+      data: { plan: 'PREMIUM', planSource: 'ACCOUNT' },
     });
   });
 
@@ -2627,7 +2615,6 @@ describe('site.create account plan', () => {
   it('creates the site even when the reconciler throws', async () => {
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'active',
-      siteAllowance: 5,
     } as any);
     vi.mocked(prisma.site.findMany).mockRejectedValue(new Error('db down'));
     const db = createDb();

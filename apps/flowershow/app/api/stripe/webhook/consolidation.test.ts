@@ -78,7 +78,7 @@ import { POST } from './route';
 const db = prisma as unknown as FakeBillingDb;
 
 const UNLIMITED_PRICE = 'price_unlimited_month_test';
-const PRO_PRICE = 'price_pro_month_test';
+const ULTRA_PRICE = 'price_ultra_month_test';
 const USER_ID = 'user-1';
 const ACCOUNT_SUB = 'sub_acct_1';
 
@@ -131,7 +131,6 @@ function siteRow(id: string, overrides: Record<string, unknown> = {}) {
     isTemporary: false,
     plan: 'PREMIUM',
     planSource: 'SITE',
-    coveredByAccountPlan: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     customDomain: `${id}.example.com`,
     storageAllowanceBytes: null,
@@ -160,7 +159,6 @@ const accountRow = (overrides: Record<string, unknown> = {}) => ({
   stripePriceId: UNLIMITED_PRICE,
   plan: 'UNLIMITED',
   interval: 'month',
-  siteAllowance: null,
   status: 'active',
   cancelAtPeriodEnd: false,
   ...overrides,
@@ -192,9 +190,11 @@ async function* paged<T>(items: T[]) {
   yield* items;
 }
 
+const shippedIds = structuredClone(ACCOUNT_PRICE_IDS.test);
+
 beforeEach(() => {
   vi.clearAllMocks();
-  ACCOUNT_PRICE_IDS.test.PRO.month = PRO_PRICE;
+  ACCOUNT_PRICE_IDS.test.ULTRA.month = ULTRA_PRICE;
   ACCOUNT_PRICE_IDS.test.UNLIMITED.month = UNLIMITED_PRICE;
 
   accountPrice = UNLIMITED_PRICE;
@@ -256,8 +256,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  ACCOUNT_PRICE_IDS.test.PRO.month = null;
-  ACCOUNT_PRICE_IDS.test.UNLIMITED.month = null;
+  Object.assign(ACCOUNT_PRICE_IDS.test, structuredClone(shippedIds));
 });
 
 describe('consolidated per-site events', () => {
@@ -363,65 +362,49 @@ describe('consolidated per-site events', () => {
   });
 });
 
-describe('Pro bought with more per-site subscriptions than the allowance', () => {
+describe('Ultra bought with several per-site subscriptions', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
 
   function checkoutEvent() {
     return fixture('account-checkout-completed');
   }
 
-  it('consolidates five, leaves two billed, and survives the replay and the deletions', async () => {
-    accountPrice = PRO_PRICE;
+  it('consolidates all of them and survives the replay and the deletions', async () => {
+    accountPrice = ULTRA_PRICE;
     db.seed({
       users: [{ ...USER }],
-      // Older to newer, so the five newest (c..g) win the slots.
-      sites: ids.map((id, i) =>
-        siteRow(id, { createdAt: new Date(2026, 0, i + 1) }),
-      ),
+      sites: ids.map((id) => siteRow(id)),
       subscriptions: ids.map(subscriptionRow),
     });
 
     await fire(checkoutEvent());
 
-    const covered = ['c', 'd', 'e', 'f', 'g'];
     const cancels = vi
       .mocked(stripe.subscriptions.cancel)
       .mock.calls.map(([id]) => id);
-    expect(cancels.sort()).toEqual(covered.map((id) => `sub_${id}`));
-    expect(credits).toHaveLength(5);
+    expect(cancels.sort()).toEqual(ids.map((id) => `sub_${id}`));
+    expect(credits).toHaveLength(7);
     expect(
       new Set(credits.map((c) => c.metadata.siteSubscriptionId)).size,
-    ).toBe(5);
+    ).toBe(7);
 
     // Replayed two days later: no second credit, no second cancel.
     await fire(checkoutEvent());
-    expect(credits).toHaveLength(5);
-    expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(5);
+    expect(credits).toHaveLength(7);
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(7);
 
-    // Stripe's deleted events for the five arrive.
-    for (const id of covered) {
+    // Stripe's deleted events arrive.
+    for (const id of ids) {
       await fire(siteEvent('customer.subscription.deleted', `sub_${id}`));
     }
 
     const sites = sitesOf();
-    for (const id of covered) {
+    for (const id of ids) {
       expect(sites[id]).toMatchObject({
         plan: 'PREMIUM',
         planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
         customDomain: `${id}.example.com`,
       });
-    }
-    for (const id of ['a', 'b']) {
-      expect(sites[id]).toMatchObject({
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        coveredByAccountPlan: false,
-      });
-      expect(stripe.subscriptions.cancel).not.toHaveBeenCalledWith(
-        `sub_${id}`,
-        expect.anything(),
-      );
     }
     expectSilent();
   });

@@ -31,7 +31,6 @@ import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
 import { log } from '@/lib/otel-logger';
 import { getSiteStorageBytes } from '@/lib/storage-limits';
 import prisma from '@/server/db';
-import { ACCOUNT_PLAN_SITE_ALLOWANCE } from './account-plans';
 import {
   type AccountPlanInput,
   computeSitePlans,
@@ -42,355 +41,132 @@ import {
   type SitePlanTarget,
 } from './site-plans';
 
-const day = (n: number) => new Date(Date.UTC(2026, 0, n));
-
-// A FREE site published on day `n` (higher = more recent).
+// A FREE site.
 function site(
   id: string,
-  n: number,
   overrides: Partial<SitePlanInput> = {},
 ): SitePlanInput {
   return {
     id,
     plan: 'FREE',
     planSource: null,
-    coveredByAccountPlan: false,
     siteSubscriptionStatus: null,
-    lastPublishedAt: day(n),
-    createdAt: day(1),
     ...overrides,
   };
 }
 
-const pro: AccountPlanInput = {
-  status: 'active',
-  siteAllowance: ACCOUNT_PLAN_SITE_ALLOWANCE.PRO,
-};
-const unlimited: AccountPlanInput = {
-  status: 'active',
-  siteAllowance: ACCOUNT_PLAN_SITE_ALLOWANCE.UNLIMITED,
-};
+const live: AccountPlanInput = { status: 'active' };
 
-function byId(targets: SitePlanTarget[]) {
-  return Object.fromEntries(targets.map((t) => [t.id, t]));
-}
-const premiumAccount = (id: string, covered: boolean): SitePlanTarget => ({
+const premiumAccount = (id: string): SitePlanTarget => ({
   id,
   plan: 'PREMIUM',
   planSource: 'ACCOUNT',
-  coveredByAccountPlan: covered,
 });
-const free = (id: string, covered: boolean): SitePlanTarget => ({
+const free = (id: string): SitePlanTarget => ({
   id,
   plan: 'FREE',
   planSource: null,
-  coveredByAccountPlan: covered,
 });
-const flaggedIds = (targets: SitePlanTarget[]) =>
-  targets.filter((t) => t.coveredByAccountPlan).map((t) => t.id);
 
 describe('computeSitePlans', () => {
   it('never downgrades MANUAL', () => {
     const [t] = computeSitePlans(
-      [site('m', 1, { plan: 'PREMIUM', planSource: 'MANUAL' })],
+      [site('m', { plan: 'PREMIUM', planSource: 'MANUAL' })],
       null,
-      { autoFill: 'all' },
     );
-    expect(t).toEqual({
-      id: 'm',
-      plan: 'PREMIUM',
-      planSource: 'MANUAL',
-      coveredByAccountPlan: false,
-    });
+    expect(t).toEqual({ id: 'm', plan: 'PREMIUM', planSource: 'MANUAL' });
   });
 
   it('treats PREMIUM with null source as MANUAL', () => {
     const [t] = computeSitePlans(
-      [
-        site('p', 1, {
-          plan: 'PREMIUM',
-          planSource: null,
-          coveredByAccountPlan: true,
-        }),
-      ],
-      { status: 'canceled', siteAllowance: 5 },
-      { autoFill: 'all' },
+      [site('p', { plan: 'PREMIUM', planSource: null })],
+      { status: 'canceled' },
     );
-    expect(t).toEqual({
-      id: 'p',
-      plan: 'PREMIUM',
-      planSource: null,
-      coveredByAccountPlan: false,
-    });
+    expect(t).toEqual({ id: 'p', plan: 'PREMIUM', planSource: null });
   });
 
   describe('FREE site left with a MANUAL source', () => {
-    const stuck = site('m', 1, { planSource: 'MANUAL' });
+    const stuck = site('m', { planSource: 'MANUAL' });
 
     it('is plain FREE with no account plan', () => {
-      const [t] = computeSitePlans([stuck], null, { autoFill: 'none' });
-      expect(t).toEqual(free('m', false));
+      expect(computeSitePlans([stuck], null)).toEqual([free('m')]);
     });
 
-    it('can take a Pro slot', () => {
-      const [t] = computeSitePlans([stuck], pro, { autoFill: 'all' });
-      expect(t).toEqual(premiumAccount('m', true));
+    it('is covered by an account plan', () => {
+      expect(computeSitePlans([stuck], live)).toEqual([premiumAccount('m')]);
     });
   });
 
   it('site subscription wins over account', () => {
     const [t] = computeSitePlans(
       [
-        site('s', 1, {
+        site('s', {
           plan: 'PREMIUM',
           planSource: 'SITE',
           siteSubscriptionStatus: 'active',
         }),
       ],
-      unlimited,
-      { autoFill: 'all' },
+      live,
     );
-    expect(t).toEqual({
-      id: 's',
-      plan: 'PREMIUM',
-      planSource: 'SITE',
-      coveredByAccountPlan: false,
-    });
+    expect(t).toEqual({ id: 's', plan: 'PREMIUM', planSource: 'SITE' });
   });
 
-  it('Unlimited covers all non-manual sites without flagging', () => {
-    const sites = Array.from({ length: 12 }, (_, i) =>
-      site(`s${i}`, i + 1, { coveredByAccountPlan: i % 3 === 0 }),
-    );
-    const targets = computeSitePlans(sites, unlimited, { autoFill: 'all' });
-    expect(targets).toEqual(
-      sites.map((s) => premiumAccount(s.id, s.coveredByAccountPlan)),
+  it('an account plan covers every non-manual site, however many', () => {
+    const sites = Array.from({ length: 12 }, (_, i) => site(`s${i}`));
+    expect(computeSitePlans(sites, live)).toEqual(
+      sites.map((s) => premiumAccount(s.id)),
     );
   });
+
+  it.each(['active', 'trialing', 'past_due'] as const)(
+    'a %s account covers',
+    (status) => {
+      expect(computeSitePlans([site('a')], { status })).toEqual([
+        premiumAccount('a'),
+      ]);
+    },
+  );
 
   it('incomplete account covers nothing', () => {
     const sites = [
-      site('a', 1, {
-        plan: 'PREMIUM',
-        planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-      }),
-      site('b', 2),
+      site('a', { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
+      site('b'),
     ];
-    const targets = computeSitePlans(
-      sites,
-      { status: 'incomplete', siteAllowance: null },
-      { autoFill: 'all' },
-    );
-    expect(targets).toEqual([free('a', true), free('b', false)]);
-  });
-
-  it('create autoFill only considers the new site', () => {
-    const sites = [
-      ...Array.from({ length: 7 }, (_, i) =>
-        site(`s${i}`, i + 1, { coveredByAccountPlan: i < 3 }),
-      ),
-      site('new', 20),
-    ];
-    const targets = computeSitePlans(sites, pro, {
-      autoFill: { siteId: 'new' },
-    });
-    expect(flaggedIds(targets)).toEqual(['s0', 's1', 's2', 'new']);
-    expect(byId(targets).new).toEqual(premiumAccount('new', true));
-    expect(byId(targets).s5).toEqual(free('s5', false));
-  });
-
-  it('create autoFill leaves the new site FREE when Pro is full', () => {
-    const sites = [
-      ...Array.from({ length: 5 }, (_, i) =>
-        site(`s${i}`, i + 1, { coveredByAccountPlan: true }),
-      ),
-      site('new', 20),
-    ];
-    const targets = computeSitePlans(sites, pro, {
-      autoFill: { siteId: 'new' },
-    });
-    expect(byId(targets).new).toEqual(free('new', false));
-    expect(flaggedIds(targets)).toEqual(['s0', 's1', 's2', 's3', 's4']);
-  });
-
-  it('Pro autoFill picks site-subscription sites then most recent', () => {
-    const sites = [
-      site('sub1', 1, {
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        siteSubscriptionStatus: 'active',
-      }),
-      site('sub2', 2, {
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        siteSubscriptionStatus: 'past_due',
-      }),
-      ...Array.from({ length: 5 }, (_, i) => site(`f${i}`, 10 + i)),
-    ];
-    const targets = computeSitePlans(sites, pro, { autoFill: 'all' });
-    expect(flaggedIds(targets).sort()).toEqual(
-      ['sub1', 'sub2', 'f2', 'f3', 'f4'].sort(),
-    );
-    const t = byId(targets);
-    // Still billed per site until consolidation runs.
-    expect(t.sub1).toEqual({
-      id: 'sub1',
-      plan: 'PREMIUM',
-      planSource: 'SITE',
-      coveredByAccountPlan: true,
-    });
-    expect(t.f4).toEqual(premiumAccount('f4', true));
-    expect(t.f1).toEqual(free('f1', false));
-    expect(t.f0).toEqual(free('f0', false));
-  });
-
-  it("Pro without autoFill keeps the owner's selection", () => {
-    const sites = Array.from({ length: 8 }, (_, i) =>
-      site(`s${i}`, i + 1, { coveredByAccountPlan: i < 3 }),
-    );
-    const targets = computeSitePlans(sites, pro, { autoFill: 'none' });
-    expect(targets).toEqual(
-      sites.map((s, i) =>
-        i < 3 ? premiumAccount(s.id, true) : free(s.id, false),
-      ),
-    );
-  });
-
-  it('Pro over allowance trims least recently published', () => {
-    const sites = Array.from({ length: 8 }, (_, i) =>
-      site(`s${i}`, i + 1, {
-        plan: 'PREMIUM',
-        planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-      }),
-    );
-    const targets = computeSitePlans(sites, pro, { autoFill: 'all' });
-    expect(targets).toEqual(
-      sites.map((s, i) =>
-        i >= 3 ? premiumAccount(s.id, true) : free(s.id, false),
-      ),
-    );
-  });
-
-  describe('Pro with PREMIUM/ACCOUNT sites left unflagged by Unlimited', () => {
-    const eight = Array.from({ length: 8 }, (_, i) =>
-      site(`s${i}`, i + 1, { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
-    );
-
-    it('keeps the five most recently published whatever autoFill says', () => {
-      const targets = byId(computeSitePlans(eight, pro, { autoFill: 'none' }));
-
-      for (const id of ['s3', 's4', 's5', 's6', 's7']) {
-        expect(targets[id]).toEqual(premiumAccount(id, true));
-      }
-      for (const id of ['s0', 's1', 's2']) {
-        expect(targets[id]).toEqual(free(id, false));
-      }
-    });
-
-    it('never fills a released site', () => {
-      const targets = byId(
-        computeSitePlans(eight, pro, { autoFill: 'none', released: ['s7'] }),
-      );
-
-      expect(targets.s7).toEqual(free('s7', false));
-      for (const id of ['s2', 's3', 's4', 's5', 's6']) {
-        expect(targets[id]).toEqual(premiumAccount(id, true));
-      }
-    });
-
-    it('released also wins over autoFill all', () => {
-      const targets = byId(
-        computeSitePlans(eight, pro, { autoFill: 'all', released: ['s7'] }),
-      );
-
-      expect(targets.s7).toEqual(free('s7', false));
-    });
-  });
-
-  it('orders by createdAt when never published, ties broken by id', () => {
-    const sites = [
-      site('b', 0, { lastPublishedAt: null, createdAt: day(5) }),
-      site('a', 0, { lastPublishedAt: null, createdAt: day(5) }),
-      ...Array.from({ length: 4 }, (_, i) =>
-        site(`s${i}`, 10 + i, {
-          lastPublishedAt: null,
-          createdAt: day(10 + i),
-        }),
-      ),
-    ];
-    const targets = computeSitePlans(sites, pro, { autoFill: 'all' });
-    expect(flaggedIds(targets)).toEqual(['a', 's0', 's1', 's2', 's3']);
-  });
-
-  it('MANUAL sites do not use a Pro slot', () => {
-    const sites = [
-      site('m1', 1, { plan: 'PREMIUM', planSource: 'MANUAL' }),
-      site('m2', 2, { plan: 'PREMIUM', planSource: 'MANUAL' }),
-      ...Array.from({ length: 6 }, (_, i) => site(`f${i}`, 10 + i)),
-    ];
-    const targets = computeSitePlans(sites, pro, { autoFill: 'all' });
-    expect(flaggedIds(targets)).toEqual(['f1', 'f2', 'f3', 'f4', 'f5']);
-    expect(byId(targets).m1).toEqual({
-      id: 'm1',
-      plan: 'PREMIUM',
-      planSource: 'MANUAL',
-      coveredByAccountPlan: false,
-    });
-    expect(byId(targets).f0).toEqual(free('f0', false));
+    expect(computeSitePlans(sites, { status: 'incomplete' })).toEqual([
+      free('a'),
+      free('b'),
+    ]);
   });
 
   it('lapsed account downgrades ACCOUNT sites only', () => {
     const sites = [
-      site('acc', 1, {
-        plan: 'PREMIUM',
-        planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-      }),
-      site('sub', 2, {
+      site('acc', { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
+      site('sub', {
         plan: 'PREMIUM',
         planSource: 'SITE',
         siteSubscriptionStatus: 'active',
       }),
-      site('man', 3, { plan: 'PREMIUM', planSource: 'MANUAL' }),
+      site('man', { plan: 'PREMIUM', planSource: 'MANUAL' }),
     ];
-    const targets = computeSitePlans(
-      sites,
-      { status: 'canceled', siteAllowance: 5 },
-      { autoFill: 'all' },
-    );
-    expect(targets).toEqual([
-      free('acc', true),
-      {
-        id: 'sub',
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        coveredByAccountPlan: false,
-      },
-      {
-        id: 'man',
-        plan: 'PREMIUM',
-        planSource: 'MANUAL',
-        coveredByAccountPlan: false,
-      },
+    expect(computeSitePlans(sites, { status: 'canceled' })).toEqual([
+      free('acc'),
+      { id: 'sub', plan: 'PREMIUM', planSource: 'SITE' },
+      { id: 'man', plan: 'PREMIUM', planSource: 'MANUAL' },
     ]);
   });
 
-  it('canceled site subscription on a covered site becomes ACCOUNT', () => {
+  it('canceled site subscription under an account plan becomes ACCOUNT', () => {
     const [t] = computeSitePlans(
       [
-        site('s', 1, {
+        site('s', {
           plan: 'PREMIUM',
           planSource: 'SITE',
-          coveredByAccountPlan: true,
           siteSubscriptionStatus: 'canceled',
         }),
       ],
-      pro,
-      { autoFill: 'none' },
+      live,
     );
-    expect(t).toEqual(premiumAccount('s', true));
+    expect(t).toEqual(premiumAccount('s'));
   });
 });
 
@@ -400,12 +176,9 @@ function dbSite(id: string, overrides: Record<string, unknown> = {}) {
     id,
     plan: 'FREE',
     planSource: null,
-    coveredByAccountPlan: false,
-    createdAt: day(1),
     customDomain: null,
     storageAllowanceBytes: null,
     subscription: null,
-    publishes: [],
     ...overrides,
   };
 }
@@ -429,12 +202,10 @@ describe('reconcileUserSitePlans', () => {
       dbSite('acc', {
         plan: 'PREMIUM',
         planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
       }),
     ] as any);
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'canceled',
-      siteAllowance: 5,
     } as any);
 
     const { changed } = await reconcileUserSitePlans('user-1');
@@ -474,14 +245,12 @@ describe('reconcileUserSitePlans', () => {
         dbSite('acc', {
           plan: 'PREMIUM',
           planSource: 'ACCOUNT',
-          coveredByAccountPlan: true,
           customDomain: 'notes.example.com',
         }),
       ];
     }) as any);
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'canceled',
-      siteAllowance: 5,
     } as any);
     vi.mocked(prisma.site.updateMany).mockImplementation((async () => {
       order.push('write');
@@ -510,22 +279,6 @@ describe('reconcileUserSitePlans', () => {
     ).toMatch(/"AccountSubscription" WHERE user_id = .* FOR UPDATE/);
     vi.mocked(prisma.$transaction).mockImplementation((async (fn: any) =>
       fn(prisma)) as any);
-  });
-
-  it('passes released through to the computation', async () => {
-    vi.mocked(prisma.site.findMany).mockResolvedValue([
-      dbSite('gone', { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
-    ] as any);
-    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
-      status: 'active',
-      siteAllowance: 5,
-    } as any);
-
-    const { changed } = await reconcileUserSitePlans('user-1', {
-      released: ['gone'],
-    });
-
-    expect(changed).toEqual([free('gone', false)]);
   });
 
   it("only loads the user's non-temporary sites", async () => {
@@ -579,29 +332,24 @@ describe('reconcileUserSitePlans', () => {
     expect(changed).toEqual([]);
   });
 
-  it('uses the latest publish for recency', async () => {
-    // Pro with one free slot and autoFill 'all': the more recently published
-    // site wins, even though the other was created later.
+  it('covers every site under an Ultra plan', async () => {
     vi.mocked(prisma.site.findMany).mockResolvedValue([
-      dbSite('old', { createdAt: day(5), publishes: [{ startedAt: day(6) }] }),
-      dbSite('new', { createdAt: day(1), publishes: [{ startedAt: day(9) }] }),
+      dbSite('a'),
+      dbSite('b'),
+      dbSite('c', { plan: 'PREMIUM', planSource: 'MANUAL' }),
     ] as any);
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'active',
-      siteAllowance: 1,
     } as any);
 
-    await reconcileUserSitePlans('user-1', { autoFill: 'all' });
+    const { changed } = await reconcileUserSitePlans('user-1');
 
-    expect(prisma.site.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.site.updateMany).toHaveBeenCalledTimes(2);
     expect(prisma.site.updateMany).toHaveBeenCalledWith({
-      where: { id: 'new', plan: 'FREE', planSource: null },
-      data: {
-        plan: 'PREMIUM',
-        planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-      },
+      where: { id: 'a', plan: 'FREE', planSource: null },
+      data: { plan: 'PREMIUM', planSource: 'ACCOUNT' },
     });
+    expect(changed).toEqual([premiumAccount('a'), premiumAccount('b')]);
   });
 });
 
@@ -717,12 +465,11 @@ describe('reconcileAfterSiteChange', () => {
     vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 } as any);
   });
 
-  it('puts a new site on a live Pro with 4 covered sites on the account plan', async () => {
+  it('puts a new site on the account plan', async () => {
     const covered = ['a', 'b', 'c', 'd'].map((id) =>
       dbSite(id, {
         plan: 'PREMIUM',
         planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
       }),
     );
     vi.mocked(prisma.site.findMany).mockResolvedValue([
@@ -731,7 +478,6 @@ describe('reconcileAfterSiteChange', () => {
     ] as any);
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'active',
-      siteAllowance: 5,
     } as any);
 
     await reconcileAfterSiteChange('user-1', 'new');
@@ -742,7 +488,6 @@ describe('reconcileAfterSiteChange', () => {
       data: {
         plan: 'PREMIUM',
         planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
       },
     });
   });
@@ -759,7 +504,6 @@ describe('reconcileAfterSiteChange', () => {
   it('logs and swallows reconciler errors', async () => {
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'active',
-      siteAllowance: 5,
     } as any);
     vi.mocked(prisma.site.findMany).mockRejectedValue(new Error('db down'));
 

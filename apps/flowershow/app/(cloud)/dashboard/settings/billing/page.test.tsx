@@ -30,7 +30,7 @@ describe('account billing page', () => {
 
   it('loads the plan when enabled', async () => {
     enabled.mockReturnValue(true);
-    query.mockResolvedValue({ sites: [] });
+    query.mockResolvedValue({ siteCount: 0 });
     await BillingPage();
     expect(query).toHaveBeenCalled();
   });

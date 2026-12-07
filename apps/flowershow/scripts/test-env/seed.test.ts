@@ -28,9 +28,13 @@ describe('TEST_ENV_USERS', () => {
     }
   });
 
-  it('seeds Pro at its allowance, so the picker starts full', () => {
-    const pro = TEST_ENV_USERS.find((u) => u.username === 'te-pro')!;
-    const covered = pro.sites.filter((s) => s.coveredByAccountPlan).length;
-    expect(covered).toBe(pro.account!.siteAllowance);
+  it('seeds Ultra with more than five sites, plus the special cases', () => {
+    const ultra = TEST_ENV_USERS.find((u) => u.username === 'te-ultra')!;
+    expect(ultra.account?.plan).toBe('ULTRA');
+    const covered = ultra.sites.filter((s) => s.planSource === 'ACCOUNT');
+    expect(covered.length).toBeGreaterThan(5);
+    expect(covered.some((s) => s.customDomain)).toBe(true);
+    expect(ultra.sites.some((s) => s.siteSubscription)).toBe(true);
+    expect(ultra.sites.some((s) => s.planSource === 'MANUAL')).toBe(true);
   });
 });

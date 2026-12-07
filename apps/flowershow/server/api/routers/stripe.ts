@@ -1,30 +1,22 @@
-import {
-  canAdminSite,
-  isSiteOwner,
-  siteAuthzSelect,
-} from '@/lib/site-authz';
 import type { AccountPlan } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { env } from '@/env.mjs';
+import { getOrCreateStripeCustomer } from '@/lib/account-billing';
 import {
-  consolidateSiteSubscriptions,
-  getOrCreateStripeCustomer,
-} from '@/lib/account-billing';
-import {
-  ACCOUNT_PLAN_SITE_ALLOWANCE,
+  ACCOUNT_PLAN_VISIT_ALLOWANCE,
   ACCOUNT_PORTAL_CONFIG_IDS,
   accountPlansEnabled,
   accountPriceId,
   type BillingInterval,
   isCoveringAccountStatus,
   isLiveSiteStatus,
-  isManualSite,
+  premiumPriceId,
   premiumPriceIds,
   stripeMode,
 } from '@/lib/account-plans';
 import { log, SeverityNumber } from '@/lib/otel-logger';
-import { reconcileUserSitePlans } from '@/lib/site-plans';
+import { canAdminSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
 import { FLOWERSHOW_PLATFORM, stripe } from '@/lib/stripe';
 import type { BundleTierId } from '@/lib/stripe-plans';
 import { BUNDLE_TIERS, getBundleTierId } from '@/lib/stripe-plans';
@@ -210,7 +202,7 @@ export const stripeRouter = createTRPCRouter({
 
       const checkoutSession = await stripe.checkout.sessions.create({
         client_reference_id: input.siteId,
-        customer_email: site.user?.email!,
+        customer_email: site.user?.email ?? undefined,
         mode: 'subscription',
         payment_method_types: ['card'],
         line_items: [
@@ -243,12 +235,12 @@ export const stripeRouter = createTRPCRouter({
       return { url: checkoutSession.url };
     }),
 
-  // Account-level plan (Pro / Unlimited). Dark until accountPlansEnabled().
+  // Account-level plan (Unlimited / Ultra). Dark until accountPlansEnabled().
   // The client sends { plan, interval }, never a price id.
   createAccountCheckoutSession: protectedProcedure
     .input(
       z.object({
-        plan: z.enum(['PRO', 'UNLIMITED']),
+        plan: z.enum(['UNLIMITED', 'ULTRA']),
         interval: z.enum(['month', 'year']),
       }),
     )
@@ -320,25 +312,13 @@ export const stripeRouter = createTRPCRouter({
   // live from Stripe; the credit is the customer's balance (negative = credit).
   getAccountPlan: protectedProcedure.query(async ({ ctx }) => {
     const userId = ctx.session.user.id;
-    const [account, user, sites] = await Promise.all([
+    const [account, user, siteCount] = await Promise.all([
       ctx.db.accountSubscription.findUnique({ where: { userId } }),
       ctx.db.user.findUnique({
         where: { id: userId },
         select: { stripeCustomerId: true },
       }),
-      ctx.db.site.findMany({
-        where: { userId, isTemporary: false },
-        orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          projectName: true,
-          plan: true,
-          planSource: true,
-          coveredByAccountPlan: true,
-          customDomain: true,
-          subscription: { select: { status: true } },
-        },
-      }),
+      ctx.db.site.count({ where: { userId, isTemporary: false } }),
     ]);
 
     const priceFor = async (plan: AccountPlan, interval: BillingInterval) => {
@@ -348,12 +328,12 @@ export const stripeRouter = createTRPCRouter({
         : null;
       return priceId ? getPriceAmount(priceId) : null;
     };
-    const [proMonth, proYear, unlMonth, unlYear, creditBalanceCents] =
+    const [unlMonth, unlYear, ultraMonth, ultraYear, creditBalanceCents] =
       await Promise.all([
-        priceFor('PRO', 'month'),
-        priceFor('PRO', 'year'),
         priceFor('UNLIMITED', 'month'),
         priceFor('UNLIMITED', 'year'),
+        priceFor('ULTRA', 'month'),
+        priceFor('ULTRA', 'year'),
         (async () => {
           if (!user?.stripeCustomerId) return 0;
           try {
@@ -380,125 +360,15 @@ export const stripeRouter = createTRPCRouter({
       live: !!account && isLiveSiteStatus(account.status),
       cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
       currentPeriodEnd: account?.currentPeriodEnd ?? null,
-      siteAllowance: account?.siteAllowance ?? null,
-      // The Pro allowance, for the no-plan card (independent of any account row).
-      proSiteAllowance: ACCOUNT_PLAN_SITE_ALLOWANCE.PRO,
+      visitAllowance: ACCOUNT_PLAN_VISIT_ALLOWANCE,
       creditBalanceCents,
       prices: {
-        PRO: { month: proMonth, year: proYear },
         UNLIMITED: { month: unlMonth, year: unlYear },
+        ULTRA: { month: ultraMonth, year: ultraYear },
       },
-      sites: sites.map((site) => ({
-        id: site.id,
-        projectName: site.projectName,
-        plan: site.plan,
-        planSource: site.planSource,
-        covered: site.coveredByAccountPlan || site.planSource === 'ACCOUNT',
-        hasCustomDomain: !!site.customDomain,
-        hasSiteSubscription:
-          !!site.subscription && isLiveSiteStatus(site.subscription.status),
-      })),
+      siteCount,
     };
   }),
-
-  // Cover or uncover one site with the account plan. Owner only.
-  setSiteCovered: protectedProcedure
-    .input(z.object({ siteId: z.string(), covered: z.boolean() }))
-    .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
-
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: {
-          id: true,
-          userId: true,
-          plan: true,
-          planSource: true,
-          subscription: { select: { status: true } },
-        },
-      });
-      if (!site) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
-      }
-      if (!isSiteOwner(userId, site)) {
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized' });
-      }
-
-      const account = accountPlansEnabled()
-        ? await ctx.db.accountSubscription.findUnique({ where: { userId } })
-        : null;
-      // Unlimited covers every site; there is nothing to pick.
-      if (
-        !account ||
-        account.plan !== 'PRO' ||
-        !isCoveringAccountStatus(account.status)
-      ) {
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'You need an active Pro plan to cover sites.',
-        });
-      }
-
-      if (isManualSite(site)) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'This site was granted Premium by Flowershow.',
-        });
-      }
-
-      // Lock the account row so concurrent covers count and write one at a
-      // time; otherwise two could both pass the check and the reconciler's
-      // trim would drop some other site to Free.
-      await ctx.db.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "AccountSubscription" WHERE user_id = ${userId} FOR UPDATE`;
-        if (input.covered) {
-          const allowance = ACCOUNT_PLAN_SITE_ALLOWANCE[account.plan];
-          if (allowance !== null) {
-            const used = await tx.site.count({
-              where: {
-                userId,
-                isTemporary: false,
-                coveredByAccountPlan: true,
-                NOT: { id: site.id },
-              },
-            });
-            if (used >= allowance) {
-              throw new TRPCError({
-                code: 'CONFLICT',
-                message: `All ${allowance} sites on your Pro plan are in use. Remove one first.`,
-              });
-            }
-          }
-        }
-
-        // Clear the flag before reconciling, and tell the reconciler the site
-        // was released, or its stateless trim would refill the freed slot.
-        await tx.site.update({
-          where: { id: site.id },
-          data: { coveredByAccountPlan: input.covered },
-        });
-      });
-      if (input.covered) {
-        await reconcileUserSitePlans(userId);
-        // Only active or trialing plans consolidate (an incomplete plan must
-        // never cancel subscriptions someone is paying for).
-        if (
-          site.subscription &&
-          isLiveSiteStatus(site.subscription.status) &&
-          (account.status === 'active' || account.status === 'trialing')
-        ) {
-          await consolidateSiteSubscriptions({
-            userId,
-            stripeCustomerId: account.stripeCustomerId,
-            stripeSubscriptionId: account.stripeSubscriptionId,
-          });
-        }
-      } else {
-        await reconcileUserSitePlans(userId, { released: [site.id] });
-      }
-
-      return { covered: input.covered };
-    }),
 
   getAccountBillingPortal: protectedProcedure.mutation(async ({ ctx }) => {
     const user = await ctx.db.user.findUnique({
@@ -529,9 +399,13 @@ export const stripeRouter = createTRPCRouter({
       where: { status: 'active', site: { userId: ctx.session.user.id } },
     });
 
+    const priceIds = {
+      month: premiumPriceId('month'),
+      year: premiumPriceId('year'),
+    };
     const [monthPrice, yearPrice, tierPercents] = await Promise.all([
-      getPriceAmount(env.NEXT_PUBLIC_STRIPE_PREMIUM_MONTHLY_PRICE_ID),
-      getPriceAmount(env.NEXT_PUBLIC_STRIPE_PREMIUM_YEARLY_PRICE_ID),
+      getPriceAmount(priceIds.month),
+      getPriceAmount(priceIds.year),
       Promise.all(BUNDLE_TIERS.map((tier) => getTierPercentOff(tier.id))),
     ]);
 
@@ -551,6 +425,8 @@ export const stripeRouter = createTRPCRouter({
     return {
       activeSiteCount,
       prices: { month: monthPrice, year: yearPrice },
+      // The Premium prices to check out with (the client never reads env ids).
+      priceIds,
       tiers,
       nextSiteDiscountPercent,
     };

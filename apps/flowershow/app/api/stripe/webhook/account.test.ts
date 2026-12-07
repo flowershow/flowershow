@@ -75,8 +75,8 @@ vi.mock('@/lib/otel-logger', () => ({
   SeverityNumber: { INFO: 9, WARN: 13, ERROR: 17 },
 }));
 
-import { ACCOUNT_PRICE_IDS } from '@/lib/account-plans';
 import { consolidateSiteSubscriptions } from '@/lib/account-billing';
+import { ACCOUNT_PRICE_IDS } from '@/lib/account-plans';
 import { sendEmail } from '@/lib/email';
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import { stripe } from '@/lib/stripe';
@@ -89,7 +89,7 @@ import { POST } from './route';
 const db = prisma as unknown as FakeBillingDb;
 
 const UNLIMITED_PRICE = 'price_unlimited_month_test';
-const PRO_PRICE = 'price_pro_month_test';
+const ULTRA_PRICE = 'price_ultra_month_test';
 
 function fixture(name: string): any {
   return JSON.parse(
@@ -137,7 +137,6 @@ function site(id: string, overrides: Record<string, unknown> = {}) {
     isTemporary: false,
     plan: 'FREE',
     planSource: null,
-    coveredByAccountPlan: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     customDomain: null,
     storageAllowanceBytes: null,
@@ -159,7 +158,6 @@ function accountRow(overrides: Record<string, unknown> = {}) {
     stripePriceId: UNLIMITED_PRICE,
     plan: 'UNLIMITED',
     interval: 'month',
-    siteAllowance: null,
     status: 'active',
     currentPeriodStart: new Date('2030-01-01T00:00:00Z'),
     currentPeriodEnd: new Date('2030-02-01T00:00:00Z'),
@@ -168,29 +166,22 @@ function accountRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-// A subscription whose slots were already filled once.
-const STAMPED_METADATA = {
-  platform: 'flowershow',
-  kind: 'account',
-  userId: USER.id,
-  sitesAutoFilledAt: '1893456000',
-};
-
 const sitesOf = (): Record<string, any> =>
   Object.fromEntries(db.snapshot().sites.map((s) => [s.id, s]));
 const accountOf = () => db.snapshot().accountSubscriptions[0];
 
+const shippedIds = structuredClone(ACCOUNT_PRICE_IDS.test);
+
 beforeEach(() => {
   vi.clearAllMocks();
   ACCOUNT_PRICE_IDS.test.UNLIMITED.month = UNLIMITED_PRICE;
-  ACCOUNT_PRICE_IDS.test.PRO.month = PRO_PRICE;
+  ACCOUNT_PRICE_IDS.test.ULTRA.month = ULTRA_PRICE;
   db.seed({ users: [{ ...USER }] });
   mockRetrieve();
 });
 
 afterEach(() => {
-  ACCOUNT_PRICE_IDS.test.UNLIMITED.month = null;
-  ACCOUNT_PRICE_IDS.test.PRO.month = null;
+  Object.assign(ACCOUNT_PRICE_IDS.test, structuredClone(shippedIds));
 });
 
 describe('account subscription webhooks', () => {
@@ -210,7 +201,6 @@ describe('account subscription webhooks', () => {
       stripePriceId: UNLIMITED_PRICE,
       plan: 'UNLIMITED',
       interval: 'month',
-      siteAllowance: null,
       status: 'active',
       cancelAtPeriodEnd: false,
       currentPeriodStart: new Date(1893456000 * 1000),
@@ -330,76 +320,55 @@ describe('account subscription webhooks', () => {
     expect(sendTransactionalEmail).not.toHaveBeenCalled();
   });
 
-  it('plan change Unlimited to Pro trims to five', async () => {
-    // Unlimited never writes the flags, so all eight are unflagged. site-0 was
-    // published longest ago, site-7 most recently.
+  it('plan change Unlimited to Ultra keeps every site Premium', async () => {
     db.seed({
       users: [{ ...USER }],
       accountSubscriptions: [accountRow()],
-      sites: Array.from({ length: 8 }, (_, i) =>
-        accountSite(`site-${i}`, {
-          publishes: [{ startedAt: new Date(Date.UTC(2026, 0, i + 1)) }],
-        }),
-      ),
+      sites: Array.from({ length: 8 }, (_, i) => accountSite(`site-${i}`)),
     });
-    mockRetrieve(withPrice(PRO_PRICE));
+    mockRetrieve(withPrice(ULTRA_PRICE));
+    db.site.updateMany.mockClear();
 
     await fire(fixture('account-subscription-updated-plan-change'));
 
     expect(accountOf()).toMatchObject({
-      plan: 'PRO',
-      siteAllowance: 5,
-      stripePriceId: PRO_PRICE,
+      plan: 'ULTRA',
+      stripePriceId: ULTRA_PRICE,
     });
-    const sites = sitesOf();
-    const covered = Object.values(sites)
-      .filter((s) => s.plan === 'PREMIUM' && s.planSource === 'ACCOUNT')
-      .map((s) => s.id)
-      .sort();
-    expect(covered).toEqual(['site-3', 'site-4', 'site-5', 'site-6', 'site-7']);
-    expect(sites['site-0']).toMatchObject({ plan: 'FREE', planSource: null });
+    for (const s of Object.values(sitesOf())) {
+      expect(s).toMatchObject({ plan: 'PREMIUM', planSource: 'ACCOUNT' });
+    }
+    expect(db.site.updateMany).not.toHaveBeenCalled();
   });
 
-  it('plan change retried after a failed reconcile leaves exactly five', async () => {
-    // Most recent first, so the writes that land before the failure are fills.
+  it('Ultra covers every site, keeping per-site and manual sites as they are', async () => {
     db.seed({
       users: [{ ...USER }],
-      accountSubscriptions: [accountRow()],
-      sites: Array.from({ length: 8 }, (_, i) =>
-        accountSite(`site-${7 - i}`, {
-          publishes: [{ startedAt: new Date(Date.UTC(2026, 0, 8 - i)) }],
-        }),
-      ),
+      subscriptions: [
+        { siteId: 'site-sub', status: 'active', stripeSubscriptionId: 'sub_s' },
+      ],
+      sites: [
+        ...Array.from({ length: 7 }, (_, i) => site(`site-${i}`)),
+        site('site-sub', { plan: 'PREMIUM', planSource: 'SITE' }),
+        site('manual', { plan: 'PREMIUM', planSource: 'MANUAL' }),
+      ],
     });
-    mockRetrieve(withPrice(PRO_PRICE));
-    const event = fixture('account-subscription-updated-plan-change');
-    const write = db.site.updateMany.getMockImplementation()!;
-    db.site.updateMany
-      .mockImplementationOnce(write)
-      .mockImplementationOnce(write)
-      .mockImplementationOnce(async () => {
-        throw new Error('db blip');
-      });
+    mockRetrieve(withPrice(ULTRA_PRICE));
 
-    const failed = await fire(event);
-    expect(failed.status).toBe(500);
-    expect(accountOf()).toMatchObject({ plan: 'PRO' });
+    await fire(fixture('account-checkout-completed'));
 
-    const retried = await fire(event);
-
-    expect(retried.status).toBe(200);
+    expect(accountOf()).toMatchObject({ plan: 'ULTRA', status: 'active' });
     const sites = sitesOf();
-    const covered = Object.values(sites)
-      .filter((s) => s.plan === 'PREMIUM' && s.planSource === 'ACCOUNT')
-      .map((s) => s.id)
-      .sort();
-    expect(covered).toEqual(['site-3', 'site-4', 'site-5', 'site-6', 'site-7']);
-    for (const id of covered) {
-      expect(sites[id].coveredByAccountPlan).toBe(true);
+    for (let i = 0; i < 7; i++) {
+      expect(sites[`site-${i}`]).toMatchObject({
+        plan: 'PREMIUM',
+        planSource: 'ACCOUNT',
+      });
     }
-    for (const id of ['site-0', 'site-1', 'site-2']) {
-      expect(sites[id]).toMatchObject({ plan: 'FREE', planSource: null });
-    }
+    // Consolidation (mocked here) moves the per-site subscription over.
+    expect(sites['site-sub']).toMatchObject({ planSource: 'SITE' });
+    expect(sites.manual).toMatchObject({ planSource: 'MANUAL' });
+    expect(consolidateSiteSubscriptions).toHaveBeenCalledTimes(1);
   });
 
   it('stale event for an old subscription is ignored', async () => {
@@ -440,93 +409,54 @@ describe('account subscription webhooks', () => {
     expect(consolidateSiteSubscriptions).not.toHaveBeenCalled();
   });
 
-  it('first activation after incomplete fills the Pro slots', async () => {
+  it('first activation after incomplete covers every site', async () => {
     db.seed({
       users: [{ ...USER }],
       sites: [site('a'), site('b')],
     });
-    mockRetrieve({ status: 'incomplete', ...withPrice(PRO_PRICE) });
+    mockRetrieve({ status: 'incomplete', ...withPrice(ULTRA_PRICE) });
     await fire(fixture('account-subscription-created'));
+    expect(sitesOf().a).toMatchObject({ plan: 'FREE' });
 
-    mockRetrieve({ status: 'active', ...withPrice(PRO_PRICE) });
+    mockRetrieve({ status: 'active', ...withPrice(ULTRA_PRICE) });
     await fire(fixture('account-checkout-completed'));
 
     expect(sitesOf().a).toMatchObject({
       plan: 'PREMIUM',
       planSource: 'ACCOUNT',
-      coveredByAccountPlan: true,
     });
     expect(sitesOf().b).toMatchObject({
       plan: 'PREMIUM',
       planSource: 'ACCOUNT',
-      coveredByAccountPlan: true,
     });
     expect(consolidateSiteSubscriptions).toHaveBeenCalledTimes(1);
   });
 
-  it('a routine update does not refill a slot the owner emptied', async () => {
+  it('a reconcile that failed partway covers every site on retry', async () => {
     db.seed({
       users: [{ ...USER }],
-      accountSubscriptions: [
-        accountRow({
-          plan: 'PRO',
-          siteAllowance: 5,
-          stripePriceId: PRO_PRICE,
-        }),
-      ],
-      sites: [accountSite('a', { coveredByAccountPlan: true }), site('b')],
+      sites: Array.from({ length: 7 }, (_, i) => site(`site-${i}`)),
     });
-    mockRetrieve({ ...withPrice(PRO_PRICE), metadata: STAMPED_METADATA });
-
-    await fire(fixture('account-subscription-updated-plan-change'));
-
-    expect(sitesOf().b).toMatchObject({
-      plan: 'FREE',
-      coveredByAccountPlan: false,
-    });
-    expect(stripe.subscriptions.update).not.toHaveBeenCalled();
-  });
-
-  it('a first activation that failed to reconcile fills the slots on retry', async () => {
-    db.seed({
-      users: [{ ...USER }],
-      sites: Array.from({ length: 7 }, (_, i) =>
-        site(`site-${i}`, {
-          publishes: [{ startedAt: new Date(Date.UTC(2026, 0, i + 1)) }],
-        }),
-      ),
-    });
-    mockRetrieve(withPrice(PRO_PRICE));
+    mockRetrieve(withPrice(ULTRA_PRICE));
     const event = fixture('account-checkout-completed');
-    db.site.updateMany.mockImplementationOnce(async () => {
-      throw new Error('db blip');
-    });
+    const write = db.site.updateMany.getMockImplementation()!;
+    db.site.updateMany
+      .mockImplementationOnce(write)
+      .mockImplementationOnce(async () => {
+        throw new Error('db blip');
+      });
 
     const failed = await fire(event);
-
     expect(failed.status).toBe(500);
-    expect(accountOf()).toMatchObject({ plan: 'PRO', status: 'active' });
-    expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+    expect(accountOf()).toMatchObject({ plan: 'ULTRA', status: 'active' });
 
     const retried = await fire(event);
 
     expect(retried.status).toBe(200);
-    const covered = Object.values(sitesOf()).filter(
-      (s) => s.coveredByAccountPlan,
-    );
-    expect(covered).toHaveLength(5);
-    expect(stripe.subscriptions.update).toHaveBeenCalledTimes(1);
-    expect(stripe.subscriptions.update).toHaveBeenCalledWith('sub_acct_1', {
-      metadata: { sitesAutoFilledAt: expect.stringMatching(/^\d+$/) },
-    });
-  });
-
-  it('does not stamp a subscription that is not covering', async () => {
-    db.seed({ users: [{ ...USER }], sites: [site('a')] });
-    mockRetrieve({ status: 'incomplete', ...withPrice(PRO_PRICE) });
-
-    await fire(fixture('account-subscription-created'));
-
+    for (const s of Object.values(sitesOf())) {
+      expect(s).toMatchObject({ plan: 'PREMIUM', planSource: 'ACCOUNT' });
+    }
+    // Nothing is stamped on the Stripe subscription any more.
     expect(stripe.subscriptions.update).not.toHaveBeenCalled();
   });
 
@@ -638,7 +568,7 @@ describe('account subscription webhooks', () => {
       items: {
         data: [
           { price: { id: 'price_addon', recurring: { interval: 'month' } } },
-          ...withPrice(PRO_PRICE).items.data,
+          ...withPrice(ULTRA_PRICE).items.data,
         ],
       },
     });
@@ -647,9 +577,8 @@ describe('account subscription webhooks', () => {
 
     expect(res.status).toBe(200);
     expect(accountOf()).toMatchObject({
-      plan: 'PRO',
-      siteAllowance: 5,
-      stripePriceId: PRO_PRICE,
+      plan: 'ULTRA',
+      stripePriceId: ULTRA_PRICE,
     });
   });
 

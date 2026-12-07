@@ -6,7 +6,7 @@
  * USAGE (from apps/flowershow, with `pnpm dev` running on a Stripe test key
  * and `stripe listen --forward-to localhost:3000/api/stripe/webhook`):
  *   npx tsx --env-file=.env scripts/test-env/login.ts te-buyer
- *   npx tsx scripts/test-env/checkout.ts te-buyer Pro
+ *   npx tsx scripts/test-env/checkout.ts te-buyer Ultra
  *   # -> test-results/test-env/checkout-*.png
  */
 import fs from 'node:fs';
@@ -26,9 +26,9 @@ async function shot(page: Page, name: string) {
 }
 
 async function main() {
-  const [username, plan = 'Pro'] = process.argv.slice(2);
+  const [username, plan = 'Ultra'] = process.argv.slice(2);
   if (!username)
-    throw new Error('Usage: checkout.ts <username> [Pro|Unlimited]');
+    throw new Error('Usage: checkout.ts <username> [Unlimited|Ultra]');
   const state = path.join(OUT_DIR, 'auth', `${username}.json`);
   if (!fs.existsSync(state)) {
     throw new Error(`No ${state}; run login.ts ${username} first.`);
@@ -87,7 +87,7 @@ async function main() {
     await page.waitForURL(/flowershow\.local/, { timeout: 90_000 });
     // The page refreshes itself until the webhook has landed.
     await page
-      .getByText(new RegExp(`${plan}`, 'i'))
+      .getByText(new RegExp(`^${plan}: all`, 'i'))
       .first()
       .waitFor({ timeout: 60_000 });
     await page.waitForLoadState('networkidle');
