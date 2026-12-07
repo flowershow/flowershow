@@ -75,6 +75,9 @@ test('members-role-picker', async ({ page, context }) => {
     page.getByRole('combobox', { name: /^Role for / }).first(),
   ).toBeVisible();
   await declineCookies(page);
+  // The site switcher and the Published line load after the page.
+  await expect(page.getByText('Loading...')).toHaveCount(0);
+  await expect(page.getByText(/^Published /)).toBeVisible();
   await page.waitForLoadState('networkidle');
   await page.screenshot({ path: `${OUT}/members-role-picker.png` });
 });
