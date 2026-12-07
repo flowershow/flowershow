@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { SiteOwnerStatusSchema, SuccessResponseSchema } from '../schemas.js';
 
 /**
- * Owner sign-in on site pages (redirect handshake). On a site host the browser
- * uses `/_flowershow/owner/{signin,callback,me,signout}`, which the middleware
- * maps to these routes with the host's own site id.
+ * Sign-in on site pages (redirect handshake), for every role. On a site host
+ * the browser uses `/_flowershow/site/{signin,callback,me,signout}` (the older
+ * `/_flowershow/owner/*` paths route identically), which the middleware maps
+ * to these routes with the host's own site id. The site cookie only identifies
+ * the account; what it may do is decided on each request from its current role.
  */
 export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
   const SiteOwnerStatus = registry.register(
@@ -23,20 +25,41 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
       .optional()
       .describe('Relative path on the site to come back to'),
   });
+  const state = z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{16,64}$/)
+    .describe(
+      'One-time value from `/_flowershow/site/signin`, also held in the host-only `__Host-fs_site_state` cookie (10 minutes) on the host where sign-in started',
+    );
 
   registry.registerPath({
     method: 'get',
     path: '/api/sites/id/{siteId}/owner/authorize',
     operationId: 'authorizeSiteOwner',
-    summary: 'Start owner sign-in on a site (cloud host)',
+    summary: 'Start sign-in on a site (cloud host)',
     description:
-      'Checks the account session and that the user can manage the site (the owner, or an editor on a Premium site), then redirects to `<site origin>/_flowershow/owner/callback` with a one-time code (single use, 60 seconds). Not signed in: redirects to login and back. `return` is reduced to a relative path.',
+      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds) and the `state`. Any signed-in account gets a code: the resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is one of the site’s own hosts, else the site’s own origin. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
     tags: ['Site Access'],
     security: [{ sessionCookie: [] }],
-    request: { params: siteParams, query: returnQuery },
+    request: {
+      params: siteParams,
+      query: returnQuery.extend({
+        state: state.optional(),
+        host: z
+          .string()
+          .optional()
+          .describe(
+            'The site host where sign-in started; used only when it is one of the site’s own hosts',
+          ),
+      }),
+    },
     responses: {
-      '302': { description: 'Redirect to the site callback, or to login' },
-      '403': { description: 'Signed in but cannot manage this site (not the owner, or an editor on a site whose Premium has lapsed)' },
+      '302': {
+        description:
+          'Redirect to the site callback, to the site signin (no valid state), or to login',
+      },
+      '403': { description: 'Signed in, but the site does not exist' },
+      '404': { description: 'The site has no address to sign in to' },
     },
   });
 
@@ -44,19 +67,20 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     method: 'get',
     path: '/api/sites/id/{siteId}/owner/callback',
     operationId: 'siteOwnerCallback',
-    summary: 'Finish owner sign-in (site host)',
+    summary: 'Finish sign-in (site host)',
     description:
-      'Redeems the one-time code and sets the host-only, HttpOnly `__Host-fs_site_owner` cookie (7 days), then redirects to `return`. Only on the site’s own host.',
+      'Requires `state` to match the state cookie set by `/_flowershow/site/signin` on this host, redeems the one-time code, sets the host-only, HttpOnly `__Host-fs_site_owner` cookie (7 days; identity only), clears the state cookie, then redirects to `return`. Only on the site’s own host.',
     tags: ['Site Access'],
     security: [],
     request: {
       params: siteParams,
-      query: returnQuery.extend({ code: z.string() }),
+      query: returnQuery.extend({ code: z.string(), state }),
     },
     responses: {
       '303': { description: 'Signed in; redirect to the return path' },
       '400': {
-        description: 'Code expired, used, for another site, or wrong host',
+        description:
+          'State missing or mismatched, code expired, used, for another site, or wrong host',
       },
     },
   });
@@ -65,15 +89,15 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     method: 'get',
     path: '/api/sites/id/{siteId}/owner/me',
     operationId: 'getSiteOwnerStatus',
-    summary: 'Can the viewer manage this site (owner or editor)?',
+    summary: 'The viewer’s role on this site',
     description:
-      'Reads the site owner cookie, which owners and editors on a Premium site both hold; `isOwner` means the viewer can manage the site. Never cached (`Cache-Control: private, no-store`).',
+      'Reads the site cookie and derives the role now. `role` is null for anonymous visitors, non-members and lapsed members; `isOwner` means the viewer can moderate (owner, admin or editor); `canComment` means commenter and up. Never cached (`Cache-Control: private, no-store`).',
     tags: ['Site Access'],
     security: [{ siteOwnerCookie: [] }, {}],
     request: { params: siteParams },
     responses: {
       '200': {
-        description: 'Owner status',
+        description: 'Viewer status',
         content: { 'application/json': { schema: SiteOwnerStatus } },
       },
     },
@@ -83,8 +107,9 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     method: 'post',
     path: '/api/sites/id/{siteId}/owner/signout',
     operationId: 'siteOwnerSignout',
-    summary: 'Sign out as site owner (site host)',
-    description: 'Clears the site owner cookie on this host.',
+    summary: 'Sign out of the site (site host)',
+    description:
+      'Clears the site cookie on this host. The account session on the cloud host is untouched.',
     tags: ['Site Access'],
     security: [],
     request: { params: siteParams },

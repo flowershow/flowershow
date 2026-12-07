@@ -10,15 +10,26 @@ import { normalizeHost } from '@/lib/site-host';
  * `*.flowershow.me` or custom domains. Instead the owner goes through a
  * redirect handshake (site host -> cloud host -> site host, see
  * `lib/site-owner-code.ts`) and the site host sets its own cookie: a JWT that
- * says "user U may manage site S on host H". It is host-only, HttpOnly, signed
- * with a per-site key that is domain-separated from the password-gate cookie
- * key, and grants manager actions (owner or Premium editor) on that one site
- * only. The role is re-checked on every request, never trusted from the token.
+ * says "user U signed in to site S on host H". Every account can hold one: it
+ * is identity only, and every consumer derives the role per request (never from
+ * the token). It is host-only, HttpOnly, and signed with a per-site key that is
+ * domain-separated from the password-gate cookie key.
  *
  * Edge-safe (used by middleware): no Prisma here.
  */
 
-/** Site-host paths of the handshake. Underscore prefix like `/_login`, `/_og`. */
+/**
+ * Site-host paths of the handshake (every role). Underscore prefix like
+ * `/_login`, `/_og`.
+ */
+export const SITE_PATHS = {
+  signin: '/_flowershow/site/signin',
+  callback: '/_flowershow/site/callback',
+  me: '/_flowershow/site/me',
+  signout: '/_flowershow/site/signout',
+} as const;
+
+/** The original owner-only paths; they route exactly like `SITE_PATHS`. */
 export const OWNER_PATHS = {
   signin: '/_flowershow/owner/signin',
   callback: '/_flowershow/owner/callback',
@@ -27,6 +38,15 @@ export const OWNER_PATHS = {
 } as const;
 
 export const OWNER_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
+
+/**
+ * Sign-in state: `signin` sets a random value in this cookie on the starting
+ * host and sends it through authorize; `callback` only accepts a code whose
+ * `state` matches the cookie, so a callback link opened in a browser that did
+ * not start the flow (login CSRF, session fixation) sets nothing.
+ */
+export const STATE_COOKIE_MAX_AGE = 600; // 10 minutes
+export const STATE_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 
 function isSecureEnv() {
   return (
@@ -51,6 +71,22 @@ export function ownerCookieAttributes(maxAge = OWNER_COOKIE_MAX_AGE) {
     secure: isSecureEnv(),
     sameSite: 'lax' as const,
     path: '/',
+    maxAge,
+  };
+}
+
+/** Host-only like the owner cookie (`__Host-` when secure). */
+export function stateCookieName() {
+  return isSecureEnv() ? '__Host-fs_site_state' : 'fs_site_state';
+}
+
+/** Attributes for setting (and, with maxAge 0, clearing) the state cookie. Never a Domain. */
+export function stateCookieAttributes(maxAge = STATE_COOKIE_MAX_AGE) {
+  return {
+    httpOnly: true as const,
+    secure: isSecureEnv(),
+    sameSite: 'lax' as const,
+    path: '/' as const,
     maxAge,
   };
 }
@@ -108,14 +144,22 @@ export async function verifyOwnerToken(
   }
 }
 
-/** The owner cookie's value from a Cookie header. */
-export function readOwnerCookie(headers: Headers): string | null {
-  const name = ownerCookieName();
+function readCookie(headers: Headers, name: string): string | null {
   for (const part of (headers.get('cookie') ?? '').split(';')) {
     const [key, ...value] = part.trim().split('=');
     if (key === name) return value.join('=') || null;
   }
   return null;
+}
+
+/** The owner cookie's value from a Cookie header. */
+export function readOwnerCookie(headers: Headers): string | null {
+  return readCookie(headers, ownerCookieName());
+}
+
+/** The sign-in state cookie's value from a Cookie header. */
+export function readStateCookie(headers: Headers): string | null {
+  return readCookie(headers, stateCookieName());
 }
 
 /**

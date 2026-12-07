@@ -207,7 +207,11 @@ test('An anonymous visitor is not the owner and is offered owner sign-in', async
   // Owner state is a separate, never-cached request; page HTML stays anonymous.
   const me = await page.request.get(`${basePath}/_flowershow/owner/me`);
   expect(me.status()).toBe(200);
-  expect(await me.json()).toEqual({ isOwner: false });
+  expect(await me.json()).toEqual({
+    isOwner: false,
+    role: null,
+    canComment: false,
+  });
   expect(me.headers()['cache-control']).toBe('private, no-store');
 
   // A forged owner cookie changes nothing.
@@ -216,7 +220,11 @@ test('An anonymous visitor is not the owner and is offered owner sign-in', async
       cookie: 'fs_site_owner=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.forged',
     },
   });
-  expect(await forged.json()).toEqual({ isOwner: false });
+  expect(await forged.json()).toEqual({
+    isOwner: false,
+    role: null,
+    canComment: false,
+  });
 
   // Sign-in hands off to the cloud host; an absolute return URL is dropped.
   const signin = await page.request.get(

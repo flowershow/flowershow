@@ -54,7 +54,7 @@ const BUILT_WITH_ID = 'built-with-button';
 /** How far a downward swipe on the sheet's header must travel to close it. */
 const SWIPE_CLOSE_PX = 60;
 /** Owner sign-in endpoints on the site's own host (flowershow-1pr.15). */
-export const OWNER_ME_PATH = '/_flowershow/owner/me';
+export const OWNER_ME_PATH = '/_flowershow/site/me';
 export const OWNER_SIGNIN_PATH = '/_flowershow/owner/signin';
 export const OWNER_SIGNOUT_PATH = '/_flowershow/owner/signout';
 

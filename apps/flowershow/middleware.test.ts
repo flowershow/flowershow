@@ -228,19 +228,67 @@ describe('withAnonPageCsp (flowershow-ctv)', () => {
 
 describe('siteOwnerRouteIfNeeded — owner sign-in handshake (1pr.15)', () => {
   const site = { id: 'site-1' };
+  const HOST = 'notes-alice.test.localhost';
   const go = (path: string) =>
     siteOwnerRouteIfNeeded(
-      new NextRequest(`http://notes-alice.test.localhost${path}`),
+      new NextRequest(`http://${HOST}${path}`),
       site,
       null,
+      HOST,
     );
 
   it('sends sign-in to the cloud authorize endpoint for this host’s site', () => {
     const res = go('/_flowershow/owner/signin?return=%2Fnotes%2Fdraft');
     expect(res?.status).toBe(302);
-    expect(res?.headers.get('location')).toBe(
-      'http://cloud.test.localhost/api/sites/id/site-1/owner/authorize?return=%2Fnotes%2Fdraft',
+    expect(res?.headers.get('cache-control')).toBe('no-store');
+    const location = new URL(res!.headers.get('location')!);
+    expect(`${location.origin}${location.pathname}`).toBe(
+      'http://cloud.test.localhost/api/sites/id/site-1/owner/authorize',
     );
+    expect(location.searchParams.get('return')).toBe('/notes/draft');
+  });
+
+  it('signin sets a one-time state cookie and sends state and its own host to authorize', () => {
+    const res = go('/_flowershow/site/signin?return=%2Fdocs');
+    const location = res!.headers.get('location')!;
+    const state = new URL(location).searchParams.get('state')!;
+    expect(state).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(location).toContain(
+      `?return=%2Fdocs&state=${state}&host=notes-alice.test.localhost`,
+    );
+    const cookie = res!.headers.get('set-cookie')!;
+    expect(cookie).toMatch(new RegExp(`^fs_site_state=${state};`));
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=lax/i);
+    expect(cookie).toMatch(/Max-Age=600/);
+    expect(cookie).toMatch(/Path=\//);
+    expect(cookie).not.toMatch(/domain=/i);
+    // A fresh state every time.
+    const again = new URL(
+      go('/_flowershow/site/signin')!.headers.get('location')!,
+    ).searchParams.get('state');
+    expect(again).not.toBe(state);
+  });
+
+  it('the /_flowershow/site/* aliases route like the owner paths', () => {
+    const signin = go('/_flowershow/site/signin?return=%2Fa');
+    expect(signin?.status).toBe(302);
+    expect(new URL(signin!.headers.get('location')!).pathname).toBe(
+      '/api/sites/id/site-1/owner/authorize',
+    );
+    const callback = rewriteTarget(
+      go('/_flowershow/site/callback?code=c&state=s&return=%2F'),
+    );
+    expect(callback.pathname).toBe('/api/sites/id/site-1/owner/callback');
+    expect(callback.searchParams.get('code')).toBe('c');
+    expect(callback.searchParams.get('state')).toBe('s');
+    expect(rewriteTarget(go('/_flowershow/site/me')).pathname).toBe(
+      '/api/sites/id/site-1/owner/me',
+    );
+    expect(rewriteTarget(go('/_flowershow/site/signout')).pathname).toBe(
+      '/api/sites/id/site-1/owner/signout',
+    );
+    expect(go('/_flowershow/site')).toBeNull();
   });
 
   it('drops an absolute return URL on sign-in', () => {

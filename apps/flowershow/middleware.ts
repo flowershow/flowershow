@@ -13,7 +13,14 @@ import { oauthEnabled } from './lib/oauth/config';
 import { resolveSiteAlias } from './lib/resolve-site-alias';
 import PostHogClient from './lib/server-posthog';
 import { siteKeyBytes } from './lib/site-hmac-key';
-import { OWNER_PATHS, safeReturnPath } from './lib/site-owner-session';
+import { normalizeHost } from './lib/site-host';
+import {
+  OWNER_PATHS,
+  safeReturnPath,
+  SITE_PATHS,
+  stateCookieAttributes,
+  stateCookieName,
+} from './lib/site-owner-session';
 
 export const config = {
   matcher: [
@@ -245,7 +252,7 @@ export default async function middleware(req: NextRequest) {
       return rewrite(`/api/robots/${hostname}`, req, phBootstrap);
     }
 
-    const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap);
+    const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap, hostname);
     if (ownerRoute) return ownerRoute;
 
     if (pathname === '/_login') {
@@ -306,7 +313,7 @@ export default async function middleware(req: NextRequest) {
   const site = await fetchSite(req, `/api/sites/_domain/${hostname}`);
   if (!site) return rewrite(`/not-found`, req, phBootstrap);
 
-  const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap);
+  const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap, hostname);
   if (ownerRoute) return ownerRoute;
 
   // Per-site login page
@@ -444,38 +451,62 @@ function rewrite(targetPath: string, req: NextRequest, ph?: PHBootstrap) {
   );
 }
 
+/** 16 random bytes, base64url: the one-time sign-in state (matches STATE_PATTERN). */
+function newSignInState(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
 /**
- * Owner sign-in handshake on a site host (flowershow-1pr.15). Served before the
- * password gate so an owner can sign in on a protected site. The site id comes
- * from this host's lookup, never from the request, so a code or cookie can only
- * act for the site this host serves.
+ * Sign-in handshake on a site host, for every role (flowershow-1pr.15, PR 2).
+ * `/_flowershow/site/*` and the original `/_flowershow/owner/*` paths route
+ * identically. Served before the password gate so anyone can sign in on a
+ * restricted site. The site id comes from this host's lookup, never from the
+ * request, so a code or cookie can only act for the site this host serves.
+ * `hostname` is this request's host as the middleware computed it; authorize
+ * sends the callback back here when it is one of the site's hosts, so the state
+ * cookie set here is the one the callback checks.
  */
 export function siteOwnerRouteIfNeeded(
   req: NextRequest,
   site: { id: string },
   ph: PHBootstrap,
+  hostname: string,
 ) {
   const { pathname, search, searchParams } = req.nextUrl;
   const api = `/api/sites/id/${encodeURIComponent(site.id)}/owner`;
-  switch (pathname) {
-    case OWNER_PATHS.signin: {
+  const route = [OWNER_PATHS, SITE_PATHS]
+    .flatMap((paths) => Object.entries(paths))
+    .find(([, path]) => path === pathname)?.[0];
+  switch (route) {
+    case 'signin': {
       const returnPath = safeReturnPath(searchParams.get('return'));
       const secure =
         env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
         env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
       const cloud = `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
+      const state = newSignInState();
       const res = NextResponse.redirect(
-        `${cloud}${api}/authorize?return=${encodeURIComponent(returnPath)}`,
+        `${cloud}${api}/authorize?return=${encodeURIComponent(returnPath)}` +
+          `&state=${state}&host=${encodeURIComponent(normalizeHost(hostname))}`,
         302,
       );
+      res.cookies.set({
+        name: stateCookieName(),
+        value: state,
+        ...stateCookieAttributes(),
+      });
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
-    case OWNER_PATHS.callback:
+    case 'callback':
       return rewrite(`${api}/callback${search}`, req, ph);
-    case OWNER_PATHS.me:
+    case 'me':
       return rewrite(`${api}/me`, req, ph);
-    case OWNER_PATHS.signout:
+    case 'signout':
       return rewrite(`${api}/signout`, req, ph);
     default:
       return null;

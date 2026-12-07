@@ -7,6 +7,11 @@ import {
   isSameOriginRequest,
   ownerCookieName,
   signOwnerToken,
+  SITE_PATHS,
+  STATE_COOKIE_MAX_AGE,
+  STATE_PATTERN,
+  stateCookieAttributes,
+  stateCookieName,
   verifyOwnerToken,
 } from './site-owner-session';
 
@@ -248,5 +253,39 @@ describe('isSameOriginRequest', () => {
       ),
     ).toBe(false);
     expect(isSameOriginRequest(requestWith(null))).toBe(false);
+  });
+});
+
+describe('sign-in state cookie', () => {
+  it('state cookie is host-only, HttpOnly, Lax, 10 minutes, no Domain', () => {
+    expect(STATE_COOKIE_MAX_AGE).toBe(600);
+    expect(stateCookieName()).toBe('fs_site_state');
+    const attrs = stateCookieAttributes();
+    expect(attrs).toEqual({
+      httpOnly: true,
+      secure: false,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 600,
+    });
+    expect(attrs).not.toHaveProperty('domain');
+    expect(stateCookieAttributes(0).maxAge).toBe(0);
+  });
+
+  it('accepts only url-safe state values of 16 to 64 characters', () => {
+    expect(STATE_PATTERN.test('a'.repeat(16))).toBe(true);
+    expect(STATE_PATTERN.test('Ab0_-'.repeat(4))).toBe(true);
+    expect(STATE_PATTERN.test('a'.repeat(15))).toBe(false);
+    expect(STATE_PATTERN.test('a'.repeat(65))).toBe(false);
+    expect(STATE_PATTERN.test(`${'a'.repeat(16)}&x=1`)).toBe(false);
+  });
+
+  it('site paths live under /_flowershow/site/', () => {
+    expect(SITE_PATHS).toEqual({
+      signin: '/_flowershow/site/signin',
+      callback: '/_flowershow/site/callback',
+      me: '/_flowershow/site/me',
+      signout: '/_flowershow/site/signout',
+    });
   });
 });

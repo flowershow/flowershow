@@ -36,6 +36,14 @@ describe('safeReturnPath (open-redirect guard)', () => {
     if (raw !== '/%0d%0aSet-Cookie:x') expect(result).toBe('/');
   });
 
+  it('never bounces into /_login', () => {
+    expect(safeReturnPath('/_login?returnTo=/x')).toBe('/');
+    expect(safeReturnPath('/_login')).toBe('/');
+    expect(safeReturnPath('/_login/')).toBe('/');
+    // A page whose name merely starts with "_login" is still a page.
+    expect(safeReturnPath('/_logins')).toBe('/_logins');
+  });
+
   it('keeps encoded CRLF encoded (no header injection)', () => {
     expect(safeReturnPath('/%0d%0aSet-Cookie:x')).not.toMatch(/[\r\n]/);
   });

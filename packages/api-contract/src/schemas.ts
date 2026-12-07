@@ -792,11 +792,15 @@ export type UpdateAnnotationSettingsRequest = z.infer<
   typeof UpdateAnnotationSettingsRequestSchema
 >;
 
-// Site owner sign-in (site-scoped owner cookie, flowershow-1pr.15)
+// Site sign-in (site-scoped session cookie, flowershow-1pr.15; every role since PR 2)
 
 export const SiteOwnerStatusSchema = z.object({
-  /** True when the viewer holds a valid owner cookie for this site on this host, i.e. can manage the site (owner or editor). */
+  /** True when the viewer's site session belongs to someone who can moderate the site right now (owner, admin or editor on a paid site). */
   isOwner: z.boolean(),
+  /** The viewer's role on the site right now; null for anonymous visitors, accounts that are not members, and members of a site whose Premium has lapsed. */
+  role: SiteAccessSchema.nullable(),
+  /** True when the viewer may comment (commenter and up). */
+  canComment: z.boolean(),
 });
 export type SiteOwnerStatus = z.infer<typeof SiteOwnerStatusSchema>;
 

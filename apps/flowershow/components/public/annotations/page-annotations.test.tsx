@@ -89,7 +89,7 @@ beforeAll(() => {
     Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
 });
 
-/** The annotations API. `/_flowershow/owner/me` is answered by `ownerMe` instead. */
+/** The annotations API. `/_flowershow/site/me` is answered by `ownerMe` instead. */
 const apiFetch =
   vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const ownerMe = vi.fn(() => jsonResponse({ isOwner: false }));
