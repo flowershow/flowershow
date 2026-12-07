@@ -35,8 +35,10 @@ test.beforeEach(async ({ page }) => {
 
 async function declineCookies(page: Page) {
   const no = page.getByRole('button', { name: 'No thanks' });
-  if (await no.isVisible().catch(() => false)) await no.click();
-  await expect(no).toHaveCount(0);
+  // The banner appears after hydration: wait for it, then decline.
+  await no.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+  if (await no.isVisible()) await no.click();
+  await expect(no).toBeHidden();
 }
 
 test('who-can-read', async ({ page, context }) => {
