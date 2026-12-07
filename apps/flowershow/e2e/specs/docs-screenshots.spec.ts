@@ -2,6 +2,7 @@
 // roles): the dashboard Who can read control, the Members tab and the sign-in
 // page of a members-only site. Skipped unless DOCS_SCREENSHOTS is set; CI runs
 // it only from a manual workflow_dispatch with docs_screenshots: true.
+import type { Page } from '@playwright/test';
 import { CLOUD, signInAs } from '../helpers/auth';
 import { expect, test } from '../helpers/fixtures';
 import {
@@ -16,9 +17,27 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const OUT = 'test-results/docs-screenshots';
 const SITE_PATH = `${CLOUD}/site/${MEMBERS_SITE.id}`;
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ page }) => {
   await resetMembersSiteMembers([MEMBERS_SITE.id]);
+  // Keep the cookie banner out of shots (decline stored before load) and hide
+  // the Next dev indicator.
+  await page.addInitScript(() => {
+    const hide = () => {
+      if (document.head) {
+        const style = document.createElement('style');
+        style.textContent = 'nextjs-portal{display:none!important}';
+        document.head.appendChild(style);
+      }
+    };
+    document.addEventListener('DOMContentLoaded', hide);
+  });
 });
+
+async function declineCookies(page: Page) {
+  const no = page.getByRole('button', { name: 'No thanks' });
+  if (await no.isVisible().catch(() => false)) await no.click();
+  await expect(no).toHaveCount(0);
+}
 
 test('who-can-read', async ({ page, context }) => {
   await signInAs(context, TEST_USER);
@@ -53,6 +72,7 @@ test('members-role-picker', async ({ page, context }) => {
   await expect(
     page.getByRole('combobox', { name: /^Role for / }).first(),
   ).toBeVisible();
+  await declineCookies(page);
   await page.waitForLoadState('networkidle');
   await page.screenshot({ path: `${OUT}/members-role-picker.png` });
 });
