@@ -1063,7 +1063,7 @@
 .fs-root .show-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 920px; margin: 0 auto; }
 .fs-root.lp-web .show-card, .fs-root.lp-changelog .show-card, .fs-root.lp-product .show-card { background: var(--canvas); }
 @media (max-width: 760px) {
-  .fs-root .two-ways { grid-template-columns: 1fr; }
+  .fs-root .two-ways { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
   .fs-root .show-grid.two { grid-template-columns: 1fr; }

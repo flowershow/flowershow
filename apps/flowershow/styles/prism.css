@@ -42,6 +42,7 @@ pre[class*="language-"] ::selection {
 
 :not(pre) > code[class*="language-"] {
   white-space: normal;
+  overflow-wrap: break-word;
   border-radius: 0.2em;
   padding: 0.1em;
 }
@@ -252,6 +253,7 @@ pre[class*="language-"] {
 
   :not(pre) > code[class*="language-"] {
     white-space: normal;
+    overflow-wrap: break-word;
     border-radius: 0.2em;
     padding: 0.1em;
   }

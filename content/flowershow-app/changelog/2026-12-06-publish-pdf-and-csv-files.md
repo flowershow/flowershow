@@ -22,4 +22,5 @@ See [[publish-pdf-files|Publish PDF files as pages]] and [[publish-csv-files|Pub
 **Fixes**
 
 - PDF embeds (`![[report.pdf]]`) now fit the width of the page on phones, load pages as you scroll, and let you select and copy text.
+- Pages with long code lines or URLs no longer scroll sideways on phones: code blocks scroll on their own, and long URLs and inline code wrap.
 - Links inside CSV tables can no longer carry extra HTML attributes from the cell text.

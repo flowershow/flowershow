@@ -1040,6 +1040,9 @@
     margin-left: auto;
     margin-right: auto;
     display: grid;
+    /* An auto track would grow to the widest code block and make the whole
+       page scroll sideways on phones. */
+    grid-template-columns: minmax(0, 1fr);
     padding: 0 2rem;
     width: 100%;
     max-width: 80rem;
@@ -1151,6 +1154,10 @@
     width: 100%;
     max-width: var(--post-max-width, var(--list-max-width, 44rem));
     margin-inline: auto;
+  }
+  /* Long URLs and words wrap instead of widening the page */
+  .layout-inner-center {
+    overflow-wrap: break-word;
   }
   .layout-inner-left {
     display: none;
@@ -4622,6 +4629,10 @@
   .rendered-mdx img,
   video {
     object-fit: cover;
+  }
+
+  .rendered-mdx audio {
+    max-width: 100%;
   }
 
   .rendered-mdx:not(.is-plain) {
