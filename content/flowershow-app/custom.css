@@ -1712,3 +1712,103 @@
   .fs-root.lp-indie .indie-row { grid-template-columns: 1fr; gap: 16px; }
   .fs-root.lp-indie .indie-cta .btn { width: 100%; }
 }
+
+/* ==========================================================================
+   Workflow landings — /obsidian, /ai, /github, /cli
+   --------------------------------------------------------------------------
+   One layout for "publish from X". The hero hands you the way in: pitch on the
+   left, a "Start here" card (.start) with the real steps or commands on the
+   right. Below it, the shared kit (.proof-grid, .hero-media-next, .steps,
+   .show-grid, .cmp, .faq-grid, .final-card). Each page sets --wf / --wf-ink /
+   --wf-tint to its accent. Full instructions live in the docs, not here.
+   ========================================================================== */
+.fs-root.lp-flow { --wf: var(--berry); --wf-ink: var(--berry-ink); --wf-tint: var(--tint-berry); }
+.fs-root.lp-flow.lp-obsidian { --wf: var(--obsidian); --wf-ink: var(--obsidian-ink); --wf-tint: var(--tint-obsidian); }
+.fs-root.lp-flow.lp-github { --wf: var(--fern); --wf-ink: var(--fern-ink); --wf-tint: var(--tint-fern); }
+.fs-root.lp-flow .uc-badge { --uc-accent: var(--wf-ink); --uc-tint: var(--wf-tint); }
+.fs-root.lp-flow .eyebrow { color: var(--wf-ink); }
+.fs-root.lp-flow .proof-item h3::after { color: var(--wf); }
+.fs-root.lp-flow .textlink:hover, .fs-root.lp-flow .show-link:hover,
+.fs-root.lp-flow .show-card:hover .show-link { color: var(--wf-ink); }
+.fs-root.lp-flow p code, .fs-root.lp-flow li code {
+  font-family: var(--mono); font-size: .88em; color: var(--wf-ink);
+  background: var(--surface-card); border-radius: 5px; padding: 1px 6px;
+}
+.fs-root.lp-flow .faq-item p a, .fs-root.lp-flow .proof-item p a, .fs-root.lp-flow .start a:not(.btn) {
+  color: var(--wf-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+.fs-root.lp-flow .final-card { background: var(--wf-ink); }
+.fs-root.lp-flow .hero-grid { align-items: center; }
+.fs-root.lp-flow .hero-copy, .fs-root.lp-flow .start { min-width: 0; }
+.fs-root.lp-flow .section-media { padding: 0; }
+.fs-root.lp-flow .hero-media-next { align-items: center; }
+@media (min-width: 980px) {
+  .fs-root.lp-flow .hero-grid { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 64px; }
+  .fs-root.lp-flow .hero-copy h1 { font-size: clamp(3rem, 4.9vw, 4rem); }
+}
+
+/* /cli: wide card and full-bleed lines, so the install command stays on one line */
+@media (min-width: 1200px) {
+  .fs-root.lp-flow.lp-cli .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 40px; }
+}
+.fs-root.lp-flow.lp-cli .start .copy-line { margin-left: -42px; font-size: 12.5px; }
+
+/* Start card */
+.fs-root .start {
+  background: var(--canvas); border: 1px solid var(--hairline-strong); border-radius: 18px;
+  padding: clamp(22px, 3vw, 32px);
+  box-shadow: 0 1px 2px rgba(17,13,15,.05), 0 28px 64px -32px rgba(17,13,15,.32);
+}
+.fs-root .start > h2 { font-size: 1.3rem; letter-spacing: -0.02em; line-height: 1.25; }
+.fs-root .start-list { list-style: none; margin: 22px 0 0; padding: 0; counter-reset: start; display: flex; flex-direction: column; gap: 22px; }
+.fs-root .start-list > li { position: relative; padding-left: 42px; counter-increment: start; min-width: 0; }
+.fs-root .start-list > li::before {
+  content: counter(start); position: absolute; left: 0; top: -1px;
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 14px; font-weight: 700; color: var(--wf-ink); background: var(--wf-tint);
+}
+.fs-root .start-list.plain > li { padding-left: 0; }
+.fs-root .start-list.plain > li::before { content: none; }
+.fs-root .start-list.plain > li + li { padding-top: 22px; border-top: 1px solid var(--hairline); }
+.fs-root .start h3 { font-size: 1.05rem; font-weight: 700; }
+.fs-root .start li p { margin-top: 4px; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
+.fs-root .start-foot { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: 15px; line-height: 1.5; }
+
+/* Copyable line — dark for a shell command, light for something you say or paste */
+.fs-root .copy-line {
+  display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 8px 8px 14px; min-height: 46px;
+  border-radius: 10px; background: var(--surface-dark); color: var(--on-dark);
+  font-family: var(--mono); font-size: 13px; line-height: 1.5;
+}
+.fs-root .copy-line .copy-text { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; }
+.fs-root .copy-line.cmd::before { content: "$"; color: var(--on-dark-soft); }
+.fs-root .copy-line.say { background: var(--surface-soft); color: var(--ink); border: 1px solid var(--hairline-strong); }
+.fs-root .copy-line.say.words { font-family: var(--sans); font-size: 15px; }
+.fs-root .copy-btn {
+  flex: none; min-width: 64px; height: 32px; padding: 0 12px; border: 0; border-radius: 7px; cursor: pointer;
+  font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--on-dark); background: rgba(255,255,255,.14);
+  transition: background .15s ease;
+}
+.fs-root .copy-btn:hover { background: rgba(255,255,255,.24); }
+.fs-root .copy-line.say .copy-btn { color: var(--ink); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.fs-root .copy-line.say .copy-btn:hover { background: var(--surface-card); }
+.fs-root .copy-btn:focus-visible { outline: 2px solid var(--wf); outline-offset: 2px; }
+
+/* Terminal window — pairs with .hm-site in .hero-media-next */
+.fs-root .term {
+  display: flex; flex-direction: column; overflow: hidden; min-width: 0; text-align: left;
+  background: var(--surface-dark); border-radius: 14px; font-family: var(--mono);
+  box-shadow: 0 1px 2px rgba(17,13,15,.06), 0 28px 64px -32px rgba(17,13,15,.45);
+}
+.fs-root .term-bar { flex: none; display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 14px; background: var(--surface-dark-elevated); font-size: 12px; color: var(--on-dark-soft); }
+.fs-root .term-bar .hm-dots i { background: #3a352f; }
+.fs-root .term-body { padding: 20px 22px 24px; font-size: 13.5px; line-height: 1.85; color: var(--on-dark-soft); overflow-wrap: anywhere; }
+.fs-root .term-body .cmd { color: var(--on-dark); }
+.fs-root .term-body .cmd::before { content: "$ "; color: var(--on-dark-soft); }
+.fs-root .term-body .ln + .cmd { margin-top: 14px; }
+.fs-root .term-body .ok { color: #8fd25a; }
+.fs-root .term-body .url { color: var(--on-dark); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Plugin screenshot — already has its own window shadow and white margin */
+.fs-root .plugin-shot { width: 100%; max-width: 1000px; height: auto; margin: 0 auto; }
+.fs-root .cmp-note { margin: 22px auto 0; max-width: 880px; text-align: center; font-size: 15px; color: var(--muted); }

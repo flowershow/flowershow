@@ -3,6 +3,8 @@ title: Flowershow CLI
 description: Install and use fl, the Flowershow CLI, to publish your notes from the terminal. A single binary, no Node.js or npm needed.
 ---
 
+Just want to try it? [Publish in two lines](/cli).
+
 The Flowershow CLI allows you to publish your Markdown files and folders to Flowershow directly from your terminal.
 
 ## Installation

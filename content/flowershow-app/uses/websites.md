@@ -97,7 +97,7 @@ showComments: false
                 <li><a href="/docs/guides/custom-navbar-and-footer">Custom navbar and footer <span className="prem">Premium</span></a></li>
                 <li><a href="/docs/reference/custom-head">Head code <span className="prem">Premium</span></a></li>
                 <li><a href="/docs/reference/page-scripts">Page scripts <span className="prem">Premium</span></a></li>
-                <li><a href="/docs/agents">Publish with AI</a></li>
+                <li><a href="/ai">Publish with AI</a></li>
               </ul>
               <a className="textlink" href="/docs/guides/enhance-markdown-with-styled-jsx-blocks"><span className="lm-txt">Design your own pages</span> <span className="arw">→</span></a>
             </div>
@@ -153,7 +153,7 @@ showComments: false
               </span>
               <h3>Obsidian</h3>
               <p>Publish your vault as a site — navigation and links included.</p>
-              <a className="wf-learn" href="/docs/getting-started/from-obsidian"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
+              <a className="wf-learn" href="/obsidian"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
             </div>
             <div className="wf-card">
               <span className="wf-ico brand-github" aria-hidden="true">
@@ -161,7 +161,7 @@ showComments: false
               </span>
               <h3>GitHub</h3>
               <p>Connect a repo; every push republishes automatically.</p>
-              <a className="wf-learn" href="/docs/getting-started/from-github"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
+              <a className="wf-learn" href="/github"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
             </div>
             <div className="wf-card">
               <span className="wf-ico" aria-hidden="true">
@@ -177,7 +177,7 @@ showComments: false
               </span>
               <h3>CLI</h3>
               <p>Publish straight from the terminal. Script it if you want.</p>
-              <a className="wf-learn" href="/docs/reference/cli"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
+              <a className="wf-learn" href="/cli"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
             </div>
           </div>
         </div>
@@ -289,11 +289,11 @@ showComments: false
           <div className="feat-col">
             <h3>Publishing</h3>
             <ul>
-              <li><a href="/docs/getting-started/from-obsidian">From Obsidian</a></li>
-              <li><a href="/docs/getting-started/from-github">From GitHub</a></li>
+              <li><a href="/obsidian">From Obsidian</a></li>
+              <li><a href="/github">From GitHub</a></li>
               <li><a href="/docs/getting-started/drag-and-drop">Drag and drop</a></li>
-              <li><a href="/docs/reference/cli">From the terminal</a></li>
-              <li><a href="/docs/agents">With your AI agent</a></li>
+              <li><a href="/cli">From the terminal</a></li>
+              <li><a href="/ai">With your AI agent</a></li>
               <li><a href="/docs/reference/cli#publish-without-an-account">Without an account</a></li>
               <li><a href="/docs/reference/edit-this-page">Edit this page link</a></li>
               <li><a href="/docs/reference/collaborators">Invite editors</a><span className="prem">Premium</span></li>

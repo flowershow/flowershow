@@ -89,7 +89,7 @@ showComments: false
               </span>
               <h3>GitHub</h3>
               <p>Connect the repo and your changelog republishes on every push.</p>
-              <a className="wf-learn" href="/docs/getting-started/from-github"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
+              <a className="wf-learn" href="/github"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
             </div>
             <div className="wf-card">
               <span className="wf-ico brand-obsidian" aria-hidden="true">
@@ -97,7 +97,7 @@ showComments: false
               </span>
               <h3>Obsidian</h3>
               <p>Keep release notes in your vault and publish them with the rest of your notes.</p>
-              <a className="wf-learn" href="/docs/getting-started/from-obsidian"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
+              <a className="wf-learn" href="/obsidian"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
             </div>
             <div className="wf-card">
               <span className="wf-ico" aria-hidden="true">
@@ -113,7 +113,7 @@ showComments: false
               </span>
               <h3>CLI</h3>
               <p>Publish straight from the terminal. Script it if you want.</p>
-              <a className="wf-learn" href="/docs/reference/cli"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
+              <a className="wf-learn" href="/cli"><span className="lm-txt">Learn more</span> <span className="arw">→</span></a>
             </div>
           </div>
         </div>

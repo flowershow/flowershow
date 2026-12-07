@@ -9,8 +9,8 @@
 Want to see it in action? 🎉 https://flowershow.app itself is built and published with Flowershow 💐
 
 - 📝 Docs: https://flowershow.app/docs
-- 🤖 for AI: https://flowershow.app/docs/agents
-- 💎 for Obsidian: https://flowershow.app/docs/getting-started/from-obsidian
+- 🤖 for AI: https://flowershow.app/ai
+- 💎 for Obsidian: https://flowershow.app/obsidian
 
 Flowershow is proudly open-source.
 

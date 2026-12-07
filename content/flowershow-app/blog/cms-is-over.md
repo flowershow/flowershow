@@ -108,4 +108,4 @@ The CMS is over. Publishing should be a fast, automatable step. Take a file you 
 
 ## Try it
 
-**[Publish for free](https://cloud.flowershow.app/login)** · **[Connect your AI](/docs/agents)**
+**[Publish for free](https://cloud.flowershow.app/login)** · **[Connect your AI](/ai)**
