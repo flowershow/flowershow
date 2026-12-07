@@ -1,6 +1,6 @@
 import { expect, test } from '../helpers/fixtures';
 
-// The /bases-features page renders four `base` blocks, each producing one
+// The /bases-features page renders eight `base` blocks, each producing one
 // ObsidianBasesViews container (rendered with the `not-prose` class). The page
 // has no other images or MDX lists, so `.not-prose` maps 1:1 to the blocks in
 // document order:
@@ -9,6 +9,9 @@ import { expect, test } from '../helpers/fixtures';
 //   2 — "Linked to target"  (list, file.hasLink)                  → gap #2
 //   3 — "Backlink count"    (table, file.backlinks)               → gap #4
 //   4 — "Favorite books"    (cards, notes in the books/ subfolder) → subfolder link
+//   5 — "Book links table"  (table, external URL + www. + email)
+//   6 — "Book links cards"  (cards, external URL + www. + email)
+//   7 — "Book links list"   (list, external URL + www. + email)
 test.describe('Obsidian Bases feature coverage', () => {
   test.beforeEach(async ({ page, basePath }) => {
     await page.goto(`${basePath}/bases-features`);
@@ -119,6 +122,36 @@ test.describe('Obsidian Bases feature coverage', () => {
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {
       expect(href.startsWith('//')).toBe(false);
+    }
+  });
+
+  test('autolinks URLs, www. domains, and email addresses across table, cards, and list views', async ({
+    page,
+  }) => {
+    for (const container of [block(page, 5), block(page, 6), block(page, 7)]) {
+      await expect(
+        container.getByRole('link', { name: 'dune', exact: true }),
+      ).toHaveAttribute('href', '/books/dune');
+
+      const ext = container.locator('a[href="https://dune.example.com"]');
+      await expect(ext).toBeVisible();
+      await expect(ext).toHaveAttribute('target', '_blank');
+      await expect(ext).toHaveAttribute('rel', 'noopener noreferrer');
+
+      const www = container.locator(
+        'a[href="https://www.arrakis.example.org/docs"]',
+      );
+      await expect(www).toBeVisible();
+      await expect(www).toHaveText('www.arrakis.example.org/docs');
+      await expect(www).toHaveAttribute('target', '_blank');
+
+      const mail = container.locator(
+        'a[href="mailto:paul@arrakis.example.com"]',
+      );
+      await expect(mail).toBeVisible();
+      await expect(mail).toHaveText('paul@arrakis.example.com');
+
+      await expect(container.locator('a a')).toHaveCount(0);
     }
   });
 });

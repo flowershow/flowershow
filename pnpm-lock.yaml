@@ -290,6 +290,9 @@ importers:
       jsonwebtoken:
         specifier: ^9.0.3
         version: 9.0.3
+      linkify-it:
+        specifier: 3.0.3
+        version: 3.0.3
       lottie-react:
         specifier: ^2.4.1
         version: 2.4.1(react-dom@19.2.1(react@19.2.1))(react@19.2.1)
@@ -12536,7 +12539,7 @@ snapshots:
       cjs-module-lexer: 1.2.3
       esbuild: 0.28.2
       miniflare: 5.20261129.0-beta(@types/node@26.6.6)
-      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0)(msw@3.0.8(@types/node@26.6.6)(typescript@5.9.3)(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0))
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0)(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0))
       zod: 4.6.6
     transitivePeerDependencies:
       - '@types/node'
@@ -16068,9 +16071,9 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0)(msw@3.0.8(@types/node@26.6.6)(typescript@5.9.3)(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0))
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0)(vite@7.3.6(@types/node@26.6.6)(jiti@1.21.7)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0))
     optionalDependencies:
-      '@vitest/browser': 4.1.12(msw@3.0.8(@types/node@26.6.6)(typescript@5.9.3)(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.6)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0))(vitest@4.1.12)
+      '@vitest/browser': 4.1.12(vite@7.3.6(@types/node@26.6.6)(jiti@1.21.7)(terser@5.46.0)(tsx@4.23.12)(yaml@2.9.0))(vitest@4.1.12)
 
   '@vitest/expect@3.2.4':
     dependencies:

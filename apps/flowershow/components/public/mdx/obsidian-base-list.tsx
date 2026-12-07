@@ -4,6 +4,7 @@ import { matchLinkTarget } from '@flowershow/core';
 import { Box, Typography } from '@mui/material';
 import Link from 'next/link';
 import React from 'react';
+import { autolinkText } from '@/components/public/mdx/autolink-text';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { extractWikiLinkTarget } from '@/lib/utils';
 
@@ -147,7 +148,7 @@ export const ObsidianBaseList: React.FC<ObsidianBaseListProps> = (props) => {
 
     // Handle regular values
     const formattedValue = formatValue(value);
-    return formattedValue === '' ? null : formattedValue;
+    return formattedValue === '' ? null : autolinkText(formattedValue);
   };
 
   return (
