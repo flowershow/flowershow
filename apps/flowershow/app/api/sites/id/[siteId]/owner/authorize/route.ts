@@ -57,19 +57,19 @@ function text(status: number, body: string) {
 }
 
 /**
- * The page that asks before a code goes to `host`: a POST of the same
+ * The page that asks before a code goes to `target`: a POST of the same
  * handshake back to authorize issues it. On the cloud host, so the account's
  * email may show here (never on a site host).
  */
 function confirmPage(args: {
   siteId: string;
-  host: string;
+  target: string;
   email: string | null;
   returnPath: string;
   state: string;
   startHost: string;
 }) {
-  const host = escapeHtml(args.host);
+  const host = escapeHtml(new URL(args.target).host);
   const who = args.email ? ` as ${escapeHtml(args.email)}` : '';
   const action = `/api/sites/id/${encodeURIComponent(args.siteId)}/owner/authorize`;
   const hidden = (name: string, value: string) =>
@@ -79,11 +79,14 @@ function confirmPage(args: {
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      ...NO_STORE,
+      'Cache-Control': 'no-store',
+      // Not `no-referrer`: with it, Chromium and WebKit send `Origin: null` on
+      // the form POST, which the same-origin check refuses. `same-origin`
+      // still sends nothing to other hosts.
+      'Referrer-Policy': 'same-origin',
       'X-Frame-Options': 'DENY',
-      // No `form-action`: browsers apply it to the POST's cross-origin redirect too.
-      'Content-Security-Policy':
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+      // `form-action` also covers the POST's redirect, so it names the target.
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${new URL(args.target).origin}; frame-ancestors 'none'`,
     },
   });
 }
@@ -131,6 +134,7 @@ async function handshake(
       subdomain: true,
       customDomain: true,
       customDomainLiveAt: true,
+      ...siteAuthzSelect(userId),
     },
   });
   if (!site) {
@@ -145,15 +149,6 @@ async function handshake(
     );
   }
 
-  // Accept a pending viewer or commenter invite to this site for the
-  // account's email, so an invited reader is let straight in. A well-formed
-  // `state` only shows the request has the shape of a handshake (any page can
-  // start one), not that the user chose to sign in here; the defence is that
-  // only reader invites are accepted, never editor or admin (see the helper).
-  // Any refusal just means no auto-accept. This runs before the member check
-  // below, so an invitee signing in on the subdomain needs no confirm click.
-  await acceptPendingReaderInvite(prisma, userId, site.id);
-
   // Only hosts known to reach us: the subdomain, or the custom domain once it
   // is live (`/_login` on it marks it live). A custom domain that is not live
   // may point anywhere, so it never receives a code.
@@ -166,35 +161,36 @@ async function handshake(
     : origin;
   const targetHost = new URL(target).host;
 
-  // Silent only for a member (any role, `lapsed` included: nothing new is
-  // revealed) going to the site's Flowershow subdomain. A custom domain's
-  // DNS owner could take the cookie, and a non-member's visit would identify
-  // them to the site owner: a person confirms both.
+  // Silent only for an existing member (any role, `lapsed` included: nothing
+  // new is revealed) going to the site's Flowershow subdomain. A custom
+  // domain's DNS owner could take the cookie, and a non-member's visit would
+  // identify them to the site owner: a person confirms both. The role is read
+  // before any invite is accepted, so a pending invite never skips this.
   if (!confirmed) {
     const toSubdomain = isSiteOwnHost(targetHost, {
       subdomain: site.subdomain,
       customDomain: null,
     });
-    const authz = toSubdomain
-      ? await prisma.site.findUnique({
-          where: { id: site.id },
-          select: siteAuthzSelect(userId),
-        })
-      : null;
-    if (!toSubdomain || siteRole(userId, authz) === null) {
+    if (!toSubdomain || siteRole(userId, site) === null) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
         select: { email: true },
       });
       return confirmPage({
         siteId: site.id,
-        host: targetHost,
+        target,
         email: user?.email ?? null,
         returnPath,
         state,
         startHost,
       });
     }
+  } else {
+    // Confirmed: accept a pending viewer or commenter invite to this site for
+    // the account's email, so an invited reader is let straight in. Only
+    // reader invites, never editor or admin (see the helper); any refusal
+    // just means no auto-accept.
+    await acceptPendingReaderInvite(prisma, userId, site.id);
   }
 
   // The code only redeems on the host it is sent to.
@@ -216,10 +212,10 @@ async function handshake(
  * site's subdomain host or its live custom domain, else the site's own
  * origin; never any other host from the request. The code is bound to that
  * destination host and redeems nowhere else. `return` is reduced to a
- * relative path. With a valid state, a pending viewer or commenter invite for
- * the account's email is accepted first.
- * The code goes out silently only to a member (or the owner) on the site's
- * subdomain; otherwise this answers with a confirm page whose form POSTs here.
+ * relative path.
+ * The code goes out silently only to an existing member (or the owner) on the
+ * site's subdomain; otherwise this answers with a confirm page whose form
+ * POSTs here. A pending reader invite is accepted only on that POST.
  * Not signed in: go to login, then come back here. No valid `state` (a
  * bookmark, an account switch): restart at the site's own signin.
  */
@@ -241,10 +237,12 @@ export async function GET(
 /**
  * POST /api/sites/id/:siteId/owner/authorize  (cloud host; form: return, state, host)
  *
- * The confirm page's **Continue**. Runs the same checks as GET, then issues
- * the code and answers 303 to the callback. Only from a page on the cloud
- * host: the session cookie is SameSite=Lax, so a cross-site POST arrives
- * without it anyway; the Origin check is defence in depth.
+ * The confirm page's **Continue**. Runs the same checks as GET, accepts a
+ * pending viewer or commenter invite for the account's email, then issues the
+ * code and answers 303 to the callback. Only from a page on the cloud host:
+ * the session cookie is SameSite=Lax, which stops cross-site POSTs, but sibling
+ * `*.flowershow.app` hosts are same-site and would carry it. The Origin check
+ * is the only barrier against a forged POST from them.
  */
 export async function POST(
   request: NextRequest,

@@ -438,14 +438,15 @@ const AUTO_ACCEPT_ROLES = [
 ] as const satisfies readonly SiteMemberRole[];
 
 /**
- * At site sign-in, accept a pending reader invite (viewer or commenter) to
- * `siteId` addressed to the user's email, so an invited reader is let in
- * without first visiting the invite link. Returns true when it joined.
+ * At site sign-in (the confirmed POST of owner/authorize), accept a pending
+ * reader invite (viewer or commenter) to `siteId` addressed to the user's
+ * email, so an invited reader is let in without first visiting the invite
+ * link. Returns true when it joined.
  *
- * Only reader invites: sign-in starts with a GET any page can send a
- * signed-in visitor to, and silently making them an editor or admin would
- * put the site in their `fl list` and MCP `list-sites`. Editor and admin
- * invites keep the explicit Accept on the invite page.
+ * Only reader invites: the Continue click confirms going to the site, not
+ * taking on a role, and making someone an editor or admin would put the site
+ * in their `fl list` and MCP `list-sites`. Editor and admin invites keep the
+ * explicit Accept on the invite page.
  *
  * Never throws: any refusal by `acceptInviteRow` (unverified email, lapsed
  * plan, inviter lost access, member limit) just means no auto-accept.

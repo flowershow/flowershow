@@ -46,7 +46,7 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     operationId: 'authorizeSiteOwner',
     summary: 'Start sign-in on a site (cloud host)',
     description:
-      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds, redeemable only on `<host>`) and the `state`. The resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is the site’s subdomain host or its live custom domain, else the site’s own origin. The code goes out silently only when `<host>` is the site’s subdomain and the account owns the site or has a member row (any role); otherwise the answer is a confirm page (“Continue to `<host>`?”) whose form POSTs the same fields here. A pending viewer or commenter invite for the account’s email is accepted before that check. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
+      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds, redeemable only on `<host>`) and the `state`. The resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is the site’s subdomain host or its live custom domain, else the site’s own origin. The code goes out silently only when `<host>` is the site’s subdomain and the account owns the site or has a member row (any role); otherwise the answer is a confirm page (“Continue to `<host>`?”) whose form POSTs the same fields here. A pending invite does not count: it is accepted only on the confirm POST. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
     tags: ['Site Access'],
     security: [{ sessionCookie: [] }],
     request: {
@@ -82,7 +82,7 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     operationId: 'confirmSiteOwnerAuthorize',
     summary: 'Confirm sign-in to a site (cloud host)',
     description:
-      'The confirm page’s **Continue**. Only from a page on the cloud host (`Origin` must match). Runs the same checks as the GET, then issues the one-time code for `<host>` and redirects to `<host>/_flowershow/site/callback`. Not signed in: redirects to login and back to the GET. Without a valid `state`, redirects to the site’s own signin.',
+      'The confirm page’s **Continue**. Only from a page on the cloud host (`Origin` must match). Runs the same checks as the GET, accepts a pending viewer or commenter invite for the account’s email, then issues the one-time code for `<host>` and redirects to `<host>/_flowershow/site/callback`. Not signed in: redirects to login and back to the GET. Without a valid `state`, redirects to the site’s own signin.',
     tags: ['Site Access'],
     security: [{ sessionCookie: [] }],
     request: {

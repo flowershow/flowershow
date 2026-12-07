@@ -357,10 +357,11 @@ describe('GET owner/authorize (cloud)', () => {
     expect(html).toContain(`${SITE_HOST} will know it`);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-frame-options')).toBe('DENY');
-    expect(res.headers.get('content-security-policy')).toContain(
-      "frame-ancestors 'none'",
+    expect(res.headers.get('content-security-policy')).toBe(
+      `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' http://${SITE_HOST}; frame-ancestors 'none'`,
     );
-    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    // Not no-referrer: browsers would send `Origin: null` on the POST.
+    expect(res.headers.get('referrer-policy')).toBe('same-origin');
     // The form posts the handshake back here; Cancel goes to the dashboard.
     expect(html).toContain(
       '<form method="POST" action="/api/sites/id/site-1/owner/authorize">',
@@ -523,7 +524,6 @@ describe('GET owner/authorize (cloud)', () => {
       site: { ...PAID_SITE, projectName: 'notes', user: { username: 'alice' } },
       ...o,
     });
-    // The role check reads the members as they are after the auto-accept.
     beforeEach(() => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
@@ -537,15 +537,33 @@ describe('GET owner/authorize (cloud)', () => {
         emailVerified: verified ? new Date() : null,
       });
     };
+    const findFirst = () =>
+      prisma.siteInvite.findFirst as ReturnType<typeof vi.fn>;
+    const confirmOn = (host: string) =>
+      confirm(
+        postConfirm({ return: '/notes/draft', state: STATE, host }),
+        params(),
+      );
 
-    it('authorize accepts a pending invite before the member check, so an invitee on the subdomain goes through without confirming', async () => {
+    it('a non-member with a pending reader invite gets the confirm page on GET and no member row', async () => {
+      inviteDb.invites = [readerInvite()];
+      signInAda();
+      const res = await authorize(get(CLOUD, path), params());
+      await expectConfirmPage(res, SITE_HOST);
+      // The role is read before any accept, and GET never accepts.
+      expect(findFirst()).not.toHaveBeenCalled();
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
+    it('the invite is accepted on the confirm POST, before the code is issued', async () => {
       for (const role of ['VIEWER', 'COMMENTER']) {
         inviteDb.members = [];
         inviteDb.invites = [readerInvite({ role })];
         signInAda();
         createCode.mockClear();
-        const res = await authorize(get(CLOUD, path), params());
-        expect(res.status).toBe(302);
+        const res = await confirmOn(SITE_HOST);
+        expect(res.status).toBe(303);
         expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
         expect(createCode).toHaveBeenCalledTimes(1);
         expect(inviteDb.members).toEqual([
@@ -557,27 +575,29 @@ describe('GET owner/authorize (cloud)', () => {
           createCode.mock.invocationCallOrder[0]!,
         );
       }
+      // Now a member: the next sign-in on the subdomain is silent.
+      const again = await authorize(get(CLOUD, path), params());
+      expect(again.status).toBe(302);
     });
 
-    it('authorize ignores a pending invite for another email or an unverified one', async () => {
+    it('confirm POST ignores a pending invite for another email or an unverified one', async () => {
       inviteDb.invites = [readerInvite({ email: 'eve@example.com' })];
       signInAda();
-      // Still not a member, so the confirm page.
-      let res = await authorize(get(CLOUD, path), params());
-      await expectConfirmPage(res, SITE_HOST);
+      let res = await confirmOn(SITE_HOST);
+      expect(res.status).toBe(303);
       expect(inviteDb.members).toEqual([]);
       expect(inviteDb.invites).toHaveLength(1);
 
       // Unverified: the accept transaction refuses; sign-in carries on.
       inviteDb.invites = [readerInvite()];
       signInAda(false);
-      res = await authorize(get(CLOUD, path), params());
-      await expectConfirmPage(res, SITE_HOST);
+      res = await confirmOn(SITE_HOST);
+      expect(res.status).toBe(303);
       expect(inviteDb.members).toEqual([]);
       expect(inviteDb.invites).toHaveLength(1);
     });
 
-    it('authorize on a lapsed site creates no member and asks to confirm', async () => {
+    it('confirm POST on a lapsed site creates no member and still issues the code', async () => {
       const lapsed = { ...PAID_SITE, plan: 'FREE' as const };
       inviteDb.invites = [
         readerInvite({
@@ -589,39 +609,42 @@ describe('GET owner/authorize (cloud)', () => {
         }),
       ];
       signInAda();
-      const res = await authorize(get(CLOUD, path), params());
-      await expectConfirmPage(res, SITE_HOST);
+      const res = await confirmOn(SITE_HOST);
+      expect(res.status).toBe(303);
+      expect(createCode).toHaveBeenCalledWith('site-1', 'ada-1', SITE_HOST);
       expect(inviteDb.members).toEqual([]);
       expect(inviteDb.invites).toHaveLength(1);
     });
 
-    it('authorize does not auto-accept an EDITOR or ADMIN invite, and none before state validates', async () => {
+    it('confirm POST does not auto-accept an EDITOR or ADMIN invite, and none before state validates', async () => {
       for (const role of ['EDITOR', 'ADMIN']) {
         inviteDb.invites = [readerInvite({ role })];
         signInAda();
-        const res = await authorize(get(CLOUD, path), params());
-        await expectConfirmPage(res, SITE_HOST);
+        const res = await confirmOn(SITE_HOST);
+        expect(res.status).toBe(303);
         expect(inviteDb.members).toEqual([]);
         expect(inviteDb.invites).toHaveLength(1);
       }
-      const findFirst = prisma.siteInvite.findFirst as ReturnType<typeof vi.fn>;
-      expect(findFirst.mock.calls[0]![0].where.role).toEqual({
+      expect(findFirst().mock.calls[0]![0].where.role).toEqual({
         in: ['VIEWER', 'COMMENTER'],
       });
 
-      // No valid state (a link any page can send a signed-in visitor to): nothing accepted.
-      findFirst.mockClear();
+      // No valid state: nothing accepted.
+      findFirst().mockClear();
       inviteDb.invites = [readerInvite()];
       signInAda();
-      const res = await authorize(get(CLOUD, base), params());
+      const res = await confirm(
+        postConfirm({ return: '/notes/draft', state: 'short', host: '' }),
+        params(),
+      );
       expect(res.headers.get('location')).toBe(
         `http://${SITE_HOST}/_flowershow/site/signin?return=%2Fnotes%2Fdraft`,
       );
-      expect(findFirst).not.toHaveBeenCalled();
+      expect(findFirst()).not.toHaveBeenCalled();
       expect(inviteDb.members).toEqual([]);
     });
 
-    it('an invitee signing in on the custom domain joins, and still confirms', async () => {
+    it('an invitee signing in on the custom domain confirms, then joins', async () => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
         customDomain: LIVE_CUSTOM.customDomain,
@@ -635,6 +658,9 @@ describe('GET owner/authorize (cloud)', () => {
         params(),
       );
       await expectConfirmPage(res, 'notes.example.com');
+      expect(inviteDb.members).toEqual([]);
+      const ok = await confirmOn('notes.example.com');
+      expect(ok.status).toBe(303);
       expect(inviteDb.members).toHaveLength(1);
     });
   });
