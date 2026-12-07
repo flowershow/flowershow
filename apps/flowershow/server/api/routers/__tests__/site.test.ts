@@ -71,15 +71,13 @@ vi.mock('@/lib/content-store', () => ({
 // ── Imports ───────────────────────────────────────────────────────
 
 import { isDraft, tagIdentity } from '@flowershow/core';
+import { visitorCookie } from '@/__tests__/helpers/site-identities';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { SignJWT } from 'jose';
 import { revalidateTag } from 'next/cache';
-import { SITE_ACCESS_COOKIE_NAME } from '@/lib/const';
 import { fetchFile } from '@/lib/content-store';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
-import { siteKeyBytes } from '@/lib/site-hmac-key';
 import { customCssVersion } from '@/lib/custom-css';
 import { appRouter } from '@/server/api/root';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
@@ -1529,18 +1527,6 @@ describe('site read-path authorization on a MEMBERS site', () => {
     getPagesByTag: (c) => c.site.getPagesByTag({ siteId: 'site-1', tag: 'x' }),
   };
 
-  /** A valid visitor password cookie for site-1 at tokenVersion 1. */
-  async function visitorCookie() {
-    const secret = await siteKeyBytes('site-1', 1);
-    const token = await new SignJWT({ sid: 'site-1', ver: 1 })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setAudience('site-1')
-      .setIssuedAt()
-      .setExpirationTime('1h')
-      .sign(secret);
-    return `${SITE_ACCESS_COOKIE_NAME('site-1')}=${token}`;
-  }
-
   /** The error message a read rejects with, or 'ok'. */
   const outcome = (p: Promise<unknown>) =>
     p.then(
@@ -1548,14 +1534,23 @@ describe('site read-path authorization on a MEMBERS site', () => {
       (e: Error) => e.message,
     );
 
-  it('every public read throws UNAUTHORIZED on a MEMBERS site for a visitor-cookie holder and an uninvited signed-in user, and passes for a viewer', async () => {
+  it('every public read throws UNAUTHORIZED on a MEMBERS site for an anonymous caller, a visitor-cookie holder and an uninvited signed-in user, and passes for a viewer', async () => {
     const cookie = await visitorCookie();
+    const viewerOutcomes: Record<string, string> = {};
     for (const [name, read] of Object.entries(READS)) {
+      // No session, no cookie.
+      const anonymous = createCaller(
+        createMockDb({ site: membersSite(), blobs: membersBlobs() }),
+      );
+      expect([name, await outcome(read(anonymous))]).toEqual([
+        name,
+        'Site access required',
+      ]);
+
       // A visitor password cookie, presented on the site's own host.
-      const db = createMockDb({ site: membersSite(), blobs: membersBlobs() });
       const cookieHolder = appRouter.createCaller({
         session: null,
-        db: db as any,
+        db: createMockDb({ site: membersSite(), blobs: membersBlobs() }) as any,
         headers: new Headers({ host: 'my-site.test.localhost', cookie }),
         siteViewerCache: new Map(),
       });
@@ -1575,17 +1570,17 @@ describe('site read-path authorization on a MEMBERS site', () => {
         'Site access required',
       ]);
 
-      // A viewer: whatever the read answers, it is not an access refusal.
       const viewer = createCloudCallerAs(
         createMockDb({ site: membersSite(), blobs: membersBlobs() }),
         'viewer-1',
         membersSite(),
       );
-      expect([name, await outcome(read(viewer))]).not.toEqual([
-        name,
-        'Site access required',
-      ]);
+      viewerOutcomes[name] = await outcome(read(viewer));
     }
+    // A viewer reads every one of them.
+    expect(viewerOutcomes).toEqual(
+      Object.fromEntries(Object.keys(READS).map((name) => [name, 'ok'])),
+    );
   });
 
   it('narrowSiteForCaller withholds sensitive fields from a non-member on a MEMBERS site and returns them to a viewer', async () => {

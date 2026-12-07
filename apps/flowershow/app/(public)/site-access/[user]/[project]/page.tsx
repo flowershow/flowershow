@@ -171,11 +171,7 @@ export default async function LoginPage(props: {
         </div>
         {/* Signed in to this site, but that account cannot read it. */}
         {viewer ? (
-          <SignedInAs
-            lapsed={lapsed}
-            siteId={site.id}
-            returnPath={returnPath}
-          />
+          <SignedInAs siteId={site.id} returnPath={returnPath} />
         ) : (
           <SiteSignInButton href={signinHref} />
         )}

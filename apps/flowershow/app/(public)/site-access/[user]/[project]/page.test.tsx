@@ -11,10 +11,19 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+// The visitor-password cookie the request carries, if any.
+let visitorCookieValue: string | undefined;
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ host: 'notes.test.localhost' })),
-  cookies: vi.fn(async () => ({ get: () => undefined })),
+  cookies: vi.fn(async () => ({
+    get: (name: string) =>
+      name === 'site_access_site-1' && visitorCookieValue
+        ? { name, value: visitorCookieValue }
+        : undefined,
+  })),
 }));
+// Any visitor cookie presented here verifies.
+vi.mock('jose', () => ({ jwtVerify: vi.fn(async () => ({ payload: {} })) }));
 vi.mock('@/styles/fonts-dashboard', () => ({
   fontBrand: { variable: '' },
   fontDashboardBody: { variable: '' },
@@ -28,7 +37,9 @@ vi.mock('@/lib/protected-card-source', () => ({
 vi.mock('@/lib/custom-domain-redirect', () => ({
   markCustomDomainLive: vi.fn(async () => {}),
 }));
-vi.mock('@/lib/db/internal', () => ({ internalGetSiteById: vi.fn() }));
+vi.mock('@/lib/db/internal', () => ({
+  internalGetSiteById: vi.fn(async () => ({ id: 'site-1', tokenVersion: 1 })),
+}));
 vi.mock('@/trpc/server', () => ({
   api: { site: { getSiteBranding: { query: vi.fn(async () => null) } } },
 }));
@@ -63,6 +74,7 @@ const as = (role: SiteRole | null) =>
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getSiteViewer).mockResolvedValue(null);
+  visitorCookieValue = undefined;
 });
 afterEach(cleanup);
 
@@ -114,6 +126,15 @@ describe('/_login on a MEMBERS site', () => {
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
+  it('a visitor-cookie holder still sees "This site is private" and is not redirected', async () => {
+    vi.mocked(getSite).mockResolvedValue(site('MEMBERS') as never);
+    visitorCookieValue = 'valid.visitor.jwt';
+    const page = await renderPage();
+
+    expect(redirect).not.toHaveBeenCalled();
+    expect(page.querySelector('h1')?.textContent).toBe('This site is private');
+  });
+
   it('a reader goes straight back to the page', async () => {
     vi.mocked(getSite).mockResolvedValue(site('MEMBERS') as never);
     as('viewer');
@@ -133,6 +154,24 @@ describe('/_login on a PASSWORD site', () => {
     );
     expect(page.innerHTML).not.toContain(EMAIL);
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('a lapsed member gets the plain no-access text, not the lapsed one: the password still works', async () => {
+    vi.mocked(getSite).mockResolvedValue(site('PASSWORD') as never);
+    as('lapsed');
+    const page = await renderPage();
+
+    expect(page.querySelector('input[type="password"]')).not.toBeNull();
+    expect(page.textContent).toContain(
+      "You're signed in, but this account doesn't have access to this site.",
+    );
+    expect(page.textContent).not.toContain('Premium has lapsed');
+  });
+
+  it('a visitor-cookie holder goes straight back to the page', async () => {
+    vi.mocked(getSite).mockResolvedValue(site('PASSWORD') as never);
+    visitorCookieValue = 'valid.visitor.jwt';
+    await expect(renderPage()).rejects.toThrow('NEXT_REDIRECT /secret');
   });
 
   it('signed out: the password form and a Sign in link', async () => {

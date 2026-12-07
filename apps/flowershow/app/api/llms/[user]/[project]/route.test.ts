@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,10 @@ vi.mock('@/lib/get-site-url', () => ({
 
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
 import { fetchFile } from '@/lib/content-store';
+import {
+  refusedOnMembers,
+  visitorCookie,
+} from '@/__tests__/helpers/site-identities';
 import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
@@ -33,9 +38,9 @@ const fetchFileMock = fetchFile as ReturnType<typeof vi.fn>;
 // The site's own host in the test env (NEXT_PUBLIC_SITE_DOMAIN=test.localhost).
 const SITE_HOST = 'notes-alice.test.localhost';
 
-function makeReq(host = SITE_HOST): NextRequest {
+function makeReq(host = SITE_HOST, cookie?: string): NextRequest {
   return new NextRequest(`http://${host}/api/llms/alice/notes`, {
-    headers: { host },
+    headers: { host, ...(cookie ? { cookie } : {}) },
   });
 }
 
@@ -140,14 +145,14 @@ describe('GET /api/llms — generated llms.txt', () => {
 describe('GET /api/llms — MEMBERS', () => {
   const viewer = vi.mocked(getSiteViewer);
 
-  it('MEMBERS: 404 without a site session; 200 for a viewer', async () => {
+  it('MEMBERS: 404 for anonymous, lapsed, uninvited and visitor-cookie callers; 200 for a viewer', async () => {
     findSite.mockResolvedValue({ ...baseSite, privacyMode: 'MEMBERS' });
     findBlob.mockResolvedValue({ id: 'llms' });
     fetchFileMock.mockResolvedValue('# Published');
-    for (const role of [null, 'lapsed'] as const) {
-      viewer.mockResolvedValue(role ? { userId: 'u', role } : null);
-      const res = await GET(makeReq(), params());
-      expect(res.status).toBe(404);
+    for (const [who, as, cookie] of await refusedOnMembers()) {
+      viewer.mockResolvedValue(as);
+      const res = await GET(makeReq(SITE_HOST, cookie), params());
+      expect([who, res.status]).toEqual([who, 404]);
     }
     expect(findBlob).not.toHaveBeenCalled();
     expect(fetchFileMock).not.toHaveBeenCalled();
@@ -158,6 +163,14 @@ describe('GET /api/llms — MEMBERS', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(await res.text()).toBe('# Published');
+  });
+
+  it('the same visitor cookie admits on a PASSWORD site (the cookie is valid)', async () => {
+    findSite.mockResolvedValue({ ...baseSite, privacyMode: 'PASSWORD' });
+    findBlob.mockResolvedValue({ id: 'llms' });
+    fetchFileMock.mockResolvedValue('# Published');
+    const res = await GET(makeReq(SITE_HOST, await visitorCookie()), params());
+    expect(res.status).toBe(200);
   });
 });
 

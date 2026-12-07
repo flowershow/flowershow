@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +32,10 @@ vi.mock('@/lib/get-site-url', () => ({
   getSiteUrl: vi.fn().mockReturnValue('http://site.test'),
 }));
 
+import {
+  refusedOnMembers,
+  visitorCookie,
+} from '@/__tests__/helpers/site-identities';
 import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
@@ -40,9 +45,9 @@ const findFirst = prisma.site.findFirst as ReturnType<typeof vi.fn>;
 // The site's own host in the test env (NEXT_PUBLIC_SITE_DOMAIN=test.localhost).
 const SITE_HOST = 'notes-victim.test.localhost';
 
-function makeReq(host = SITE_HOST): NextRequest {
+function makeReq(host = SITE_HOST, cookie?: string): NextRequest {
   return new NextRequest(`http://${host}/api/rss/victim/notes`, {
-    headers: { host },
+    headers: { host, ...(cookie ? { cookie } : {}) },
   });
 }
 
@@ -89,18 +94,27 @@ describe('GET /api/rss — password gate', () => {
 describe('GET /api/rss — MEMBERS', () => {
   const viewer = vi.mocked(getSiteViewer);
 
-  it('MEMBERS: 404 without a site session; 200 for a viewer', async () => {
+  it('MEMBERS: 404 for anonymous, lapsed, uninvited and visitor-cookie callers; 200 for a viewer', async () => {
     findFirst.mockResolvedValue({ ...passwordSite, privacyMode: 'MEMBERS' });
-    for (const role of [null, 'lapsed'] as const) {
-      viewer.mockResolvedValue(role ? { userId: 'u', role } : null);
-      const res = await GET(makeReq(), makeParams());
-      expect(res.status).toBe(404);
+    for (const [who, as, cookie] of await refusedOnMembers()) {
+      viewer.mockResolvedValue(as);
+      const res = await GET(makeReq(SITE_HOST, cookie), makeParams());
+      expect([who, res.status]).toEqual([who, 404]);
     }
 
     viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
     const res = await GET(makeReq(), makeParams());
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('<rss/>');
+  });
+
+  it('the same visitor cookie admits on a PASSWORD site (the cookie is valid)', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    const res = await GET(
+      makeReq(SITE_HOST, await visitorCookie()),
+      makeParams(),
+    );
+    expect(res.status).toBe(200);
   });
 });
 

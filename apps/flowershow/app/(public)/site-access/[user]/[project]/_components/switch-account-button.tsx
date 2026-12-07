@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 import { env } from '@/env.mjs';
-
-// Client copy of SITE_PATHS.signout: lib/site-owner-session imports jose.
-const SITE_SIGNOUT_PATH = '/_flowershow/site/signout';
+import { SITE_PATHS } from '@/lib/site-paths';
 
 const isSecure =
   env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
@@ -29,7 +27,7 @@ export function SwitchAccountButton({
 
   async function switchAccount() {
     setBusy(true);
-    await fetch(SITE_SIGNOUT_PATH, {
+    await fetch(SITE_PATHS.signout, {
       method: 'POST',
       credentials: 'same-origin',
     }).catch(() => {});

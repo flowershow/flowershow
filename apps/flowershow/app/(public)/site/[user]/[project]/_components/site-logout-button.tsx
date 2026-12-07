@@ -2,9 +2,7 @@
 
 import { LogOutIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-
-// Client copy of SITE_PATHS.signout: lib/site-owner-session imports jose.
-const SITE_SIGNOUT_PATH = '/_flowershow/site/signout';
+import { SITE_PATHS } from '@/lib/site-paths';
 
 /**
  * Sign out of a restricted site on this host: clears the visitor password
@@ -26,7 +24,7 @@ export default function SiteAuthButton({
         method: 'POST',
         credentials: 'include',
       }),
-      fetch(SITE_SIGNOUT_PATH, {
+      fetch(SITE_PATHS.signout, {
         method: 'POST',
         credentials: 'same-origin',
       }),
