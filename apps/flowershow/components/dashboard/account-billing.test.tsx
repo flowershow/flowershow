@@ -78,7 +78,7 @@ describe('AccountBilling without a plan', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Every site on Premium · up to 3M visits a month, for busy sites',
+        'Every site on Premium · up to 3M visits a month · priority email support',
       ),
     ).toBeInTheDocument();
   });

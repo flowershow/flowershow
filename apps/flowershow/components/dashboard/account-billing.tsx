@@ -44,7 +44,7 @@ const PLAN_BLURB: Record<Plan, (visits: string) => string> = {
   UNLIMITED: (visits) =>
     `Every site on Premium · up to ${visits} visits a month`,
   ULTRA: (visits) =>
-    `Every site on Premium · up to ${visits} visits a month, for busy sites`,
+    `Every site on Premium · up to ${visits} visits a month · priority email support`,
 };
 
 // After checkout Stripe can redirect before the webhook lands; refresh until
