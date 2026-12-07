@@ -147,7 +147,7 @@ describe('site settings page access', () => {
 });
 
 describe('site settings page Who can read', () => {
-  it('shows Who can read with three options and the password field under the second', async () => {
+  it('passes the feature flags to Who can read', async () => {
     enabled.mockReturnValue(false);
     const free = await SiteSettingsPage({
       params: Promise.resolve({ id: 'site-1' }),

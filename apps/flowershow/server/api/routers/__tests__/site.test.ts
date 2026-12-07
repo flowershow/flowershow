@@ -2408,6 +2408,9 @@ describe('site router: publish vs admin', () => {
     await expect(
       c.site.getLatestPublishState({ id: 'site-1' }),
     ).rejects.toThrow('Site not found');
+    await expect(
+      c.site.setReadAccess({ id: 'site-1', mode: 'PUBLIC' }),
+    ).rejects.toThrow('Site not found');
     expect(await c.site.getById({ id: 'site-1' })).toBeNull();
   });
 
@@ -2770,7 +2773,10 @@ describe('site.setReadAccess', () => {
       id: 'site-1',
       mode: 'MEMBERS',
     });
-    expect(setSiteRestricted).not.toHaveBeenCalled();
+    // Rewritten (idempotent) before the DB, so a missing marker is repaired.
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    expect(markerOrder()).toBeLessThan(update.mock.invocationCallOrder[0]!);
     expect(update).toHaveBeenCalledTimes(1);
     expect(update.mock.calls[0][0].data).toMatchObject({
       privacyMode: 'MEMBERS',
@@ -2792,7 +2798,9 @@ describe('site.setReadAccess', () => {
       mode: 'PASSWORD',
       password: 'correct horse',
     });
-    expect(setSiteRestricted).not.toHaveBeenCalled();
+    expect(setSiteRestricted).toHaveBeenCalledTimes(1);
+    expect(setSiteRestricted).toHaveBeenCalledWith('site-1', true);
+    expect(markerOrder()).toBeLessThan(update.mock.invocationCallOrder[0]!);
     const data = update.mock.calls[0][0].data;
     expect(data).toMatchObject({
       privacyMode: 'PASSWORD',

@@ -638,8 +638,8 @@ export const siteRouter = createTRPCRouter({
         });
       }
 
-      // Old visitor cookies and site sessions stop working whenever who can
-      // read changes, or the password does.
+      // Old visitor (password) cookies stop working whenever who can read
+      // changes, or the password does.
       const bumpTokens = site.privacyMode !== mode || !!input.password;
       const data = {
         privacyMode: mode,
@@ -654,16 +654,15 @@ export const siteRouter = createTRPCRouter({
         });
 
       if (closing) {
-        if (!wasRestricted) {
-          // Gate first: if the marker write fails nothing was written, and if
-          // the DB update then fails the files are just restricted early
-          // (fails closed).
-          try {
-            await setSiteRestricted(input.id, true);
-          } catch (e) {
-            console.error('Restricted-site marker write failed', e);
-            throw friendlyError();
-          }
+        // Gate first, on every restricted target: the write is idempotent, so
+        // a missing marker on an already-restricted site is repaired. If it
+        // fails nothing was written; if the DB update then fails the files are
+        // just restricted early (fails closed).
+        try {
+          await setSiteRestricted(input.id, true);
+        } catch (e) {
+          console.error('Restricted-site marker write failed', e);
+          throw friendlyError();
         }
         try {
           await ctx.db.site.update({ where: { id: input.id }, data });
