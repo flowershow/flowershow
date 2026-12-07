@@ -1821,3 +1821,45 @@
 /* Plugin screenshot — already has its own window shadow and white margin */
 .fs-root.lp-flow .plugin-shot { width: 100%; max-width: 1000px; height: auto; margin: 0 auto; }
 .fs-root.lp-flow .cmp-note { margin: 22px auto 0; max-width: 880px; text-align: center; font-size: 15px; color: var(--muted); }
+
+/* ==========================================================================
+   Homepage hero video, hero numbers and navbar star count (2026-12-07)
+   --------------------------------------------------------------------------
+   The numbers are typed in by hand. GitHub stars appear in three places: here
+   (navbar), .hero-stats and .os-star-num in README.md.
+   ========================================================================== */
+.fs-root .hero-video {
+  position: relative; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px;
+  background: var(--surface-card); border: 1px solid var(--hairline-strong);
+  box-shadow: 0 1px 2px rgba(17,13,15,.05), 0 28px 64px -32px rgba(17,13,15,.32);
+}
+.fs-root .hero-video a:not([hidden]) { display: block; height: 100%; }
+.fs-root .hero-video a:focus-visible { outline: 3px solid var(--berry); outline-offset: -3px; border-radius: 16px; }
+.fs-root .hero-video img, .fs-root .hero-video iframe { display: block; width: 100%; height: 100%; margin: 0; border: 0; object-fit: cover; }
+.fs-root .hero-play {
+  position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--berry); color: #fff; box-shadow: 0 12px 32px -8px rgba(17,13,15,.45); transition: transform .15s ease;
+}
+.fs-root .hero-play svg { width: 34px; height: 34px; }
+.fs-root .hero-video a:hover .hero-play { transform: scale(1.06); }
+.fs-root .hero-stats { display: flex; flex-wrap: wrap; gap: 8px 0; margin-top: 16px; font-size: 14.5px; line-height: 1.3; color: var(--muted); }
+.fs-root .hero-stats > * { white-space: nowrap; color: inherit; text-decoration: none; padding-right: 14px; margin-right: 14px; border-right: 1px solid var(--hairline-strong); }
+.fs-root .hero-stats > :last-child { padding-right: 0; margin-right: 0; border-right: 0; }
+.fs-root .hero-stats b { color: var(--ink); font-weight: 700; }
+.fs-root .hero-stats i { font-style: normal; color: var(--muted-soft); }
+.fs-root .hero-stats a:hover, .fs-root .hero-stats a:hover i { color: var(--ink); }
+@media (min-width: 980px) {
+  .fs-root.lp-home .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: 48px 56px; }
+  .fs-root.lp-home .hero-copy h1 { font-size: clamp(2.9rem, 4.9vw, 4.1rem); }
+}
+@media (max-width: 520px) { .fs-root .hero-play { width: 60px; height: 60px; } .fs-root .hero-play svg { width: 27px; height: 27px; } }
+@media (max-width: 520px) { .fs-root .hero-stats > * { padding-right: 0; margin-right: 20px; border-right: 0; } }
+
+/* Below 1180px the navbar has no room for the count */
+@media (min-width: 1180px) {
+  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"] { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"]::after {
+    content: "1.1k ↗"; content: "1.1k ↗" / "GitHub, 1.1k stars";
+    font-size: 13.5px; font-weight: 600; line-height: 1; white-space: nowrap; margin-right: 4px;
+  }
+}

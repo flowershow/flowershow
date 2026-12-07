@@ -5,6 +5,7 @@ layout: plain
 showToc: false
 showEditLink: false
 showComments: false
+scripts: /js/hero-video.js
 ---
 
 <div className="fs-root lp-home">
@@ -20,41 +21,17 @@ showComments: false
             <a className="btn btn-secondary btn-ai" href="/ai">Connect your AI <span className="arw">→</span></a>
           </div>
           <p className="hero-aside">One-click deploys for notes, docs, wikis and websites.</p>
-          <p className="microcopy"><b>Free to start</b> · $5/month for your own domain · open source</p>
-        </div>
-        <div className="hero-media-next reveal">
-          <div className="hm-chat" aria-label="A chat in Claude publishing a team offsite site">
-            <div className="hm-bar">
-              <span className="hm-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span className="hm-chat-title">Team offsite</span>
-            </div>
-            <div className="hm-chat-body">
-              <p className="hm-user">Publish our offsite folder as a website.</p>
-              <div className="hm-ai">
-                <span className="hm-spark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2" /></svg></span>
-                <div className="hm-ai-body">
-                  <span className="hm-tool"><span className="hm-tool-name">Flowershow</span> publish · 6 pages <span className="hm-ok" aria-hidden="true">✓</span></span>
-                  <p>Your site is live at <span className="hm-link">team-offsite-maya.flowershow.me</span></p>
-                </div>
-              </div>
-              <p className="hm-user">I booked the team dinner. Add the details to the site.</p>
-              <div className="hm-ai">
-                <span className="hm-spark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2" /></svg></span>
-                <div className="hm-ai-body">
-                  <span className="hm-tool"><span className="hm-tool-name">Flowershow</span> publish · 1 page <span className="hm-ok" aria-hidden="true">✓</span></span>
-                  <p>Added <b>Team dinner</b>. Same link, nothing else touched.</p>
-                </div>
-              </div>
-            </div>
-            <div className="hm-input" aria-hidden="true"><span>Reply to Claude…</span><i></i></div>
+          <div className="hero-stats">
+            <span><b>Free</b> to start</span>
+            <a href="https://github.com/flowershow/flowershow"><b>1.1k</b> GitHub stars <i aria-hidden="true">↗</i></a>
+            <a href="https://community.obsidian.md/plugins/flowershow"><b>12k</b> Obsidian downloads <i aria-hidden="true">↗</i></a>
           </div>
-          <figure className="hm-site">
-            <div className="hm-bar">
-              <span className="hm-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span className="hm-url"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg><span className="hm-url-text">team-offsite-maya.flowershow.me</span></span>
-            </div>
-            <img src="/assets/home/team-offsite.webp" alt="A team offsite site published with Flowershow in the LessFlowery theme: agenda, travel, workshops and a new Team dinner page" width="1280" height="800" loading="eager" decoding="async" />
-          </figure>
+        </div>
+        <div className="hero-video reveal">
+          <a href="https://www.youtube.com/watch?v=GxHF_ixZP1s" aria-label="Play video: publish a website from Claude">
+            <img src="/assets/home/hero-video-claude.webp" alt="Typing “Publish” in a Claude chat about a Lisbon team offsite" width="1280" height="720" loading="eager" decoding="async" />
+            <span className="hero-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2Z" /></svg></span>
+          </a>
         </div>
       </div>
     </section>
