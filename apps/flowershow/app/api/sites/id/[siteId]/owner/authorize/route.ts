@@ -114,10 +114,12 @@ export async function GET(
     );
   }
 
-  // A valid state means sign-in really started on the site. Accept a pending
-  // viewer or commenter invite to this site for the account's email now, so
-  // an invited reader is let straight in. Never editor or admin invites (see
-  // the helper). Any refusal just means no auto-accept.
+  // Accept a pending viewer or commenter invite to this site for the
+  // account's email, so an invited reader is let straight in. A well-formed
+  // `state` only shows the request has the shape of a handshake (any page can
+  // start one), not that the user chose to sign in here; the defence is that
+  // only reader invites are accepted, never editor or admin (see the helper).
+  // Any refusal just means no auto-accept.
   await acceptPendingReaderInvite(prisma, userId, site.id);
 
   // Only hosts known to reach us: the subdomain, or the custom domain once it

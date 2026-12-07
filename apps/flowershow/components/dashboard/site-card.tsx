@@ -6,6 +6,7 @@ import {
   isPublishAccess,
   roleAllows,
 } from '@/lib/site-authz';
+import { getSiteOwnOrigin } from '@/lib/site-host';
 import type { DashboardSite } from '@/server/api/routers/user';
 
 /** The public URL of a dashboard site (its custom domain, else its subdomain). */
@@ -26,6 +27,26 @@ export function dashboardSiteUrl(
   return `${protocol}://${env.NEXT_PUBLIC_ROOT_DOMAIN}/@${site.ownerUsername}/${site.projectName}`;
 }
 
+/**
+ * Where a reader's link goes: the site's own origin, its custom domain only
+ * once it is live (one that is not live may point anywhere), else its
+ * subdomain; the dashboard home when it has no usable host.
+ */
+export function readerSiteUrl(
+  site: Pick<
+    DashboardSite,
+    'customDomain' | 'customDomainLiveAt' | 'subdomain'
+  >,
+): string {
+  return (
+    getSiteOwnOrigin({
+      subdomain: site.subdomain,
+      customDomain: site.customDomain,
+      customDomainLiveAt: site.customDomainLiveAt,
+    }) ?? '/'
+  );
+}
+
 /** Badge on a shared site's card. */
 const ROLE_BADGE: Record<Exclude<DashboardSite['role'], 'owner'>, string> = {
   admin: 'Admin',
@@ -42,8 +63,11 @@ export default function SiteCard({
   /** People in the last 30 days; undefined shows no line. */
   people?: number;
 }) {
-  const url = dashboardSiteUrl(site);
-  const displayedUrl = site.customDomain || new URL(url).host;
+  const isReader = !isPublishAccess(site.role);
+  const url = isReader ? readerSiteUrl(site) : dashboardSiteUrl(site);
+  const displayedUrl = isReader
+    ? 'Open site'
+    : site.customDomain || new URL(url).host;
 
   const badge = site.role === 'owner' ? null : ROLE_BADGE[site.role];
   const isAdmin = roleAllows(site.role, 'admin');
@@ -119,7 +143,7 @@ export default function SiteCard({
           rel="noreferrer"
           className="truncate rounded-md bg-stone-100 dark:bg-zinc-800 px-2 py-1 text-sm font-medium text-stone-600 dark:text-zinc-300 transition-colors hover:bg-stone-200 dark:hover:bg-zinc-700   "
         >
-          {isPublishAccess(site.role) ? displayedUrl : 'Open site'} ↗
+          {displayedUrl} ↗
         </a>
       </div>
     </div>

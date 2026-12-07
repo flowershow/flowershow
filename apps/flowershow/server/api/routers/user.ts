@@ -27,6 +27,8 @@ export type DashboardSite = {
   projectName: string;
   subdomain: string;
   customDomain: string | null;
+  /** When the custom domain was first served; until then it is not used for links. */
+  customDomainLiveAt: Date | null;
   plan: Plan;
   /** The caller's access: owner, or a member's role as granted on a paid site. */
   role: SiteAccess;
@@ -91,6 +93,7 @@ export const userRouter = createTRPCRouter({
           projectName: true,
           subdomain: true,
           customDomain: true,
+          customDomainLiveAt: true,
           privacyMode: true,
           user: { select: { username: true } },
           ...siteAuthzSelect(callerId),
@@ -114,6 +117,7 @@ export const userRouter = createTRPCRouter({
             projectName: row.projectName,
             subdomain: row.subdomain,
             customDomain: row.customDomain,
+            customDomainLiveAt: row.customDomainLiveAt,
             plan: row.plan,
             role,
             lapsed: !owned && !getEntitlements(row).isPaid,

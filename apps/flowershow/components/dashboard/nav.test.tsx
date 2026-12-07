@@ -60,9 +60,14 @@ vi.mock('@/trpc/react', () => ({
           data: [
             site('mine', 'owner'),
             site('edited', 'editor'),
-            site('viewed', 'viewer'),
+            site('viewed', 'viewer', {
+              customDomain: 'live.example.com',
+              customDomainLiveAt: new Date('2026-01-01'),
+            }),
+            // A custom domain that is not live yet may point anywhere.
             site('commented', 'commenter', {
               customDomain: 'notes.example.com',
+              customDomainLiveAt: null,
             }),
           ],
         }),
@@ -85,14 +90,11 @@ describe('Nav project switcher', () => {
     expect(link('mine')).not.toHaveAttribute('target');
     expect(link('edited')).toHaveAttribute('href', '/site/edited/history');
 
-    expect(link('viewed')).toHaveAttribute(
-      'href',
-      'http://viewed-sub.flowershow.local',
-    );
+    expect(link('viewed')).toHaveAttribute('href', 'http://live.example.com');
     expect(link('viewed')).toHaveAttribute('target', '_blank');
     expect(link('commented')).toHaveAttribute(
       'href',
-      'http://notes.example.com',
+      'http://commented-sub.flowershow.local',
     );
     expect(link('commented')).toHaveAttribute('target', '_blank');
   });

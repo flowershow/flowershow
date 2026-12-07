@@ -30,11 +30,14 @@ export type InviteView = {
  */
 export function inviteTitle(invite: {
   inviterName?: string;
+  ownerUsername?: string;
   projectName?: string;
   role?: SiteMemberRole;
 }): string {
   const verb = siteInviteVerb(invite.role ?? 'VIEWER');
-  return `${invite.inviterName ?? 'Someone'} invited you to ${verb} ${invite.projectName}`;
+  // No inviter name (their account is gone): name the owner instead.
+  const from = invite.inviterName ?? invite.ownerUsername ?? 'Someone';
+  return `${from} invited you to ${verb} ${invite.projectName}`;
 }
 
 /**

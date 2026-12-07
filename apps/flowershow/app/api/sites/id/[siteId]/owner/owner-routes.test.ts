@@ -376,6 +376,26 @@ describe('GET owner/authorize (cloud)', () => {
       expect(inviteDb.invites).toHaveLength(1);
     });
 
+    it('authorize on a lapsed site creates no member and still issues the code', async () => {
+      const lapsed = { ...PAID_SITE, plan: 'FREE' as const };
+      inviteDb.invites = [
+        readerInvite({
+          site: {
+            ...lapsed,
+            projectName: 'notes',
+            user: { username: 'alice' },
+          },
+        }),
+      ];
+      signInAda();
+      const res = await authorize(get(CLOUD, path), params());
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+      expect(createCode).toHaveBeenCalledWith('site-1', 'ada-1', SITE_HOST);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
     it('authorize does not auto-accept an EDITOR or ADMIN invite, and none before state validates', async () => {
       for (const role of ['EDITOR', 'ADMIN']) {
         inviteDb.invites = [readerInvite({ role })];

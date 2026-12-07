@@ -38,7 +38,10 @@ import { sendTransactionalEmail } from '@/lib/transactional-email';
 import PostHogClient from '@/lib/server-posthog';
 import { INVITE_TTL_MS, hashInviteToken } from '@/lib/site-invites';
 import { inviteLanding } from '@/lib/site-authz';
-import SiteInviteEmail, { siteInviteVerb } from '@/emails/site-invite';
+import SiteInviteEmail, {
+  siteInviteSubject,
+  siteInviteVerb,
+} from '@/emails/site-invite';
 
 type Site = {
   id: string;
@@ -48,6 +51,7 @@ type Site = {
   projectName: string;
   subdomain: string;
   customDomain?: string | null;
+  customDomainLiveAt?: Date | null;
   user: { email: string; name: string; username: string };
 };
 
@@ -236,7 +240,7 @@ describe('siteMember.invite', () => {
     expect(data.invitedBy).toBe('admin-1');
     let arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.subject).toBe(
-      'Ada Admin invited you to edit notes on Flowershow',
+      'Ada Admin invited you to edit notes, a Flowershow site',
     );
     let html = await render(arg.react);
     expect(html).toContain('invited you to edit');
@@ -252,7 +256,7 @@ describe('siteMember.invite', () => {
     expect(data.invitedBy).toBe('admin-1');
     arg = (sendTransactionalEmail as any).mock.calls[1][0];
     expect(arg.subject).toBe(
-      'Ada Admin invited you to help run notes on Flowershow',
+      'Ada Admin invited you to help run notes, a Flowershow site',
     );
     html = await render(arg.react);
     expect(html).toContain('invited you to help run');
@@ -285,9 +289,9 @@ describe('siteMember.invite', () => {
       (c: any) => c[0].subject,
     );
     expect(subjects).toEqual([
-      'Olu invited you to view notes on Flowershow',
-      'Ada Admin invited you to view notes on Flowershow',
-      'Ada Admin invited you to comment on notes on Flowershow',
+      'Olu invited you to view notes, a Flowershow site',
+      'Ada Admin invited you to view notes, a Flowershow site',
+      'Ada Admin invited you to comment on notes, a Flowershow site',
     ]);
 
     await expect(
@@ -357,7 +361,9 @@ describe('siteMember.invite', () => {
     const arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.to).toBe('ada@example.com');
     expect(arg.type).toBe('site_invite');
-    expect(arg.subject).toBe('Olu invited you to view notes on Flowershow');
+    expect(arg.subject).toBe(
+      'Olu invited you to view notes, a Flowershow site',
+    );
     expect(arg.idempotencyKey).toBe('site-invite:inv-1');
     expect(await render(arg.react)).toContain('/invite/fs_inv_');
   });
@@ -491,7 +497,7 @@ describe('siteMember.invite', () => {
     });
     const arg = (sendTransactionalEmail as any).mock.calls[0][0];
     expect(arg.subject).toBe(
-      `${'N'.repeat(80)} invited you to view notes on Flowershow`,
+      `${'N'.repeat(80)} invited you to view notes, a Flowershow site`,
     );
   });
 
@@ -506,7 +512,7 @@ describe('siteMember.invite', () => {
       email: 'ada@example.com',
     });
     expect((sendTransactionalEmail as any).mock.calls[0][0].subject).toBe(
-      'adaadmin invited you to view notes on Flowershow',
+      'adaadmin invited you to view notes, a Flowershow site',
     );
   });
 
@@ -1100,6 +1106,10 @@ describe('SiteInviteEmail', () => {
     const commenter = await html('COMMENTER');
     expect(commenter).toContain('to comment on a site');
     expect(commenter).toContain('invited you to comment on');
+    expect(siteInviteSubject('Ada', 'notes', 'COMMENTER')).toBe(
+      'Ada invited you to comment on notes, a Flowershow site',
+    );
+    expect(commenter).toContain('notes</strong>, a Flowershow site');
     expect(siteInviteVerb('VIEWER')).toBe('view');
     expect(siteInviteVerb('COMMENTER')).toBe('comment on');
     expect(siteInviteVerb('EDITOR')).toBe('edit');
@@ -1281,15 +1291,25 @@ describe('siteMember.accept', () => {
       '/site/site-1/history',
       '/site/site-1/settings',
     ]);
-    const custom = { ...premium, customDomain: 'notes.example.com' };
-    const db = makeDb({
-      site: custom,
-      invites: [invite({ role: 'VIEWER', site: custom })],
-      me: ada,
-    });
-    await expect(
-      createCallerAs(db, 'ada-1').siteMember.accept({ token }),
-    ).resolves.toMatchObject({ siteUrl: 'http://notes.example.com' });
+    // A custom domain is used only once it is live; before that it may point anywhere.
+    for (const [liveAt, siteUrl] of [
+      [new Date('2026-01-01'), 'http://notes.example.com'],
+      [null, SITE_URL],
+    ] as const) {
+      const custom = {
+        ...premium,
+        customDomain: 'notes.example.com',
+        customDomainLiveAt: liveAt,
+      };
+      const db = makeDb({
+        site: custom,
+        invites: [invite({ role: 'VIEWER', site: custom })],
+        me: ada,
+      });
+      await expect(
+        createCallerAs(db, 'ada-1').siteMember.accept({ token }),
+      ).resolves.toMatchObject({ siteUrl });
+    }
 
     const pending = makeDb({
       site: premium,
@@ -1365,6 +1385,25 @@ describe('siteMember.accept', () => {
       }),
     ).rejects.toMatchObject({ code });
     expect(db.siteMember.create).not.toHaveBeenCalled();
+  });
+
+  it('accept runs serializable, so concurrent accepts cannot overshoot the cap; an abort is CONFLICT', async () => {
+    const db = makeDb({ site: premium, invites: [invite()], me: ada });
+    await createCallerAs(db, 'ada-1').siteMember.accept({ token });
+    expect(db.$transaction.mock.calls[0][1]).toEqual({
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+
+    const aborted = makeDb({ site: premium, invites: [invite()], me: ada });
+    aborted.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('serialization failure', {
+        code: 'P2034',
+        clientVersion: 'test',
+      }),
+    );
+    await expect(
+      createCallerAs(aborted, 'ada-1').siteMember.accept({ token }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
   it('accept refuses a full site with a members message', async () => {
@@ -1616,6 +1655,16 @@ describe('siteMember.pendingForMe / acceptPending', () => {
     await expect(
       createCallerAs(noName, 'ada-1').siteMember.getInvite({ token }),
     ).resolves.toMatchObject({ inviterName: 'adaadmin' });
+
+    // The inviter's account is gone: name the owner, not "Someone".
+    const gone = makeDb({
+      site: premium,
+      invites: [invite({ invitedBy: 'gone-1' })],
+      me: ada,
+    });
+    await expect(
+      createCallerAs(gone, 'ada-1').siteMember.getInvite({ token }),
+    ).resolves.toMatchObject({ inviterName: 'olu' });
   });
 
   it('pendingForMe returns [] for a linked Google account with no verified email', async () => {

@@ -27,6 +27,12 @@ describe('inviteTitle', () => {
   it('defaults to "view" when the role is unknown', () => {
     expect(inviteTitle(base)).toBe('bob invited you to view notes');
   });
+
+  it('names the owner when the inviter is unknown', () => {
+    expect(inviteTitle({ ...base, inviterName: undefined })).toBe(
+      'olu invited you to view notes',
+    );
+  });
 });
 
 describe('inviteMessage', () => {

@@ -16,7 +16,7 @@ import { ReactNode, useMemo } from 'react';
 import FeedbackModal from '@/components/dashboard/feedback';
 import { env } from '@/env.mjs';
 import { getConfig } from '@/lib/app-config';
-import { dashboardSiteUrl } from '@/components/dashboard/site-card';
+import { readerSiteUrl } from '@/components/dashboard/site-card';
 import { dashboardSitePath, isPublishAccess } from '@/lib/site-authz';
 import { useModal } from '@/providers/modal-provider';
 import { api } from '@/trpc/react';
@@ -107,7 +107,7 @@ export default function Nav({
                           {...(isPublishAccess(s.role)
                             ? { href: dashboardSitePath(s.id, s.role) }
                             : {
-                                href: dashboardSiteUrl(s),
+                                href: readerSiteUrl(s),
                                 target: '_blank',
                                 rel: 'noreferrer',
                               })}

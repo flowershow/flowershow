@@ -23,7 +23,8 @@ export function siteInviteSubject(
   projectName: string,
   role: SiteInviteRole,
 ): string {
-  return `${inviterName} invited you to ${siteInviteVerb(role)} ${projectName} on Flowershow`;
+  // "a Flowershow site", not "on Flowershow": "comment on notes on Flowershow" reads badly.
+  return `${inviterName} invited you to ${siteInviteVerb(role)} ${projectName}, a Flowershow site`;
 }
 
 interface SiteInviteEmailProps {
@@ -51,7 +52,7 @@ export function SiteInviteEmail({
       <Text className="text-base leading-[26px] text-[#484848]">
         <strong>{inviterName}</strong>
         {` invited you to ${verb} `}
-        <strong>{projectName}</strong> on Flowershow.
+        <strong>{projectName}</strong>, a Flowershow site.
       </Text>
       <Button
         className="bg-black rounded-md text-white text-base text-center block py-3 px-6 my-6"
