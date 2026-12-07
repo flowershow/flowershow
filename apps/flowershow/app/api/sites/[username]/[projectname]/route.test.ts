@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,11 +27,17 @@ vi.mock('@/lib/db/internal', () => ({
 import { validateAccessToken } from '@/lib/cli-auth';
 import prisma from '@/server/db';
 import { SiteLookupResponseSchema } from '@flowershow/api-contract';
+import { ownerCookieName, signOwnerToken } from '@/lib/site-owner-session';
 import { GET } from './route';
 
-function makeRequest(username: string, projectname: string): NextRequest {
+function makeRequest(
+  username: string,
+  projectname: string,
+  headers: Record<string, string> = {},
+): NextRequest {
   return new NextRequest(
     `http://localhost/api/sites/${username}/${projectname}`,
+    { headers },
   );
 }
 
@@ -206,6 +213,7 @@ describe('GET /api/sites/:username/:projectname — exact name lookup', () => {
       tokenVersion: 3,
       user: { username: 'victim' },
       anonymous: false,
+      viewerRole: null,
     });
     for (const leaked of [
       'ghRepository',
@@ -386,5 +394,124 @@ describe('GET /api/sites/:username/:projectname — authenticated lookup', () =>
     expect(json.site.id).toBe('site-1');
     expect(json.site.role).toBe('owner');
     expect(json.site.access).toBe('owner');
+  });
+});
+
+describe('GET /api/sites/:username/:projectname — viewerRole for the edge gate', () => {
+  const validate = validateAccessToken as ReturnType<typeof vi.fn>;
+  const findUnique = prisma.site.findUnique as ReturnType<typeof vi.fn>;
+  const HOST = 'notes-bob.test.localhost';
+  const SITE = {
+    id: 'site-1',
+    subdomain: 'notes-bob',
+    customDomain: null,
+    projectName: 'notes',
+    privacyMode: 'PASSWORD',
+    tokenVersion: 0,
+    isTemporary: false,
+    expiresAt: null,
+    user: { id: 'owner-1', username: 'bob' },
+  };
+  const AUTHZ = {
+    userId: 'owner-1',
+    plan: 'PREMIUM',
+    planSource: null,
+    members: [{ userId: 'reader-1', role: 'VIEWER' }],
+  };
+
+  beforeEach(() => {
+    validate.mockReset().mockResolvedValue(null);
+    findUnique.mockReset();
+  });
+
+  async function cookieFor(siteId = 'site-1', host = HOST) {
+    const token = await signOwnerToken({ siteId, userId: 'reader-1', host });
+    return `${ownerCookieName()}=${token}`;
+  }
+
+  async function lookup(headers: Record<string, string>) {
+    return GET(
+      makeRequest('_subdomain', 'notes-bob', headers),
+      makeParams('_subdomain', 'notes-bob'),
+    );
+  }
+
+  it('returns viewerRole for a valid site cookie forwarded with the site host', async () => {
+    findUnique.mockResolvedValueOnce(SITE).mockResolvedValueOnce(AUTHZ);
+    const res = await lookup({
+      cookie: await cookieFor(),
+      'x-flowershow-site-host': HOST,
+    });
+    expect((await res.json()).viewerRole).toBe('viewer');
+    expect(findUnique).toHaveBeenCalledTimes(2);
+    expect(findUnique).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: 'site-1' } }),
+    );
+  });
+
+  it('ignores the cookie when the forwarded host is not one of the site’s hosts, or the token is for another site', async () => {
+    // Forwarded host is another site's host (and the token was minted for it).
+    findUnique.mockResolvedValueOnce(SITE).mockResolvedValueOnce(AUTHZ);
+    let res = await lookup({
+      cookie: await cookieFor('site-1', 'evil-x.test.localhost'),
+      'x-flowershow-site-host': 'evil-x.test.localhost',
+    });
+    expect((await res.json()).viewerRole).toBeNull();
+    expect(findUnique).toHaveBeenCalledTimes(1);
+
+    // Right host, but the token was minted for another site.
+    findUnique.mockReset();
+    findUnique.mockResolvedValueOnce(SITE).mockResolvedValueOnce(AUTHZ);
+    res = await lookup({
+      cookie: await cookieFor('site-2'),
+      'x-flowershow-site-host': HOST,
+    });
+    expect((await res.json()).viewerRole).toBeNull();
+
+    // A valid cookie without the forwarded host.
+    findUnique.mockReset();
+    findUnique.mockResolvedValueOnce(SITE).mockResolvedValueOnce(AUTHZ);
+    res = await lookup({ cookie: await cookieFor() });
+    expect((await res.json()).viewerRole).toBeNull();
+    expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns viewerRole null to an anonymous caller and no-store headers', async () => {
+    findUnique.mockResolvedValueOnce(SITE);
+    const res = await lookup({});
+    expect((await res.json()).viewerRole).toBeNull();
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('Vary')).toMatch(/Cookie/);
+    expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('public site: no role query even with a cookie', async () => {
+    findUnique
+      .mockResolvedValueOnce({ ...SITE, privacyMode: 'PUBLIC' })
+      .mockResolvedValueOnce(AUTHZ);
+    const res = await lookup({
+      cookie: await cookieFor(),
+      'x-flowershow-site-host': HOST,
+    });
+    expect((await res.json()).viewerRole).toBeNull();
+    expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits viewerRole for a bearer-token caller', async () => {
+    validate.mockResolvedValueOnce({ userId: 'stranger-1' });
+    findUnique.mockResolvedValueOnce({
+      ...SITE,
+      userId: 'owner-1',
+      plan: 'PREMIUM',
+      members: [],
+    });
+    const res = await lookup({
+      cookie: await cookieFor(),
+      'x-flowershow-site-host': HOST,
+    });
+    const json = await res.json();
+    expect(json.id).toBe('site-1');
+    expect(json).not.toHaveProperty('viewerRole');
+    expect(findUnique).toHaveBeenCalledTimes(1);
   });
 });

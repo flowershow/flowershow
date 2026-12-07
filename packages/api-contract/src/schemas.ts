@@ -101,6 +101,28 @@ export const SiteLookupResponseSchema = z.object({
 });
 export type SiteLookupResponse = z.infer<typeof SiteLookupResponseSchema>;
 
+// GET /api/sites/:username/:projectname (public form, for everyone else).
+// The middleware resolves site hosts through it. `viewerRole` is the role of
+// the reader behind a forwarded site-session cookie on a restricted site;
+// omitted for bearer-token callers.
+export const SiteLookupPublicResponseSchema = z.object({
+  id: z.string(),
+  subdomain: z.string(),
+  customDomain: z.string().nullable(),
+  projectName: z.string(),
+  privacyMode: z.string(),
+  tokenVersion: z.number(),
+  user: z.object({ username: z.string() }),
+  anonymous: z.boolean(),
+  viewerRole: z
+    .enum([...SiteAccessSchema.options, 'lapsed'])
+    .nullable()
+    .optional(),
+});
+export type SiteLookupPublicResponse = z.infer<
+  typeof SiteLookupPublicResponseSchema
+>;
+
 // ---------------------------------------------------------------------------
 // User
 // GET /api/user

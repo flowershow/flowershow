@@ -1,8 +1,16 @@
+// @vitest-environment node
 import { CONTENT_TYPE_EXTENSIONS } from '@flowershow/core';
 import { NextRequest, NextResponse } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { SignJWT } from 'jose';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
+import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
+import type { InternalSite } from './lib/db/internal';
+import { siteKeyBytes } from './lib/site-hmac-key';
+import { ownerCookieName } from './lib/site-owner-session';
 import {
+  ensureSiteAccess,
+  fetchSite,
   legacyDashboardRedirect,
   rewriteRawIfNeeded,
   rewriteSocialCardIfNeeded,
@@ -359,5 +367,161 @@ describe('legacyDashboardRedirect', () => {
     expect(legacyDashboardRedirect('/site/abc/history')).toBeNull();
     expect(legacyDashboardRedirect('/site/a/b/settings/history')).toBeNull();
     expect(legacyDashboardRedirect('/site/abc/settings/historyx')).toBeNull();
+  });
+});
+
+describe('fetchSite — forwards the site session to the lookup (PR 2)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetchSite forwards only the site-session cookie and the real host', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ id: 'site-1', viewerRole: 'viewer' }), {
+        status: 200,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const req = new NextRequest('http://notes-bob.test.localhost/page', {
+      headers: {
+        cookie: `other=1; ${ownerCookieName()}=tok.en; site_access_site-1=pw; next-auth.session-token=s`,
+      },
+    });
+    const site = await fetchSite(
+      req,
+      '/api/sites/_subdomain/notes-bob',
+      'notes-bob.test.localhost',
+    );
+    expect(site?.viewerRole).toBe('viewer');
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(
+      'http://test.localhost/api/sites/_subdomain/notes-bob',
+    );
+    const headers = new Headers(init.headers);
+    expect(headers.get('cookie')).toBe(`${ownerCookieName()}=tok.en`);
+    expect(headers.get('x-flowershow-site-host')).toBe(
+      'notes-bob.test.localhost',
+    );
+    expect([...headers.keys()].sort()).toEqual([
+      'cookie',
+      'x-flowershow-site-host',
+    ]);
+  });
+
+  it('sends no cookie header when the request has no site-session cookie', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response('{"id":"site-1"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const req = new NextRequest('http://notes-bob.test.localhost/page', {
+      headers: { cookie: 'other=1; site_access_site-1=pw' },
+    });
+    await fetchSite(
+      req,
+      '/api/sites/_subdomain/notes-bob',
+      'Notes-Bob.test.localhost.',
+    );
+    const headers = new Headers(fetchMock.mock.calls[0]![1].headers);
+    expect(headers.has('cookie')).toBe(false);
+    expect(headers.get('x-flowershow-site-host')).toBe(
+      'notes-bob.test.localhost',
+    );
+  });
+});
+
+describe('ensureSiteAccess — readers pass the gate by role (PR 2)', () => {
+  const BASE = {
+    id: 'site-1',
+    subdomain: 'notes-bob',
+    customDomain: null,
+    projectName: 'notes',
+    tokenVersion: 2,
+    user: { username: 'bob' },
+  };
+  const site = (privacyMode: string, viewerRole: string | null = null) =>
+    ({ ...BASE, privacyMode, viewerRole }) as unknown as InternalSite & {
+      viewerRole?: null;
+    };
+
+  async function visitorCookie() {
+    const secret = await siteKeyBytes('site-1', 2);
+    const token = await new SignJWT({ sid: 'site-1', ver: 2 })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setAudience('site-1')
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(secret);
+    return `${SITE_ACCESS_COOKIE_NAME('site-1')}=${token}`;
+  }
+
+  function req(cookie?: string) {
+    return new NextRequest('http://notes-bob.test.localhost/page?x=1', {
+      headers: cookie ? { cookie } : {},
+    });
+  }
+
+  function expectLoginRedirect(res: NextResponse | null) {
+    expect(res?.status).toBe(307);
+    expect(res?.headers.get('location')).toBe(
+      'http://notes-bob.test.localhost/_login?returnTo=%2Fpage%3Fx%3D1',
+    );
+  }
+
+  it('passes a public site through', async () => {
+    expect(await ensureSiteAccess(req(), site('PUBLIC'), null)).toBeNull();
+  });
+
+  it('ensureSiteAccess lets a reader past a PASSWORD or MEMBERS gate without a visitor cookie', async () => {
+    for (const mode of ['PASSWORD', 'MEMBERS']) {
+      for (const role of ['viewer', 'commenter', 'editor', 'admin', 'owner']) {
+        expect(
+          await ensureSiteAccess(req(), site(mode, role), null),
+        ).toBeNull();
+      }
+    }
+  });
+
+  it('ensureSiteAccess on MEMBERS redirects to /_login?returnTo= for no role, lapsed, and a visitor-cookie holder', async () => {
+    expectLoginRedirect(await ensureSiteAccess(req(), site('MEMBERS'), null));
+    expectLoginRedirect(
+      await ensureSiteAccess(req(), site('MEMBERS', 'lapsed'), null),
+    );
+    expectLoginRedirect(
+      await ensureSiteAccess(req(await visitorCookie()), site('MEMBERS'), null),
+    );
+  });
+
+  it('ensureSiteAccess on PASSWORD still admits the visitor cookie', async () => {
+    expect(
+      await ensureSiteAccess(
+        req(await visitorCookie()),
+        site('PASSWORD'),
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      await ensureSiteAccess(
+        req(await visitorCookie()),
+        site('PASSWORD', 'lapsed'),
+        null,
+      ),
+    ).toBeNull();
+    expectLoginRedirect(await ensureSiteAccess(req(), site('PASSWORD'), null));
+    expectLoginRedirect(
+      await ensureSiteAccess(req(), site('PASSWORD', 'lapsed'), null),
+    );
+    expectLoginRedirect(
+      await ensureSiteAccess(
+        req(`${SITE_ACCESS_COOKIE_NAME('site-1')}=forged`),
+        site('PASSWORD'),
+        null,
+      ),
+    );
+  });
+
+  it('an unknown privacy mode fails closed even with a visitor cookie', async () => {
+    expectLoginRedirect(
+      await ensureSiteAccess(req(await visitorCookie()), site('SECRET'), null),
+    );
   });
 });

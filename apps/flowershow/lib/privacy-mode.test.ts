@@ -48,6 +48,7 @@ const PASSWORD_LITERAL_ALLOWED: Record<string, number> = {
   'lib/site-access.ts': 1,
   'app/(public)/site/[user]/[project]/layout.tsx': 1, // logout button only
   'lib/privacy-mode.ts': 0,
+  'middleware.ts': 1, // visitor cookie only admits on PASSWORD
 };
 // Literal on either side of a comparison, `case 'PASSWORD'`, `includes('PASSWORD')`.
 const PASSWORD_LITERAL =
