@@ -519,6 +519,12 @@ function createCloudCallerAs(
   });
 }
 
+// createCloudCallerAs stubs the module-level prisma site.findUnique; reset it
+// so a stubbed row never leaks into a later test.
+beforeEach(() => {
+  vi.mocked((prisma as any).site.findUnique).mockReset();
+});
+
 // ── Tests ─────────────────────────────────────────────────────────
 
 describe('site.getBlob', () => {

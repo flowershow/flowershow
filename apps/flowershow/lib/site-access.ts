@@ -56,10 +56,17 @@ export async function hasSiteAccess(
 ): Promise<boolean> {
   if (!site || site.privacyMode === 'PUBLIC') return true;
 
-  const viewer = await getSiteViewer(siteId, ctx.headers, {
-    session: ctx.session,
-    cache: ctx.siteViewerCache,
-  });
+  // A failed role lookup (e.g. a database error) counts as no viewer, so this
+  // stays non-throwing and fails closed.
+  let viewer: Awaited<ReturnType<typeof getSiteViewer>> = null;
+  try {
+    viewer = await getSiteViewer(siteId, ctx.headers, {
+      session: ctx.session,
+      cache: ctx.siteViewerCache,
+    });
+  } catch {
+    viewer = null;
+  }
   if (roleAllows(viewer?.role, 'read')) return true;
 
   // The visitor cookie admits on the password gate only. This is the file's

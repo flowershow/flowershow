@@ -83,6 +83,19 @@ describe('hasSiteAccess', () => {
     expect(await hasSiteAccess(site('WHATEVER'), 's', ctx)).toBe(true);
   });
 
+  it('a failed role lookup means no access (fails closed, never throws)', async () => {
+    viewerMock.mockRejectedValue(new Error('db down'));
+    await expect(hasSiteAccess(site('MEMBERS'), 's', ctx)).resolves.toBe(false);
+    await expect(hasSiteAccess(site('PASSWORD'), 's', ctx)).resolves.toBe(
+      false,
+    );
+    // The visitor cookie still works on a PASSWORD site.
+    jwtMock.mockResolvedValue({} as never);
+    await expect(
+      hasSiteAccess(site('PASSWORD'), 's', withCookie),
+    ).resolves.toBe(true);
+  });
+
   it('passes the request cache through to getSiteViewer', async () => {
     const cache = new Map();
     const headers = new Headers({ host: 'x' });
