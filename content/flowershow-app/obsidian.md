@@ -1,6 +1,6 @@
 ---
 title: "Free Obsidian Publish Alternative: Publish Your Vault"
-description: "Publish your Obsidian vault as a website with the Flowershow plugin. Wiki-links, callouts, Canvas and Bases included. Choose which notes go public. Free to start, open source."
+description: "Publish your Obsidian vault as a website with the Flowershow plugin. Graph, Canvas, Bases, wiki-links and callouts included. Choose which notes go public. Free forever, open source."
 layout: plain
 showToc: false
 showEditLink: false
@@ -13,13 +13,13 @@ showComments: false
       <div className="wrap hero-grid">
         <div className="hero-copy">
           <span className="uc-badge"><span className="uc-pre">Publish from:</span><span className="uc-name">Obsidian</span></span>
-          <h1>Your vault, on the web.</h1>
-          <p className="lede">Pick the notes you want to share and publish them from inside Obsidian. Wiki-links, callouts, embeds, Canvas and Bases come with them.</p>
+          <h1>Publish your Obsidian vault. Free.</h1>
+          <p className="lede">The free alternative to Obsidian Publish. Pick your notes, click publish, and get a website with your graph, Canvas, Bases, wiki-links and callouts.</p>
           <div className="cta-row">
             <a className="btn btn-primary" href="https://obsidian.md/plugins?id=flowershow">Get the plugin <span className="arw">→</span></a>
             <a className="btn btn-secondary" href="/docs/getting-started/from-obsidian">Read the setup guide <span className="arw">→</span></a>
           </div>
-          <p className="microcopy"><b>12,000+ plugin downloads</b> · free to start · open source</p>
+          <p className="microcopy"><b>Free forever</b>, no credit card · 12,000+ plugin downloads · open source</p>
         </div>
         <div className="start" id="start">
           <h2>Set up once, then one click</h2>
@@ -54,12 +54,12 @@ showComments: false
             <p>You see what is new, changed or deleted before anything goes live. Unpublish a note the same way.</p>
           </div>
           <div className="proof-item">
-            <h3>It speaks Obsidian</h3>
-            <p><code>[[Wiki-links]]</code>, callouts, embeds, maths, Mermaid and Canvas work as they are. Nothing to convert.</p>
+            <h3>All your Obsidian syntax</h3>
+            <p><code>[[Wiki-links]]</code>, backlinks, callouts, embeds, tags, maths and Mermaid work as they are. Nothing to convert.</p>
           </div>
           <div className="proof-item">
-            <h3>Bases too</h3>
-            <p>Table, card and list views, with filters and formulas. <a href="/uses/obsidian/bases">See what is supported</a></p>
+            <h3>Graph, Canvas and Bases</h3>
+            <p>An <a href="/docs/reference/knowledge-graph">interactive graph</a> of your notes, your <a href="/docs/reference/obsidian-canvas">canvases</a>, and <a href="/uses/obsidian/bases">Bases</a> as tables, cards and lists.</p>
           </div>
         </div>
       </div>
@@ -146,9 +146,9 @@ showComments: false
               <tr><th></th><th className="col-fs">Flowershow</th><th>Obsidian Publish</th><th>Self-hosted (Quartz etc.)</th></tr>
             </thead>
             <tbody>
-              <tr><td>Price per site</td><td className="col-fs">Free · Premium &#36;5/month</td><td>&#36;8/month billed yearly, &#36;10 monthly</td><td>Free, plus your time</td></tr>
+              <tr><td>Price per site</td><td className="col-fs">Free</td><td>&#36;10/month</td><td>Free, plus your time</td></tr>
               <tr><td>Publish from inside Obsidian</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="yes">✓</span></td><td>With a plugin</td></tr>
-              <tr><td>Wiki-links, callouts, embeds</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="yes">✓</span></td><td>Varies</td></tr>
+              <tr><td>Wiki-links, callouts, graph</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="yes">✓</span></td><td>Varies</td></tr>
               <tr><td>Custom domain</td><td className="col-fs">Premium</td><td><span className="yes">✓</span></td><td><span className="yes">✓</span></td></tr>
               <tr><td>Full-text search</td><td className="col-fs">Premium</td><td><span className="yes">✓</span></td><td>Varies</td></tr>
               <tr><td>Blog and listing pages</td><td className="col-fs"><span className="yes">✓</span></td><td><span className="no">–</span></td><td>Varies</td></tr>

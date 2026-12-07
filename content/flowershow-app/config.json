@@ -415,6 +415,10 @@
       "permanent": true
     },
     {
+      "from": "/agents",
+      "to": "/ai"
+    },
+    {
       "from": "/publish-with-ai",
       "to": "/ai",
       "permanent": true
