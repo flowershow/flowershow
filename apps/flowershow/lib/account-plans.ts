@@ -30,7 +30,8 @@ export type BillingInterval = 'month' | 'year';
 
 // Price ids are code constants (not env vars, not amounts). Test ids come from
 // the setup script in flowershow/product (scripts/stripe-account-plans-setup.mjs);
-// live stays null until the live products exist.
+// live stays null until the live products exist. Both modes are the Datopian
+// (Viderum Inc) Stripe account, acct_1GV04eCymwsModW3, which takes Premium.
 export const ACCOUNT_PRICE_IDS: Readonly<
   Record<
     'test' | 'live',
@@ -39,12 +40,12 @@ export const ACCOUNT_PRICE_IDS: Readonly<
 > = {
   test: {
     PRO: {
-      month: 'price_1Ub07FFoOGQY9BQ4RThA2KQl',
-      year: 'price_1Ub07GFoOGQY9BQ4fWecf1AL',
+      month: 'price_1Uk0udCymwsModW3TNkfod36',
+      year: 'price_1Uk0udCymwsModW3V7sAKBX8',
     },
     UNLIMITED: {
-      month: 'price_1Ub07JFoOGQY9BQ4NetfNMkJ',
-      year: 'price_1Ub07KFoOGQY9BQ4a1Vb46i4',
+      month: 'price_1Uk0ueCymwsModW3RsUCFHJy',
+      year: 'price_1Uk0ufCymwsModW3aKxDYrGf',
     },
   },
   live: {
@@ -58,7 +59,7 @@ export const ACCOUNT_PRICE_IDS: Readonly<
 export const ACCOUNT_PORTAL_CONFIG_IDS: Readonly<
   Record<'test' | 'live', string | null>
 > = {
-  test: 'bpc_1Ub07MFoOGQY9BQ4HQe2n0fk',
+  test: 'bpc_1Uk0ufCymwsModW35Kc1m9Hn',
   live: null,
 };
 
