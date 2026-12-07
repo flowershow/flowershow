@@ -331,6 +331,19 @@ describe('GET /api/sites/:username/:projectname — authenticated lookup', () =>
     expect(SiteLookupResponseSchema.safeParse(json).success).toBe(true);
   });
 
+  it('extended response is never cached', async () => {
+    validate.mockResolvedValue({ userId: 'ed-1' });
+    findFirst.mockResolvedValue(BOB_SITE);
+    findUnique.mockResolvedValue(EXTENDED);
+    const res = await GET(
+      makeRequest('bob', 'notes'),
+      makeParams('bob', 'notes'),
+    );
+    expect((await res.json()).site.id).toBe('site-1');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('Vary')).toBe('Cookie, x-flowershow-site-host');
+  });
+
   it('admin gets the extended form with role editor and access admin', async () => {
     validate.mockResolvedValue({ userId: 'ed-1' });
     findFirst.mockResolvedValue(BOB_SITE);
@@ -467,6 +480,7 @@ describe('GET /api/sites/:username/:projectname — viewerRole for the edge gate
       'x-flowershow-site-host': HOST,
     });
     expect((await res.json()).viewerRole).toBeNull();
+    expect(findUnique).toHaveBeenCalledTimes(1);
 
     // A valid cookie without the forwarded host.
     findUnique.mockReset();
@@ -481,8 +495,29 @@ describe('GET /api/sites/:username/:projectname — viewerRole for the edge gate
     const res = await lookup({});
     expect((await res.json()).viewerRole).toBeNull();
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(res.headers.get('Vary')).toMatch(/Cookie/);
+    expect(res.headers.get('Vary')).toBe('Cookie, x-flowershow-site-host');
     expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 200 with viewerRole null when the role lookup throws', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    findUnique
+      .mockResolvedValueOnce(SITE)
+      .mockRejectedValueOnce(new Error('db down'));
+    const res = await lookup({
+      cookie: await cookieFor(),
+      'x-flowershow-site-host': HOST,
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).viewerRole).toBeNull();
+    expect(findUnique).toHaveBeenCalledTimes(2);
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('site-1'),
+      'db down',
+    );
+    consoleError.mockRestore();
   });
 
   it('public site: no role query even with a cookie', async () => {

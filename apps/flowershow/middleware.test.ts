@@ -5,12 +5,13 @@ import { SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
 import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
-import type { InternalSite } from './lib/db/internal';
 import { siteKeyBytes } from './lib/site-hmac-key';
 import { ownerCookieName } from './lib/site-owner-session';
+import type { SiteRole } from './lib/site-authz';
 import {
   ensureSiteAccess,
   fetchSite,
+  type LookedUpSite,
   legacyDashboardRedirect,
   rewriteRawIfNeeded,
   rewriteSocialCardIfNeeded,
@@ -438,10 +439,9 @@ describe('ensureSiteAccess — readers pass the gate by role (PR 2)', () => {
     tokenVersion: 2,
     user: { username: 'bob' },
   };
-  const site = (privacyMode: string, viewerRole: string | null = null) =>
-    ({ ...BASE, privacyMode, viewerRole }) as unknown as InternalSite & {
-      viewerRole?: null;
-    };
+  // privacyMode is a plain string so tests can pass MEMBERS and unknown modes.
+  const site = (privacyMode: string, viewerRole: SiteRole | null = null) =>
+    ({ ...BASE, privacyMode, viewerRole }) as unknown as LookedUpSite;
 
   async function visitorCookie() {
     const secret = await siteKeyBytes('site-1', 2);
@@ -473,7 +473,13 @@ describe('ensureSiteAccess — readers pass the gate by role (PR 2)', () => {
 
   it('ensureSiteAccess lets a reader past a PASSWORD or MEMBERS gate without a visitor cookie', async () => {
     for (const mode of ['PASSWORD', 'MEMBERS']) {
-      for (const role of ['viewer', 'commenter', 'editor', 'admin', 'owner']) {
+      for (const role of [
+        'viewer',
+        'commenter',
+        'editor',
+        'admin',
+        'owner',
+      ] as const) {
         expect(
           await ensureSiteAccess(req(), site(mode, role), null),
         ).toBeNull();

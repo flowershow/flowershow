@@ -21,6 +21,12 @@ import { validateAccessToken } from '@/lib/cli-auth';
 import prisma from '@/server/db';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
 
+// The response depends on the caller's cookie and forwarded host: never cache it.
+const NO_STORE = {
+  'Cache-Control': 'no-store',
+  Vary: 'Cookie, x-flowershow-site-host',
+};
+
 export async function GET(
   req: NextRequest,
   props: {
@@ -151,26 +157,29 @@ export async function GET(
         ? `https://${extendedSite.customDomain}`
         : `https://${extendedSite.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
-      return NextResponse.json({
-        site: {
-          id: extendedSite.id,
-          projectName: extendedSite.projectName,
-          ghRepository: extendedSite.ghRepository,
-          ghBranch: extendedSite.ghBranch,
-          customDomain: extendedSite.customDomain,
-          subdomain: extendedSite.subdomain,
-          rootDir: extendedSite.rootDir,
-          plan: extendedSite.plan,
-          url: siteUrl,
-          fileCount: extendedSite._count.blobs,
-          totalSize,
-          updatedAt: extendedSite.updatedAt.toISOString(),
-          createdAt: extendedSite.createdAt.toISOString(),
-          role: restRole(role),
-          access: role,
-          owner: { username: extendedSite.user.username },
-        },
-      } satisfies SiteLookupResponse);
+      return NextResponse.json(
+        {
+          site: {
+            id: extendedSite.id,
+            projectName: extendedSite.projectName,
+            ghRepository: extendedSite.ghRepository,
+            ghBranch: extendedSite.ghBranch,
+            customDomain: extendedSite.customDomain,
+            subdomain: extendedSite.subdomain,
+            rootDir: extendedSite.rootDir,
+            plan: extendedSite.plan,
+            url: siteUrl,
+            fileCount: extendedSite._count.blobs,
+            totalSize,
+            updatedAt: extendedSite.updatedAt.toISOString(),
+            createdAt: extendedSite.createdAt.toISOString(),
+            role: restRole(role),
+            access: role,
+            owner: { username: extendedSite.user.username },
+          },
+        } satisfies SiteLookupResponse,
+        { headers: NO_STORE },
+      );
     }
   }
 
@@ -190,9 +199,16 @@ export async function GET(
   ) {
     // A failed role lookup leaves viewerRole null: the gate then falls back
     // to the login page, never open.
-    viewerRole =
-      (await getSiteViewer(site.id, req.headers, { host }).catch(() => null))
-        ?.role ?? null;
+    const viewer = await getSiteViewer(site.id, req.headers, { host }).catch(
+      (error: unknown) => {
+        console.error(
+          `Site lookup: viewer role lookup failed for site ${site.id}:`,
+          error instanceof Error ? error.message : error,
+        );
+        return null;
+      },
+    );
+    viewerRole = viewer?.role ?? null;
   }
 
   // Anyone who knows a site's public hostname can reach this unauthenticated,
@@ -209,7 +225,5 @@ export async function GET(
     anonymous: site.user.id === ANONYMOUS_USER_ID,
     ...(auth ? {} : { viewerRole }),
   } satisfies SiteLookupPublicResponse;
-  return NextResponse.json(body, {
-    headers: { 'Cache-Control': 'no-store', Vary: 'Cookie' },
-  });
+  return NextResponse.json(body, { headers: NO_STORE });
 }
