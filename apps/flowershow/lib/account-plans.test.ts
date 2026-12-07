@@ -12,47 +12,61 @@ vi.mock('stripe', () => ({ default: class {} }));
 
 import { env } from '@/env.mjs';
 import {
-  ACCOUNT_PLAN_SITE_ALLOWANCE,
+  ACCOUNT_PLAN_VISIT_ALLOWANCE,
   ACCOUNT_PRICE_IDS,
-  accountPlansLiveIn,
-  accountPlanForPriceId,
   accountBillingUrl,
+  accountPlanForPriceId,
   accountPlansEnabled,
+  accountPlansLiveIn,
   isCoveringAccountStatus,
   isLiveSiteStatus,
   isManualSite,
+  PREMIUM_PRICE_IDS,
+  premiumPriceId,
   premiumPriceIds,
   stripeMode,
 } from './account-plans';
 import { getSubscriptionKind } from './stripe';
 
-// Tests overwrite the (mutable at runtime) test table with placeholder ids.
+// Tests overwrite the (mutable at runtime) test table with placeholder ids,
+// then put the shipped ids back.
 const table = ACCOUNT_PRICE_IDS.test as any;
+const shipped = structuredClone(ACCOUNT_PRICE_IDS.test);
 function setIds() {
-  table.PRO = { month: 'price_pro_month_test', year: 'price_pro_year_test' };
   table.UNLIMITED = {
     month: 'price_unlimited_month_test',
     year: 'price_unlimited_year_test',
   };
+  table.ULTRA = {
+    month: 'price_ultra_month_test',
+    year: 'price_ultra_year_test',
+  };
 }
 function clearIds() {
-  table.PRO = { month: null, year: null };
   table.UNLIMITED = { month: null, year: null };
+  table.ULTRA = { month: null, year: null };
+}
+function restoreIds() {
+  Object.assign(table, structuredClone(shipped));
 }
 
 describe('account plans', () => {
   beforeEach(setIds);
-  afterEach(clearIds);
+  afterEach(restoreIds);
 
-  it('site allowance', () => {
-    expect(ACCOUNT_PLAN_SITE_ALLOWANCE.PRO).toBe(5);
-    expect(ACCOUNT_PLAN_SITE_ALLOWANCE.UNLIMITED).toBeNull();
+  it('visit allowance: Ultra well above Unlimited', () => {
+    expect(ACCOUNT_PLAN_VISIT_ALLOWANCE.UNLIMITED).toBe(250_000);
+    expect(ACCOUNT_PLAN_VISIT_ALLOWANCE.ULTRA).toBe(1_000_000);
   });
 
   it('maps price ids to plan and interval', () => {
     expect(accountPlanForPriceId('price_unlimited_year_test')).toEqual({
       plan: 'UNLIMITED',
       interval: 'year',
+    });
+    expect(accountPlanForPriceId('price_ultra_month_test')).toEqual({
+      plan: 'ULTRA',
+      interval: 'month',
     });
     expect(accountPlanForPriceId('price_monthly')).toBeNull();
   });
@@ -78,7 +92,7 @@ describe('account plans', () => {
   });
 
   it('is disabled when live but one id is missing', () => {
-    table.PRO = { month: 'price_pro_month_test', year: null };
+    table.ULTRA = { month: 'price_ultra_month_test', year: null };
     expect(accountPlansEnabled(true)).toBe(false);
   });
 
@@ -87,11 +101,15 @@ describe('account plans', () => {
     expect(accountPlansEnabled(true)).toBe(false);
   });
 
-  it('premiumPriceIds returns the two Premium ids', () => {
-    expect([...premiumPriceIds()].sort()).toEqual([
-      'price_monthly',
-      'price_yearly',
-    ]);
+  it('premiumPriceIds recognises the code ids and the legacy env ids', () => {
+    expect([...premiumPriceIds()].sort()).toEqual(
+      [
+        PREMIUM_PRICE_IDS.test.month,
+        PREMIUM_PRICE_IDS.test.year,
+        'price_monthly',
+        'price_yearly',
+      ].sort(),
+    );
   });
 
   it('isLiveSiteStatus', () => {
@@ -128,7 +146,7 @@ describe('account plans', () => {
     expect(
       getSubscriptionKind({
         metadata: {},
-        items: { data: [{ price: { id: 'price_pro_month_test' } }] },
+        items: { data: [{ price: { id: 'price_ultra_month_test' } }] },
       }),
     ).toBe('account');
     expect(
@@ -142,9 +160,9 @@ describe('account plans', () => {
 
 describe('getSubscriptionKind with siteId metadata', () => {
   beforeEach(setIds);
-  afterEach(clearIds);
+  afterEach(restoreIds);
   const accountPriced = {
-    items: { data: [{ price: { id: 'price_pro_month_test' } }] },
+    items: { data: [{ price: { id: 'price_ultra_month_test' } }] },
   };
 
   it('siteId means per-site, whatever the price', () => {
@@ -190,9 +208,42 @@ describe('stripeMode', () => {
 });
 
 describe('shipped constants', () => {
-  it('has no price ids configured', () => {
-    expect(accountPlanForPriceId('price_pro_month_test')).toBeNull();
-    expect(accountPlansEnabled()).toBe(false);
+  it('has test ids for every plan and Premium, and no live ids yet', () => {
+    expect(ACCOUNT_PRICE_IDS.test.UNLIMITED.year).toBe(
+      'price_1Uk1WCCymwsModW3LzoVGwcm',
+    );
+    expect(ACCOUNT_PRICE_IDS.test.ULTRA.month).toBe(
+      'price_1Uk1WDCymwsModW3c6LnJAR4',
+    );
+    expect(PREMIUM_PRICE_IDS.test.month).toBe('price_1Uk1WACymwsModW3K1btidTR');
+    expect(ACCOUNT_PRICE_IDS.live.ULTRA).toEqual({ month: null, year: null });
+    expect(PREMIUM_PRICE_IDS.live).toEqual({ month: null, year: null });
+  });
+});
+
+describe('premiumPriceId', () => {
+  afterEach(() => {
+    (env as any).STRIPE_SECRET_KEY = 'sk_test_x';
+  });
+
+  it('uses the code id in test mode once account plans are live', () => {
+    expect(premiumPriceId('month', true)).toBe(PREMIUM_PRICE_IDS.test.month);
+    expect(premiumPriceId('year', true)).toBe(PREMIUM_PRICE_IDS.test.year);
+  });
+
+  it('keeps the env ids while account plans are dark', () => {
+    expect(premiumPriceId('month', false)).toBe('price_monthly');
+    expect(premiumPriceId('year', false)).toBe('price_yearly');
+  });
+
+  it('falls back to the env ids while the live code ids are null', () => {
+    (env as any).STRIPE_SECRET_KEY = 'sk_live_x';
+    expect(premiumPriceId('month', true)).toBe('price_monthly');
+    expect(premiumPriceId('year', true)).toBe('price_yearly');
+    expect([...premiumPriceIds()].sort()).toEqual([
+      'price_monthly',
+      'price_yearly',
+    ]);
   });
 });
 

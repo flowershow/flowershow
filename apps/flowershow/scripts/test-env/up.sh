@@ -38,5 +38,5 @@ npx tsx --env-file=.env scripts/test-env/seed.ts
 echo
 echo "Ready. Next:"
 echo "  pnpm dev"
-echo "  npx tsx --env-file=.env scripts/test-env/login.ts te-pro"
-echo "  npx tsx scripts/test-env/browse.ts te-pro /settings/billing"
+echo "  npx tsx --env-file=.env scripts/test-env/login.ts te-ultra"
+echo "  npx tsx scripts/test-env/browse.ts te-ultra /settings/billing"

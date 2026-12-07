@@ -168,21 +168,16 @@ describe('consolidateSiteSubscriptions', () => {
   function seed(
     siteIds: string[],
     opts: {
-      siteAllowance?: number | null;
-      covered?: string[];
       site?: Record<string, unknown>;
       subscription?: Record<string, unknown>;
     } = {},
   ) {
-    const covered = opts.covered ?? [];
     db.seed({
       accountSubscriptions: [
         {
           id: 'acct-1',
           ...ACCOUNT,
           status: 'active',
-          siteAllowance:
-            opts.siteAllowance === undefined ? null : opts.siteAllowance,
         },
       ],
       sites: siteIds.map((id) => ({
@@ -191,7 +186,6 @@ describe('consolidateSiteSubscriptions', () => {
         isTemporary: false,
         plan: 'PREMIUM',
         planSource: 'SITE',
-        coveredByAccountPlan: covered.includes(id),
         ...opts.site,
       })),
       subscriptions: siteIds.map((id) => ({
@@ -265,7 +259,7 @@ describe('consolidateSiteSubscriptions', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('consolidates covered per-site subscriptions with one credit each', async () => {
+  it('consolidates every per-site subscription with one credit each', async () => {
     seed(['a', 'b']);
 
     const result = await consolidateSiteSubscriptions(ACCOUNT);
@@ -368,26 +362,21 @@ describe('consolidateSiteSubscriptions', () => {
     expect(consolidatedRows()).toEqual(['sub_a']);
   });
 
-  it('Pro leaves uncovered per-site subscriptions alone', async () => {
+  it('consolidates every site, however many', async () => {
     const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-    seed(ids, { siteAllowance: 5, covered: ids.slice(0, 5) });
+    seed(ids);
 
     const result = await consolidateSiteSubscriptions(ACCOUNT);
 
-    expect(result.consolidated).toHaveLength(5);
-    expect(mockCancel).toHaveBeenCalledTimes(5);
-    expect(mockCancel).not.toHaveBeenCalledWith('sub_f', expect.anything());
-    expect(mockCancel).not.toHaveBeenCalledWith('sub_g', expect.anything());
-    expect(mockCreateCredit).toHaveBeenCalledTimes(5);
-    expect(consolidatedRows()).toEqual(
-      ids.slice(0, 5).map((id) => `sub_${id}`),
-    );
+    expect(result.consolidated).toHaveLength(7);
+    expect(mockCreateCredit).toHaveBeenCalledTimes(7);
+    expect(consolidatedRows()).toEqual(ids.map((id) => `sub_${id}`));
   });
 
   it.each([
     ['MANUAL', { planSource: 'MANUAL' }],
     ['PREMIUM with no source', { planSource: null }],
-  ])('leaves a %s site alone on Unlimited', async (_name, site) => {
+  ])('leaves a %s site alone', async (_name, site) => {
     seed(['a'], { site });
 
     await consolidateSiteSubscriptions(ACCOUNT);

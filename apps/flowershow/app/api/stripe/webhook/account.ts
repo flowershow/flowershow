@@ -1,7 +1,6 @@
 import type Stripe from 'stripe';
 import { consolidateSiteSubscriptions } from '@/lib/account-billing';
 import {
-  ACCOUNT_PLAN_SITE_ALLOWANCE,
   accountPlanForPriceId,
   isCoveringAccountStatus,
 } from '@/lib/account-plans';
@@ -15,7 +14,7 @@ const ROUTE = 'POST /api/stripe/webhook';
 
 type SyncContext = { eventId: string; eventType: string };
 
-// metadata.userId first; a Pro subscription made by hand in the dashboard may
+// metadata.userId first; an account subscription made by hand in the dashboard may
 // only have a customer we already know. customerMismatch: the metadata names a
 // user the customer does not belong to, so neither can be trusted.
 async function resolveUser(userId: string | undefined, customerId: string) {
@@ -126,7 +125,6 @@ export async function syncAccountSubscription(
     stripePriceId: priceId,
     plan: mapped.plan,
     interval: mapped.interval,
-    siteAllowance: ACCOUNT_PLAN_SITE_ALLOWANCE[mapped.plan],
     status: subscription.status,
     currentPeriodStart: new Date(subscription.current_period_start * 1000),
     currentPeriodEnd: new Date(subscription.current_period_end * 1000),
@@ -152,24 +150,7 @@ export async function syncAccountSubscription(
     await posthog.shutdown();
   }
 
-  // Also on activation: Stripe often creates the subscription incomplete, so
-  // the row exists before the first moment there are slots to fill. The stamp
-  // on the live subscription repairs a first fill that failed partway: until a
-  // reconcile has succeeded, every retry fills.
-  const autoFilled = Boolean(subscription.metadata?.sitesAutoFilledAt);
-  const fillSlots =
-    !existing ||
-    existing.plan !== mapped.plan ||
-    (nowCovering && (!isCoveringAccountStatus(existing.status) || !autoFilled));
-  await reconcileUserSitePlans(user.id, {
-    autoFill: fillSlots ? 'all' : 'none',
-  });
-
-  if (nowCovering && !autoFilled) {
-    await stripe.subscriptions.update(subscription.id, {
-      metadata: { sitesAutoFilledAt: String(Math.floor(Date.now() / 1000)) },
-    });
-  }
+  await reconcileUserSitePlans(user.id);
 
   // Not on past_due: covering, but consolidation needs a paid plan (Ruling 4).
   if (subscription.status === 'active' || subscription.status === 'trialing') {

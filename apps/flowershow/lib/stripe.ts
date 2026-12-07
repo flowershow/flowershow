@@ -48,7 +48,7 @@ export function isFlowershowSubscription(subscription: any): boolean {
 }
 
 /**
- * Whether a Flowershow subscription is an account plan (Pro/Unlimited) or a
+ * Whether a Flowershow subscription is an account plan (Unlimited/Ultra) or a
  * per-site one: `metadata.kind === 'account'`, else `metadata.siteId` means
  * per-site, else any line-item price is an account price id.
  */

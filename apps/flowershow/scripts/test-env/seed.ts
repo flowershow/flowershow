@@ -5,7 +5,7 @@
  *
  * Only for a local database: refuses any POSTGRES_PRISMA_URL that is not on
  * localhost. Stripe ids here are fake (testenv_*), so Stripe calls for the
- * seeded Premium, Pro and Unlimited users fail; buy a plan as te-buyer to
+ * seeded Premium, Unlimited and Ultra users fail; buy a plan as te-buyer to
  * exercise real Stripe test mode.
  *
  * USAGE (from apps/flowershow):
@@ -20,14 +20,13 @@ type SiteFixture = {
   projectName: string;
   plan?: 'FREE' | 'PREMIUM';
   planSource?: 'SITE' | 'ACCOUNT' | 'MANUAL';
-  coveredByAccountPlan?: boolean;
   customDomain?: string;
   siteSubscription?: boolean;
 };
 
 type UserFixture = {
   username: string;
-  account?: { plan: 'PRO' | 'UNLIMITED'; siteAllowance: number | null };
+  account?: { plan: 'UNLIMITED' | 'ULTRA' };
   sites: SiteFixture[];
 };
 
@@ -50,23 +49,20 @@ export const TEST_ENV_USERS: UserFixture[] = [
     ],
   },
   {
-    username: 'te-pro',
-    account: { plan: 'PRO', siteAllowance: 5 },
+    username: 'te-ultra',
+    account: { plan: 'ULTRA' },
     sites: [
-      ...['one', 'two', 'three', 'four'].map((name) => ({
+      ...['one', 'two', 'three', 'four', 'five', 'six'].map((name) => ({
         projectName: name,
         plan: 'PREMIUM' as const,
         planSource: 'ACCOUNT' as const,
-        coveredByAccountPlan: true,
       })),
       {
         projectName: 'domain',
         plan: 'PREMIUM',
         planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-        customDomain: 'te-pro.flowershow.local',
+        customDomain: 'te-ultra.flowershow.local',
       },
-      { projectName: 'spare' },
       {
         projectName: 'own-sub',
         plan: 'PREMIUM',
@@ -78,16 +74,15 @@ export const TEST_ENV_USERS: UserFixture[] = [
   },
   {
     username: 'te-unlimited',
-    account: { plan: 'UNLIMITED', siteAllowance: null },
+    account: { plan: 'UNLIMITED' },
     sites: ['a', 'b', 'c'].map((name) => ({
       projectName: name,
       plan: 'PREMIUM' as const,
       planSource: 'ACCOUNT' as const,
-      coveredByAccountPlan: true,
     })),
   },
   {
-    // Starts with no plan: buy Pro or Unlimited as this user to run a real
+    // Starts with no plan: buy Unlimited or Ultra as this user to run a real
     // Stripe test-mode checkout.
     username: 'te-buyer',
     sites: [{ projectName: 'first' }, { projectName: 'second' }],
@@ -126,7 +121,6 @@ async function seedUser(prisma: PrismaClient, fixture: UserFixture) {
         plan: fixture.account.plan,
         interval: 'year',
         status: 'active',
-        siteAllowance: fixture.account.siteAllowance,
         currentPeriodEnd: YEAR_AHEAD(),
       },
     });
@@ -139,7 +133,6 @@ async function seedUser(prisma: PrismaClient, fixture: UserFixture) {
       subdomain: `${site.projectName}-${fixture.username}`,
       plan: site.plan ?? 'FREE',
       planSource: site.planSource ?? null,
-      coveredByAccountPlan: site.coveredByAccountPlan ?? false,
       customDomain: site.customDomain ?? null,
     };
     const created = await prisma.site.create({ data });

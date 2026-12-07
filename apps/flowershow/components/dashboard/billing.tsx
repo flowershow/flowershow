@@ -1,13 +1,14 @@
 'use client';
 
 import { Radio, RadioGroup } from '@headlessui/react';
-import type { AccountPlan, Plan as SitePlan, PlanSource } from '@prisma/client';
+import type { AccountPlan, PlanSource, Plan as SitePlan } from '@prisma/client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
 
-import { ACCOUNT_PLAN_SITE_ALLOWANCE, isManualSite } from '@/lib/account-plans';
+import { isManualSite } from '@/lib/account-plans';
+import { perMonthDisplay } from '@/lib/price-display';
 import type { Plan, PlanType } from '@/lib/stripe-plans';
 import { applyDiscount } from '@/lib/stripe-plans';
 import { api } from '@/trpc/react';
@@ -17,6 +18,9 @@ const frequencies = [
   { value: 'month', label: 'Monthly', priceSuffix: '/month' },
   { value: 'year', label: 'Annually', priceSuffix: '/year' },
 ] as const;
+
+// With account plans on: yearly first and the default, prices shown per month.
+const planFrequencies = [frequencies[1], frequencies[0]] as const;
 
 interface LivePrice {
   amount: number;
@@ -32,6 +36,7 @@ interface BundleTier {
 interface BundleInfo {
   activeSiteCount: number;
   prices: { month: LivePrice | null; year: LivePrice | null };
+  priceIds?: { month: string; year: string };
   tiers: BundleTier[];
   nextSiteDiscountPercent: number;
 }
@@ -64,7 +69,9 @@ export default function Billing({
   accountPlan,
 }: BillingProps) {
   const [loading, setLoading] = useState(false);
-  const [frequency, setFrequency] = useState(frequencies[0]);
+  const [frequency, setFrequency] = useState<(typeof frequencies)[number]>(
+    accountPlansEnabled ? frequencies[1] : frequencies[0],
+  );
   const searchParams = useSearchParams();
 
   const activeSiteCount = bundleInfo?.activeSiteCount ?? 0;
@@ -84,6 +91,7 @@ export default function Billing({
 
   // Fire once when the pricing ladder is shown to a user who hasn't yet
   // upgraded this site, so we can measure bundle-discount interest.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fire once on mount
   useEffect(() => {
     if (accountPlansEnabled || subscription?.status === 'active') return;
     posthog.capture('bundle_ladder_shown', {
@@ -91,7 +99,6 @@ export default function Billing({
       activeSiteCount,
       nextSiteDiscountPercent,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Base price for the selected interval, read live from Stripe (via
@@ -140,7 +147,8 @@ export default function Billing({
     setLoading(true);
     const interval = frequency.value;
     const priceId =
-      plans.PREMIUM.price?.[interval as 'month' | 'year']?.stripePriceId;
+      bundleInfo?.priceIds?.[interval] ??
+      plans.PREMIUM.price?.[interval]?.stripePriceId;
     if (!priceId) {
       console.error('No price ID found for selected interval');
       setLoading(false);
@@ -180,7 +188,7 @@ export default function Billing({
           {planSource === 'ACCOUNT' ? (
             <>
               <p className="font-semibold">
-                {`Premium through your ${accountPlan === 'UNLIMITED' ? 'Unlimited' : 'Pro'} plan`}
+                {`Premium through your ${accountPlan === 'ULTRA' ? 'Ultra' : 'Unlimited'} plan`}
               </p>
               <p className="text-sm text-stone-500 dark:text-zinc-400">
                 <Link
@@ -222,75 +230,113 @@ export default function Billing({
           </span>
         )}
 
-        {(!subscription || subscription.status !== 'active') && (
-          <div className="space-y-4">
-            <div>
+        {(!subscription || subscription.status !== 'active') &&
+          accountPlansEnabled && (
+            <div className="space-y-4">
               {(() => {
                 const price = getIntervalPrice(plans.PREMIUM);
-                if (!price) {
-                  return (
-                    <p className="mb-2 flex items-baseline gap-x-2 text-lg">
-                      <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-                        Free
-                      </span>
-                    </p>
-                  );
-                }
-                const discounted = applyDiscount(
-                  price.amount,
-                  nextSiteDiscountPercent,
-                );
+                if (!price) return null;
+                const display = perMonthDisplay(price, frequency.value);
                 return (
-                  <p className="mb-2 flex items-baseline gap-x-2 text-lg">
-                    {isEligibleForDiscount ? (
-                      <>
-                        <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-                          {formatAmount(discounted, price.currency)}
-                        </span>
-                        <span className="text-stone-400 line-through dark:text-zinc-500">
-                          {formatAmount(price.amount, price.currency)}
-                        </span>
-                        <span
-                          className="cursor-help self-center rounded-full bg-pink-50 px-2 py-0.5 text-xs font-medium text-pink-700 ring-1 ring-inset ring-pink-600/20 dark:bg-pink-950/40 dark:text-pink-400"
-                          title={`Multi-site bundle discount: ${nextSiteDiscountPercent}% off because you already have ${activeSiteCount} premium ${
-                            activeSiteCount === 1 ? 'site' : 'sites'
-                          }. Every additional site costs less.`}
-                        >
-                          {nextSiteDiscountPercent}% off
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-                        {formatAmount(price.amount, price.currency)}
-                      </span>
+                  <div>
+                    <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
+                      {display.perMonth}
+                    </p>
+                    {display.billed && (
+                      <p className="text-stone-500 dark:text-zinc-400">
+                        {display.billed}
+                      </p>
                     )}
-                  </p>
+                  </div>
                 );
               })()}
-              <p className="text-stone-500 dark:text-zinc-400">
-                billed {frequency.label.toLowerCase()}
-                {isEligibleForDiscount && (
-                  <>
-                    {' '}
-                    — bundle discount applied to your{' '}
-                    {ordinal(activeSiteCount + 1)} site
-                  </>
-                )}
-              </p>
-            </div>
-
-            {/* Multi-site bundle discount ladder (retired by account plans) */}
-            {accountPlansEnabled ? (
+              <fieldset aria-label="Payment frequency" className="inline-block">
+                <RadioGroup
+                  value={frequency}
+                  onChange={setFrequency}
+                  className="grid grid-cols-2 gap-x-1 rounded-md p-1 text-center text-xs/5 font-semibold ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
+                >
+                  {planFrequencies.map((option) => (
+                    <Radio
+                      key={option.value}
+                      value={option}
+                      className="cursor-pointer rounded-md px-2.5 py-1 text-stone-500 dark:text-zinc-400 data-[checked]:bg-black data-[checked]:text-white"
+                    >
+                      {option.value === 'year' ? 'Yearly' : 'Monthly'}
+                    </Radio>
+                  ))}
+                </RadioGroup>
+              </fieldset>
               <p className="text-sm text-stone-600 dark:text-zinc-300">
                 <Link
                   href="/settings/billing"
                   className="underline hover:text-stone-900 dark:hover:text-zinc-100"
                 >
-                  Have several sites? Pro covers up to{' '}
-                  {ACCOUNT_PLAN_SITE_ALLOWANCE.PRO}.
+                  Have several sites? Unlimited puts all your sites on Premium.
                 </Link>
               </p>
-            ) : (
+            </div>
+          )}
+
+        {(!subscription || subscription.status !== 'active') &&
+          !accountPlansEnabled && (
+            <div className="space-y-4">
+              <div>
+                {(() => {
+                  const price = getIntervalPrice(plans.PREMIUM);
+                  if (!price) {
+                    return (
+                      <p className="mb-2 flex items-baseline gap-x-2 text-lg">
+                        <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
+                          Free
+                        </span>
+                      </p>
+                    );
+                  }
+                  const discounted = applyDiscount(
+                    price.amount,
+                    nextSiteDiscountPercent,
+                  );
+                  return (
+                    <p className="mb-2 flex items-baseline gap-x-2 text-lg">
+                      {isEligibleForDiscount ? (
+                        <>
+                          <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
+                            {formatAmount(discounted, price.currency)}
+                          </span>
+                          <span className="text-stone-400 line-through dark:text-zinc-500">
+                            {formatAmount(price.amount, price.currency)}
+                          </span>
+                          <span
+                            className="cursor-help self-center rounded-full bg-pink-50 px-2 py-0.5 text-xs font-medium text-pink-700 ring-1 ring-inset ring-pink-600/20 dark:bg-pink-950/40 dark:text-pink-400"
+                            title={`Multi-site bundle discount: ${nextSiteDiscountPercent}% off because you already have ${activeSiteCount} premium ${
+                              activeSiteCount === 1 ? 'site' : 'sites'
+                            }. Every additional site costs less.`}
+                          >
+                            {nextSiteDiscountPercent}% off
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
+                          {formatAmount(price.amount, price.currency)}
+                        </span>
+                      )}
+                    </p>
+                  );
+                })()}
+                <p className="text-stone-500 dark:text-zinc-400">
+                  billed {frequency.label.toLowerCase()}
+                  {isEligibleForDiscount && (
+                    <>
+                      {' '}
+                      — bundle discount applied to your{' '}
+                      {ordinal(activeSiteCount + 1)} site
+                    </>
+                  )}
+                </p>
+              </div>
+
+              {/* Multi-site bundle discount ladder (retired by account plans) */}
               <div className="rounded-md bg-stone-50 p-3 text-sm ring-1 ring-inset ring-stone-200 dark:bg-zinc-950 dark:ring-zinc-700">
                 <p className="mb-2 font-medium text-stone-700 dark:text-zinc-200">
                   Save more with every site
@@ -346,29 +392,28 @@ export default function Billing({
                   Discounts apply automatically at checkout.
                 </p>
               </div>
-            )}
 
-            <div className="inline-block">
-              <fieldset aria-label="Payment frequency">
-                <RadioGroup
-                  value={frequency}
-                  onChange={setFrequency}
-                  className="grid grid-cols-2 gap-x-1 rounded-md p-1 text-center text-xs/5 font-semibold ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
-                >
-                  {frequencies.map((option) => (
-                    <Radio
-                      key={option.value}
-                      value={option}
-                      className="cursor-pointer rounded-md px-2.5 py-1 text-stone-500 dark:text-zinc-400 data-[checked]:bg-black data-[checked]:text-white"
-                    >
-                      {option.label}
-                    </Radio>
-                  ))}
-                </RadioGroup>
-              </fieldset>
+              <div className="inline-block">
+                <fieldset aria-label="Payment frequency">
+                  <RadioGroup
+                    value={frequency}
+                    onChange={setFrequency}
+                    className="grid grid-cols-2 gap-x-1 rounded-md p-1 text-center text-xs/5 font-semibold ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
+                  >
+                    {frequencies.map((option) => (
+                      <Radio
+                        key={option.value}
+                        value={option}
+                        className="cursor-pointer rounded-md px-2.5 py-1 text-stone-500 dark:text-zinc-400 data-[checked]:bg-black data-[checked]:text-white"
+                      >
+                        {option.label}
+                      </Radio>
+                    ))}
+                  </RadioGroup>
+                </fieldset>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         {subscription?.status === 'active' &&
           (() => {

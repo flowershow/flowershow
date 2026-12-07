@@ -33,7 +33,6 @@ vi.mock('@/lib/stripe', () => ({
 
 vi.mock('@/lib/account-billing', () => ({
   getOrCreateStripeCustomer: vi.fn().mockResolvedValue('cus_1'),
-  consolidateSiteSubscriptions: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock('@/lib/otel-logger', () => ({
@@ -41,29 +40,29 @@ vi.mock('@/lib/otel-logger', () => ({
   SeverityNumber: { ERROR: 17, WARN: 13, INFO: 9 },
 }));
 
-vi.mock('@/lib/site-plans', () => ({
-  reconcileUserSitePlans: vi.fn().mockResolvedValue({ changed: [] }),
-}));
-
-// Keep the real price tables; only the flag is mocked.
-vi.mock('@/lib/account-plans', async (orig) => ({
-  ...(await orig<typeof import('@/lib/account-plans')>()),
-  accountPlansEnabled: vi.fn().mockReturnValue(false),
-}));
+// Keep the real price tables; the flag and the Premium price choice are
+// mocked (both depend on the launch switch).
+vi.mock('@/lib/account-plans', async (orig) => {
+  const actual = await orig<typeof import('@/lib/account-plans')>();
+  return {
+    ...actual,
+    accountPlansEnabled: vi.fn().mockReturnValue(false),
+    premiumPriceId: vi.fn(actual.premiumPriceId),
+  };
+});
 
 // ── Imports ───────────────────────────────────────────────────────
 
+import { getOrCreateStripeCustomer } from '@/lib/account-billing';
 import {
+  ACCOUNT_PLAN_VISIT_ALLOWANCE,
   ACCOUNT_PORTAL_CONFIG_IDS,
   ACCOUNT_PRICE_IDS,
   accountPlansEnabled,
+  PREMIUM_PRICE_IDS,
+  premiumPriceId,
 } from '@/lib/account-plans';
-import {
-  consolidateSiteSubscriptions,
-  getOrCreateStripeCustomer,
-} from '@/lib/account-billing';
 import { log, SeverityNumber } from '@/lib/otel-logger';
-import { reconcileUserSitePlans } from '@/lib/site-plans';
 import { stripe } from '@/lib/stripe';
 import { appRouter } from '@/server/api/root';
 
@@ -120,9 +119,9 @@ beforeEach(() => {
   mockCreateSession.mockResolvedValue({
     url: 'https://checkout.test/x',
   } as any);
-  // Placeholder ids; the shipped tables are all null.
-  ACCOUNT_PRICE_IDS.test.PRO.month = 'price_pro_month_test';
-  ACCOUNT_PRICE_IDS.test.PRO.year = 'price_pro_year_test';
+  // Placeholder ids, reset before each test.
+  ACCOUNT_PRICE_IDS.test.ULTRA.month = 'price_ultra_month_test';
+  ACCOUNT_PRICE_IDS.test.ULTRA.year = 'price_ultra_year_test';
   ACCOUNT_PRICE_IDS.test.UNLIMITED.month = 'price_unl_month_test';
   ACCOUNT_PRICE_IDS.test.UNLIMITED.year = 'price_unl_year_test';
 });
@@ -134,7 +133,7 @@ describe('stripe.createAccountCheckoutSession', () => {
     const caller = createCaller(makeDb());
     await expect(
       caller.stripe.createAccountCheckoutSession({
-        plan: 'PRO',
+        plan: 'ULTRA',
         interval: 'year',
       }),
     ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -147,7 +146,7 @@ describe('stripe.createAccountCheckoutSession', () => {
     const caller = createCaller(makeDb());
 
     const result = await caller.stripe.createAccountCheckoutSession({
-      plan: 'PRO',
+      plan: 'ULTRA',
       interval: 'year',
     });
 
@@ -163,7 +162,7 @@ describe('stripe.createAccountCheckoutSession', () => {
     expect(args.customer).toBe('cus_1');
     expect(args.client_reference_id).toBe('user-1');
     expect(args.line_items).toEqual([
-      { price: 'price_pro_year_test', quantity: 1 },
+      { price: 'price_ultra_year_test', quantity: 1 },
     ]);
     expect(args.metadata).toEqual(metadata);
     expect(args.subscription_data.metadata).toEqual(metadata);
@@ -178,11 +177,11 @@ describe('stripe.createAccountCheckoutSession', () => {
 
   it('is PRECONDITION_FAILED when the plan has no price id', async () => {
     vi.mocked(accountPlansEnabled).mockReturnValue(true);
-    ACCOUNT_PRICE_IDS.test.PRO.year = null;
+    ACCOUNT_PRICE_IDS.test.ULTRA.year = null;
     const caller = createCaller(makeDb());
     await expect(
       caller.stripe.createAccountCheckoutSession({
-        plan: 'PRO',
+        plan: 'ULTRA',
         interval: 'year',
       }),
     ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -196,7 +195,7 @@ describe('stripe.createAccountCheckoutSession', () => {
     );
     await expect(
       caller.stripe.createAccountCheckoutSession({
-        plan: 'PRO',
+        plan: 'ULTRA',
         interval: 'month',
       }),
     ).rejects.toMatchObject({
@@ -225,13 +224,25 @@ describe('stripe.createCheckoutSession (per site)', () => {
     await expect(
       caller.stripe.createCheckoutSession({
         siteId: 'site-1',
-        priceId: 'price_pro_month_test',
+        priceId: 'price_ultra_month_test',
       }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(mockCreateSession).not.toHaveBeenCalled();
   });
 
-  it('still accepts the Premium price id', async () => {
+  it('accepts the current Premium price id from code', async () => {
+    const caller = createCaller(makeDb());
+    await caller.stripe.createCheckoutSession({
+      siteId: 'site-1',
+      priceId: PREMIUM_PRICE_IDS.test.year!,
+    });
+    const args = mockCreateSession.mock.calls[0]![0] as any;
+    expect(args.line_items).toEqual([
+      { price: PREMIUM_PRICE_IDS.test.year, quantity: 1 },
+    ]);
+  });
+
+  it('still accepts the legacy env Premium price id', async () => {
     const caller = createCaller(makeDb());
     const result = await caller.stripe.createCheckoutSession({
       siteId: 'site-1',
@@ -325,53 +336,34 @@ describe('stripe.createCheckoutSession (per site)', () => {
 
 // ── Account billing procedures ────────────────────────────────────
 
-const livePro = {
+const liveUltra = {
   userId: 'user-1',
   stripeCustomerId: 'cus_1',
   stripeSubscriptionId: 'sub_acct',
-  plan: 'PRO',
+  plan: 'ULTRA',
   interval: 'year',
-  siteAllowance: 5,
   status: 'active',
   cancelAtPeriodEnd: false,
   currentPeriodEnd: new Date('2027-01-01T00:00:00Z'),
 };
 
-function coverSite(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 'site-1',
-    userId: 'user-1',
-    projectName: 'garden',
-    plan: 'FREE',
-    planSource: null,
-    coveredByAccountPlan: false,
-    subscription: null,
-    ...overrides,
-  };
-}
-
-function makeCoverDb(
+function makeAccountDb(
   opts: {
-    site?: unknown;
     account?: unknown;
-    coveredCount?: number;
-    sites?: unknown[];
+    siteCount?: number;
     stripeCustomerId?: string | null;
   } = {},
 ) {
   const db: any = {
-    $queryRaw: vi.fn().mockResolvedValue([]),
-    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     site: {
-      findUnique: vi.fn().mockResolvedValue(opts.site ?? coverSite()),
-      findMany: vi.fn().mockResolvedValue(opts.sites ?? []),
-      count: vi.fn().mockResolvedValue(opts.coveredCount ?? 0),
-      update: vi.fn().mockResolvedValue({}),
+      count: vi.fn().mockResolvedValue(opts.siteCount ?? 0),
     },
     accountSubscription: {
       findUnique: vi
         .fn()
-        .mockResolvedValue(opts.account === undefined ? livePro : opts.account),
+        .mockResolvedValue(
+          opts.account === undefined ? liveUltra : opts.account,
+        ),
     },
     user: {
       findUnique: vi.fn().mockResolvedValue({
@@ -382,183 +374,6 @@ function makeCoverDb(
   };
   return db;
 }
-
-describe('stripe.setSiteCovered', () => {
-  beforeEach(() => {
-    vi.mocked(accountPlansEnabled).mockReturnValue(true);
-  });
-
-  it('is FORBIDDEN for an editor of the site and writes nothing', async () => {
-    const db = makeCoverDb();
-    const caller = createCaller(db, 'user-2');
-    await expect(
-      caller.stripe.setSiteCovered({ siteId: 'site-1', covered: true }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(db.site.update).not.toHaveBeenCalled();
-    expect(reconcileUserSitePlans).not.toHaveBeenCalled();
-  });
-
-  it('is PRECONDITION_FAILED without a live account plan', async () => {
-    const db = makeCoverDb({ account: { ...livePro, status: 'canceled' } });
-    await expect(
-      createCaller(db).stripe.setSiteCovered({
-        siteId: 'site-1',
-        covered: true,
-      }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(db.site.update).not.toHaveBeenCalled();
-  });
-
-  it('is PRECONDITION_FAILED on an Unlimited plan and writes nothing', async () => {
-    const db = makeCoverDb({
-      account: { ...livePro, plan: 'UNLIMITED', siteAllowance: null },
-    });
-    await expect(
-      createCaller(db).stripe.setSiteCovered({
-        siteId: 'site-1',
-        covered: true,
-      }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(db.site.update).not.toHaveBeenCalled();
-    expect(reconcileUserSitePlans).not.toHaveBeenCalled();
-  });
-
-  it('is BAD_REQUEST for a MANUAL site', async () => {
-    const db = makeCoverDb({
-      site: coverSite({ plan: 'PREMIUM', planSource: 'MANUAL' }),
-    });
-    await expect(
-      createCaller(db).stripe.setSiteCovered({
-        siteId: 'site-1',
-        covered: true,
-      }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    expect(db.site.update).not.toHaveBeenCalled();
-  });
-
-  it('is CONFLICT naming the allowance when covering a sixth site', async () => {
-    const db = makeCoverDb({ coveredCount: 5 });
-    await expect(
-      createCaller(db).stripe.setSiteCovered({
-        siteId: 'site-1',
-        covered: true,
-      }),
-    ).rejects.toMatchObject({
-      code: 'CONFLICT',
-      message: 'All 5 sites on your Pro plan are in use. Remove one first.',
-    });
-    expect(db.site.update).not.toHaveBeenCalled();
-    expect(reconcileUserSitePlans).not.toHaveBeenCalled();
-  });
-
-  it('covers a site, reconciles, and does not consolidate without a site subscription', async () => {
-    const db = makeCoverDb({ coveredCount: 4 });
-    const result = await createCaller(db).stripe.setSiteCovered({
-      siteId: 'site-1',
-      covered: true,
-    });
-    expect(result).toEqual({ covered: true });
-    expect(db.site.update).toHaveBeenCalledWith({
-      where: { id: 'site-1' },
-      data: { coveredByAccountPlan: true },
-    });
-    expect(reconcileUserSitePlans).toHaveBeenCalledWith('user-1');
-    expect(consolidateSiteSubscriptions).not.toHaveBeenCalled();
-  });
-
-  it('locks the account row before counting and writing, in one transaction', async () => {
-    const db = makeCoverDb({ coveredCount: 4 });
-    const order: string[] = [];
-    db.$queryRaw.mockImplementation(async () => {
-      order.push('lock');
-      return [];
-    });
-    db.site.count.mockImplementation(async () => {
-      order.push('count');
-      return 4;
-    });
-    db.site.update.mockImplementation(async () => {
-      order.push('update');
-      return {};
-    });
-    await createCaller(db).stripe.setSiteCovered({
-      siteId: 'site-1',
-      covered: true,
-    });
-    expect(db.$transaction).toHaveBeenCalledTimes(1);
-    expect(order).toEqual(['lock', 'count', 'update']);
-    expect(db.$queryRaw.mock.calls[0][0].join('')).toMatch(/FOR UPDATE/);
-  });
-
-  it('consolidates when the covered site has a live per-site subscription', async () => {
-    const db = makeCoverDb({
-      site: coverSite({
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        subscription: { status: 'active' },
-      }),
-    });
-    await createCaller(db).stripe.setSiteCovered({
-      siteId: 'site-1',
-      covered: true,
-    });
-    expect(consolidateSiteSubscriptions).toHaveBeenCalledWith({
-      userId: 'user-1',
-      stripeCustomerId: 'cus_1',
-      stripeSubscriptionId: 'sub_acct',
-    });
-  });
-
-  it('does not consolidate on a plan that is not active or trialing', async () => {
-    const db = makeCoverDb({
-      account: { ...livePro, status: 'past_due' },
-      site: coverSite({
-        plan: 'PREMIUM',
-        planSource: 'SITE',
-        subscription: { status: 'active' },
-      }),
-    });
-    await createCaller(db).stripe.setSiteCovered({
-      siteId: 'site-1',
-      covered: true,
-    });
-    expect(consolidateSiteSubscriptions).not.toHaveBeenCalled();
-  });
-
-  it('uncovers: clears the flag first, then reconciles with the site released', async () => {
-    const db = makeCoverDb({
-      site: coverSite({
-        plan: 'PREMIUM',
-        planSource: 'ACCOUNT',
-        coveredByAccountPlan: true,
-      }),
-    });
-    const order: string[] = [];
-    db.site.update.mockImplementation(async () => {
-      order.push('update');
-      return {};
-    });
-    vi.mocked(reconcileUserSitePlans).mockImplementation((async () => {
-      order.push('reconcile');
-      return { changed: [] };
-    }) as any);
-
-    const result = await createCaller(db).stripe.setSiteCovered({
-      siteId: 'site-1',
-      covered: false,
-    });
-    expect(result).toEqual({ covered: false });
-    expect(db.site.update).toHaveBeenCalledWith({
-      where: { id: 'site-1' },
-      data: { coveredByAccountPlan: false },
-    });
-    expect(reconcileUserSitePlans).toHaveBeenCalledWith('user-1', {
-      released: ['site-1'],
-    });
-    expect(order).toEqual(['update', 'reconcile']);
-    expect(consolidateSiteSubscriptions).not.toHaveBeenCalled();
-  });
-});
 
 describe('stripe.getSiteBillingStatus', () => {
   const siteRow = (over: Record<string, unknown> = {}) => ({
@@ -605,7 +420,7 @@ describe('stripe.getSiteBillingStatus', () => {
 
   it('gives the owner no plan when the account plan does not cover sites', async () => {
     const result = await createCaller(
-      dbFor(siteRow(), { plan: 'PRO', status: 'canceled' }),
+      dbFor(siteRow(), { plan: 'ULTRA', status: 'canceled' }),
       'owner-1',
     ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
     expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: null });
@@ -621,68 +436,61 @@ describe('stripe.getSiteBillingStatus', () => {
 });
 
 describe('stripe.getAccountPlan', () => {
-  it('returns plan null and every site for a user without a plan', async () => {
-    const db = makeCoverDb({
+  it('returns plan null and the site count for a user without a plan', async () => {
+    const db = makeAccountDb({
       account: null,
       stripeCustomerId: null,
-      sites: [
-        coverSite({ id: 'a', projectName: 'a' }),
-        coverSite({
-          id: 'b',
-          projectName: 'b',
-          plan: 'PREMIUM',
-          planSource: 'SITE',
-          subscription: { status: 'active' },
-          customDomain: 'notes.example.com',
-        }),
-      ],
+      siteCount: 2,
     });
     const result = await createCaller(db).stripe.getAccountPlan();
-    expect(result.sites.map((s) => s.hasCustomDomain)).toEqual([false, true]);
     expect(result).toMatchObject({
       enabled: false,
       plan: null,
-      siteAllowance: null,
-      proSiteAllowance: 5,
+      siteCount: 2,
+      visitAllowance: ACCOUNT_PLAN_VISIT_ALLOWANCE,
       creditBalanceCents: 0,
     });
-    expect(result.sites.map((s) => s.id)).toEqual(['a', 'b']);
-    expect(result.sites.map((s) => s.hasSiteSubscription)).toEqual([
-      false,
-      true,
-    ]);
+    expect(result).not.toHaveProperty('sites');
+    expect(result).not.toHaveProperty('siteAllowance');
+    expect(db.site.count).toHaveBeenCalledWith({
+      where: { userId: 'user-1', isTemporary: false },
+    });
     expect(stripe.customers.retrieve).not.toHaveBeenCalled();
   });
 
-  it('reports the plan, allowance, covered sites and the negated customer balance', async () => {
+  it('reports the plan, the prices of both plans and the negated customer balance', async () => {
     vi.mocked(accountPlansEnabled).mockReturnValue(true);
     vi.mocked(stripe.customers.retrieve).mockResolvedValue({
       id: 'cus_1',
       balance: -1234,
     } as any);
-    vi.mocked(stripe.prices.retrieve).mockResolvedValue({
-      unit_amount: 700,
+    vi.mocked(stripe.prices.retrieve).mockImplementation((async (
+      id: string,
+    ) => ({
+      unit_amount: id === 'price_ultra_year_test' ? 60000 : 700,
       currency: 'usd',
-    } as any);
-    const db = makeCoverDb({
-      sites: [coverSite({ coveredByAccountPlan: true })],
-    });
-    const result = await createCaller(db).stripe.getAccountPlan();
+    })) as any);
+    const result = await createCaller(
+      makeAccountDb({ siteCount: 3 }),
+    ).stripe.getAccountPlan();
     expect(result).toMatchObject({
       enabled: true,
-      plan: 'PRO',
+      plan: 'ULTRA',
       interval: 'year',
       status: 'active',
       cancelAtPeriodEnd: false,
-      siteAllowance: 5,
+      siteCount: 3,
       creditBalanceCents: 1234,
     });
-    expect(result.sites[0]).toMatchObject({ covered: true });
-    expect(result.prices.PRO.year).toEqual({ amount: 7, currency: 'USD' });
+    expect(result.prices.ULTRA.year).toEqual({ amount: 600, currency: 'USD' });
+    expect(result.prices.UNLIMITED.month).toEqual({
+      amount: 7,
+      currency: 'USD',
+    });
   });
 
   it('marks the plan live for an active subscription', async () => {
-    const db = makeCoverDb();
+    const db = makeAccountDb();
     const result = await createCaller(db).stripe.getAccountPlan();
     expect(result.live).toBe(true);
   });
@@ -694,7 +502,7 @@ describe('stripe.getAccountPlan', () => {
         id: 'cus_1',
         balance: -500,
       } as any);
-      const db = makeCoverDb({ account: { ...livePro, status } });
+      const db = makeAccountDb({ account: { ...liveUltra, status } });
       const result = await createCaller(db).stripe.getAccountPlan();
       expect(result.live).toBe(false);
       expect(result.creditBalanceCents).toBe(500);
@@ -703,14 +511,14 @@ describe('stripe.getAccountPlan', () => {
 
   it('has no plan and is not live without an account row', async () => {
     const result = await createCaller(
-      makeCoverDb({ account: null }),
+      makeAccountDb({ account: null }),
     ).stripe.getAccountPlan();
     expect(result.live).toBe(false);
   });
 
   it('logs at ERROR and returns 0 when the credit balance lookup fails', async () => {
     vi.mocked(stripe.customers.retrieve).mockRejectedValue(new Error('boom'));
-    const result = await createCaller(makeCoverDb()).stripe.getAccountPlan();
+    const result = await createCaller(makeAccountDb()).stripe.getAccountPlan();
     expect(result.creditBalanceCents).toBe(0);
     expect(log).toHaveBeenCalledWith(
       expect.any(String),
@@ -722,7 +530,7 @@ describe('stripe.getAccountPlan', () => {
 
 describe('stripe.getAccountBillingPortal', () => {
   it('is NOT_FOUND without a Stripe customer', async () => {
-    const db = makeCoverDb({ stripeCustomerId: null });
+    const db = makeAccountDb({ stripeCustomerId: null });
     await expect(
       createCaller(db).stripe.getAccountBillingPortal(),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -734,7 +542,7 @@ describe('stripe.getAccountBillingPortal', () => {
       url: 'https://portal.test/x',
     } as any);
     const result = await createCaller(
-      makeCoverDb(),
+      makeAccountDb(),
     ).stripe.getAccountBillingPortal();
     expect(result).toEqual({ url: 'https://portal.test/x' });
     const args = vi.mocked(stripe.billingPortal.sessions.create).mock
@@ -744,5 +552,24 @@ describe('stripe.getAccountBillingPortal', () => {
     // The account-plans portal, never the default (which offers Premium).
     expect(args.configuration).toBe(ACCOUNT_PORTAL_CONFIG_IDS.test);
     expect(args.configuration).toMatch(/^bpc_/);
+  });
+});
+
+describe('stripe.getBundleInfo', () => {
+  it('prices Premium from premiumPriceId and hands the ids to the client', async () => {
+    vi.mocked(premiumPriceId).mockImplementation(
+      (interval) => `price_now_${interval}`,
+    );
+    vi.mocked(stripe.prices.retrieve).mockResolvedValue({
+      unit_amount: 3600,
+      currency: 'usd',
+    } as any);
+    const result = await createCaller(makeDb()).stripe.getBundleInfo();
+    expect(result.priceIds).toEqual({
+      month: 'price_now_month',
+      year: 'price_now_year',
+    });
+    expect(stripe.prices.retrieve).toHaveBeenCalledWith('price_now_year');
+    expect(result.prices.year).toEqual({ amount: 36, currency: 'USD' });
   });
 });

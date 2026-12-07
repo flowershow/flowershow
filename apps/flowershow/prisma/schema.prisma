@@ -71,7 +71,7 @@ model AccountSubscription {
   stripePriceId        String             @map("stripe_price_id")
   plan                 AccountPlan
   interval             String // month, year
-  siteAllowance        Int?               @map("site_allowance")
+  siteAllowance        Int?               @map("site_allowance") // unused since pricing v2; drop later
   status               SubscriptionStatus
   currentPeriodStart   DateTime           @default(now()) @map("current_period_start")
   currentPeriodEnd     DateTime           @map("current_period_end")
@@ -151,7 +151,7 @@ model Site {
   plan                    Plan          @default(FREE)
   // Why the site is PREMIUM. Manual grant: UPDATE "Site" SET plan = 'PREMIUM', plan_source = 'MANUAL' WHERE id = ...
   planSource              PlanSource?   @map("plan_source")
-  coveredByAccountPlan    Boolean       @default(false) @map("covered_by_account_plan")
+  coveredByAccountPlan    Boolean       @default(false) @map("covered_by_account_plan") // unused since pricing v2; drop later
   storageAllowanceBytes   BigInt?       @map("storage_allowance_bytes") // grandfathered storage limit override
   storageWarningSentAt    DateTime?     @map("storage_warning_sent_at") // last over-limit email for this site
   subscription            Subscription?
@@ -437,7 +437,7 @@ enum PlanSource {
 }
 
 enum AccountPlan {
-  PRO
+  ULTRA
   UNLIMITED
 }
 

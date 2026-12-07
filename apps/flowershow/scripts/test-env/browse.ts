@@ -4,8 +4,8 @@
  * an agent). Uses the storage state written by login.ts.
  *
  * USAGE (from apps/flowershow, with `pnpm dev` running):
- *   npx tsx scripts/test-env/browse.ts te-pro /settings/billing
- *   # -> test-results/test-env/te-pro-settings-billing.png and .txt
+ *   npx tsx scripts/test-env/browse.ts te-ultra /settings/billing
+ *   # -> test-results/test-env/te-ultra-settings-billing.png and .txt
  *
  * Maps *.flowershow.local to 127.0.0.1 inside Chromium, so no /etc/hosts
  * entries are needed.

@@ -21,17 +21,19 @@ export const ACCOUNT_PLANS_LIVE = accountPlansLiveIn({
   vercel: process.env.VERCEL,
 });
 
-// Sites an account plan covers; null = unlimited.
-export const ACCOUNT_PLAN_SITE_ALLOWANCE: Readonly<
-  Record<AccountPlan, number | null>
-> = { PRO: 5, UNLIMITED: null };
+// Soft monthly visit allowance per account plan, pooled across all the
+// account's sites. Advisory only: shown in the UI, not enforced or monitored.
+export const ACCOUNT_PLAN_VISIT_ALLOWANCE: Readonly<
+  Record<AccountPlan, number>
+> = { UNLIMITED: 250_000, ULTRA: 1_000_000 };
 
 export type BillingInterval = 'month' | 'year';
 
 // Price ids are code constants (not env vars, not amounts). Test ids come from
-// the setup script in flowershow/product (scripts/stripe-account-plans-setup.mjs);
-// live stays null until the live products exist. Both modes are the Datopian
-// (Viderum Inc) Stripe account, acct_1GV04eCymwsModW3, which takes Premium.
+// the setup script in the private flowershow/product repo
+// (scripts/stripe-account-plans-setup.mjs), which prints PREMIUM_PRICE_IDS and
+// ACCOUNT_PRICE_IDS; live stays null until the live prices exist. Both modes
+// are the Datopian (Viderum Inc) Stripe account, acct_1GV04eCymwsModW3.
 export const ACCOUNT_PRICE_IDS: Readonly<
   Record<
     'test' | 'live',
@@ -39,19 +41,31 @@ export const ACCOUNT_PRICE_IDS: Readonly<
   >
 > = {
   test: {
-    PRO: {
-      month: 'price_1Uk0udCymwsModW3TNkfod36',
-      year: 'price_1Uk0udCymwsModW3V7sAKBX8',
-    },
     UNLIMITED: {
-      month: 'price_1Uk0ueCymwsModW3RsUCFHJy',
-      year: 'price_1Uk0ufCymwsModW3aKxDYrGf',
+      month: 'price_1Uk1WBCymwsModW3Lo6ZKFxg',
+      year: 'price_1Uk1WCCymwsModW3LzoVGwcm',
+    },
+    ULTRA: {
+      month: 'price_1Uk1WDCymwsModW3c6LnJAR4',
+      year: 'price_1Uk1WDCymwsModW3oVV6VL6A',
     },
   },
   live: {
-    PRO: { month: null, year: null },
     UNLIMITED: { month: null, year: null },
+    ULTRA: { month: null, year: null },
   },
+};
+
+// Per-site Premium. Null falls back to the env price ids, so live keeps
+// selling the current Premium prices until the new ones exist.
+export const PREMIUM_PRICE_IDS: Readonly<
+  Record<'test' | 'live', Record<BillingInterval, string | null>>
+> = {
+  test: {
+    month: 'price_1Uk1WACymwsModW3K1btidTR',
+    year: 'price_1Uk1WBCymwsModW3vAncVw3i',
+  },
+  live: { month: null, year: null },
 };
 
 // A portal of its own, so account customers can switch only between account
@@ -67,7 +81,7 @@ export function stripeMode(): 'test' | 'live' {
   return /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY ?? '') ? 'live' : 'test';
 }
 
-const PLANS: AccountPlan[] = ['PRO', 'UNLIMITED'];
+const PLANS: AccountPlan[] = ['UNLIMITED', 'ULTRA'];
 const INTERVALS: BillingInterval[] = ['month', 'year'];
 
 export function accountPriceId(
@@ -126,12 +140,32 @@ export function isCoveringAccountStatus(
   return status === 'active' || status === 'trialing' || status === 'past_due';
 }
 
+function envPremiumPriceId(interval: BillingInterval): string {
+  return interval === 'month'
+    ? env.NEXT_PUBLIC_STRIPE_PREMIUM_MONTHLY_PRICE_ID
+    : env.NEXT_PUBLIC_STRIPE_PREMIUM_YEARLY_PRICE_ID;
+}
+
+// The Premium price to sell now: the code id for this Stripe mode, else env.
+// Code ids only apply with account plans live (same launch switch): deployed
+// previews run on Stripe sandboxes where the test-mode ids do not exist.
+// `live` is a test seam; production callers use the default.
+export function premiumPriceId(
+  interval: BillingInterval,
+  live: boolean = ACCOUNT_PLANS_LIVE,
+): string {
+  const codeId = live ? PREMIUM_PRICE_IDS[stripeMode()][interval] : null;
+  return codeId ?? envPremiumPriceId(interval);
+}
+
+// Every Premium price we recognise: the code ids for this Stripe mode plus the
+// env ids, so subscribers on an older Premium price stay recognised.
 export function premiumPriceIds(): ReadonlySet<string> {
   return new Set(
-    [
-      env.NEXT_PUBLIC_STRIPE_PREMIUM_MONTHLY_PRICE_ID,
-      env.NEXT_PUBLIC_STRIPE_PREMIUM_YEARLY_PRICE_ID,
-    ].filter((id): id is string => Boolean(id)),
+    INTERVALS.flatMap((interval) => [
+      PREMIUM_PRICE_IDS[stripeMode()][interval],
+      envPremiumPriceId(interval),
+    ]).filter((id): id is string => Boolean(id)),
   );
 }
 

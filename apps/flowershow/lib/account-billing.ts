@@ -190,14 +190,13 @@ export async function consolidateSiteSubscriptions(account: {
   const [accountRow, sites] = await Promise.all([
     prisma.accountSubscription.findUnique({
       where: { userId: account.userId },
-      select: { siteAllowance: true },
+      select: { id: true },
     }),
     prisma.site.findMany({
       where: { userId: account.userId, isTemporary: false },
       select: {
         plan: true,
         planSource: true,
-        coveredByAccountPlan: true,
         subscription: {
           select: {
             id: true,
@@ -211,15 +210,14 @@ export async function consolidateSiteSubscriptions(account: {
   ]);
   if (!accountRow) return result;
 
-  // Unlimited covers sites without setting coveredByAccountPlan.
-  const unlimited = accountRow.siteAllowance === null;
+  // An account plan covers every site, so every live per-site subscription
+  // (except on a site we granted by hand) folds into it.
   const inScope = sites.flatMap((site) => {
     const { subscription } = site;
     return subscription &&
       subscription.consolidatedAt === null &&
       isLiveSiteStatus(subscription.status) &&
-      !isManualSite(site) &&
-      (unlimited || site.coveredByAccountPlan)
+      !isManualSite(site)
       ? [subscription]
       : [];
   });
