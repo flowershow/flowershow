@@ -111,6 +111,8 @@ test.describe('anonymous', () => {
     ).toHaveAttribute('href', /^\/_flowershow\/site\/signin\?return=%2F$/);
     // No password form: there is no password on a members-only site.
     await expect(page.locator('input[name="password"]')).toHaveCount(0);
+    // Social cards are on, so the missing descriptions below are not vacuous.
+    await expect(page.locator('meta[property="og:title"]')).toHaveCount(1);
     await expect(page.locator('meta[name="description"]')).toHaveCount(0);
     await expect(page.locator('meta[property="og:description"]')).toHaveCount(
       0,

@@ -457,20 +457,7 @@ export async function acceptPendingReaderInvite(
   siteId: string,
 ): Promise<boolean> {
   try {
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { email: true },
-    });
-    if (!user?.email) return false;
-    const invite = await db.siteInvite.findFirst({
-      where: {
-        siteId,
-        email: normalizeInviteEmail(user.email),
-        expiresAt: { gt: new Date() },
-        role: { in: [...AUTO_ACCEPT_ROLES] },
-      },
-      select: { id: true },
-    });
+    const invite = await findPendingReaderInvite(db, userId, siteId);
     if (!invite) return false;
     await acceptInviteRow({ db }, invite.id, userId);
     return true;
@@ -482,6 +469,32 @@ export async function acceptPendingReaderInvite(
     }
     return false;
   }
+}
+
+/**
+ * The pending viewer or commenter invite to `siteId` addressed to the user's
+ * email, if any (read-only). The lookup `acceptPendingReaderInvite` uses, so
+ * the confirm page can say what Continue will do.
+ */
+export async function findPendingReaderInvite(
+  db: PrismaClient,
+  userId: string,
+  siteId: string,
+): Promise<{ id: string; role: SiteMemberRole } | null> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+  if (!user?.email) return null;
+  return db.siteInvite.findFirst({
+    where: {
+      siteId,
+      email: normalizeInviteEmail(user.email),
+      expiresAt: { gt: new Date() },
+      role: { in: [...AUTO_ACCEPT_ROLES] },
+    },
+    select: { id: true, role: true },
+  });
 }
 
 async function captureMembersChanged(

@@ -99,7 +99,27 @@ test('a subdomain cookie reads on the subdomain and not on the custom domain', a
     ).status(),
   ).toBe(200);
 
-  // The cookie is host-only: the custom domain still asks the reader to sign in.
+  // The cookie is host-only, and the server also checks its `host` claim:
+  // replay the subdomain's cookie to the custom domain by hand (a browser
+  // never would) and it is still refused.
+  const cookie = siteCookie(
+    await context.cookies(MEMBERS_CUSTOM_DOMAIN_SITE_BASE_URL),
+  ) as { name: string; value: string };
+  const headers = { cookie: `${cookie.name}=${cookie.value}` };
+  const replayed = await page.request.get('/basic-syntax.md', {
+    headers,
+    maxRedirects: 0,
+  });
+  const status = replayed.status();
+  if (status !== 401) {
+    expect([302, 303, 307, 308]).toContain(status);
+    const location = new URL(replayed.headers()['location'], replayed.url());
+    expect(location.host).toBe(customDomainHost);
+    expect(location.pathname).toBe('/_login');
+  }
+  expect((await page.request.get(RAW, { headers })).status()).toBe(401);
+
+  // And in the browser the custom domain still asks the reader to sign in.
   await page.goto('/');
   const url = new URL(page.url());
   expect(url.host).toBe(customDomainHost);

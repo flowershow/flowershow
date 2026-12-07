@@ -176,7 +176,7 @@ export default function ReadAccessForm({
       <div className="flex flex-col items-center justify-center space-y-4 rounded-b-lg border-t border-stone-200 bg-stone-50 px-5 py-3 dark:border-zinc-700 dark:bg-zinc-950 sm:flex-row sm:justify-between sm:space-x-4 sm:space-y-0 sm:px-10">
         <a
           className="w-full text-sm text-stone-500 underline dark:text-zinc-400"
-          href="https://flowershow.app/docs/reference/password-protection"
+          href="https://flowershow.app/docs/reference/private-sites"
         >
           Learn more
           <ExternalLinkIcon className="inline h-4" />

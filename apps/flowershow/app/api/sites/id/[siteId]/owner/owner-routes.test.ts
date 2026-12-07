@@ -513,7 +513,12 @@ describe('GET owner/authorize (cloud)', () => {
   });
 
   describe('reader invites', () => {
-    const PAID_SITE = { ...SITE, plan: 'PREMIUM' as const, planSource: null };
+    const PAID_SITE = {
+      ...SITE,
+      plan: 'PREMIUM' as const,
+      planSource: null,
+      projectName: 'notes',
+    };
     const readerInvite = (o: Record<string, unknown> = {}) => ({
       id: 'inv-1',
       siteId: 'site-1',
@@ -549,11 +554,43 @@ describe('GET owner/authorize (cloud)', () => {
       inviteDb.invites = [readerInvite()];
       signInAda();
       const res = await authorize(get(CLOUD, path), params());
-      await expectConfirmPage(res, SITE_HOST);
-      // The role is read before any accept, and GET never accepts.
-      expect(findFirst()).not.toHaveBeenCalled();
+      const html = await expectConfirmPage(res, SITE_HOST);
+      // The page says what Continue will do; GET itself never accepts.
+      expect(html).toContain('as a viewer.');
       expect(inviteDb.members).toEqual([]);
       expect(inviteDb.invites).toHaveLength(1);
+    });
+
+    it('the confirm page names the pending invite (escaped) only when one would be accepted', async () => {
+      siteFind.mockImplementation(async () => ({
+        ...PAID_SITE,
+        projectName: 'Notes <b>&</b>',
+        members: [],
+      }));
+      inviteDb.invites = [readerInvite({ role: 'COMMENTER' })];
+      signInAda();
+      let html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).toMatch(
+        /You(&#39;|')ll join Notes &lt;b&gt;&amp;&lt;\/b&gt; as a commenter\./,
+      );
+      expect(html).not.toContain('<b>');
+
+      // Another person's invite, or none: no sentence.
+      inviteDb.invites = [readerInvite({ email: 'eve@example.com' })];
+      html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).not.toContain('join');
+      inviteDb.invites = [];
+      html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).not.toContain('join');
     });
 
     it('the invite is accepted on the confirm POST, before the code is issued', async () => {
