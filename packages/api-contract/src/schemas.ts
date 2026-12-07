@@ -53,7 +53,7 @@ export const SiteDetailSchema = z.object({
   subdomain: z.string(),
   rootDir: z.string().nullable(),
   plan: z.enum(['FREE', 'PREMIUM']),
-  privacyMode: z.enum(['PUBLIC', 'PASSWORD']),
+  privacyMode: z.enum(['PUBLIC', 'PASSWORD', 'MEMBERS']),
   showComments: z.boolean(),
   enableSearch: z.boolean(),
   showSidebar: z.boolean(),

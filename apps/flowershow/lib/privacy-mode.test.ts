@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isRestricted } from './privacy-mode';
+import { isMembersOnly, isRestricted } from './privacy-mode';
 
 describe('isRestricted', () => {
   it('is false only for PUBLIC', () => {
@@ -10,6 +10,16 @@ describe('isRestricted', () => {
     expect(isRestricted('MEMBERS')).toBe(true);
     expect(isRestricted(null)).toBe(true);
     expect(isRestricted(undefined)).toBe(true);
+  });
+});
+
+describe('isMembersOnly', () => {
+  it('is true only for MEMBERS', () => {
+    expect(isMembersOnly('MEMBERS')).toBe(true);
+    expect(isMembersOnly('PUBLIC')).toBe(false);
+    expect(isMembersOnly('PASSWORD')).toBe(false);
+    expect(isMembersOnly(null)).toBe(false);
+    expect(isMembersOnly(undefined)).toBe(false);
   });
 });
 
@@ -54,20 +64,29 @@ const PASSWORD_LITERAL_ALLOWED: Record<string, number> = {
 const PASSWORD_LITERAL =
   /[!=]==?\s*['"]PASSWORD['"]|['"]PASSWORD['"]\s*[!=]==?|case\s+['"]PASSWORD['"]|includes\(\s*['"]PASSWORD['"]/g;
 
+const SCANNED_ROOTS = [
+  'app',
+  'lib',
+  'components',
+  'server',
+  'trpc',
+  'providers',
+  'emails',
+  'scripts',
+  'middleware.ts',
+];
+
+// 'MEMBERS' is compared in exactly one place: isMembersOnly.
+const MEMBERS_LITERAL_ALLOWED: Record<string, number> = {
+  'lib/privacy-mode.ts': 1,
+};
+const MEMBERS_LITERAL =
+  /[!=]==?\s*['"]MEMBERS['"]|['"]MEMBERS['"]\s*[!=]==?|case\s+['"]MEMBERS['"]|includes\(\s*['"]MEMBERS['"]/g;
+
 describe('privacyMode literals', () => {
   it("'PASSWORD' comparisons appear only in the password-specific files, at the expected counts", () => {
     const actual: Record<string, number> = {};
-    for (const f of sourceFiles([
-      'app',
-      'lib',
-      'components',
-      'server',
-      'trpc',
-      'providers',
-      'emails',
-      'scripts',
-      'middleware.ts',
-    ])) {
+    for (const f of sourceFiles(SCANNED_ROOTS)) {
       if (/\.test\.tsx?$/.test(f)) continue;
       const rel = f.slice(APP_ROOT.length + 1);
       const n = (readFileSync(f, 'utf8').match(PASSWORD_LITERAL) ?? []).length;
@@ -77,5 +96,16 @@ describe('privacyMode literals', () => {
     const expected: Record<string, number> = { ...PASSWORD_LITERAL_ALLOWED };
     for (const rel of Object.keys(actual)) expected[rel] ??= 0;
     expect(actual).toEqual(expected);
+  });
+
+  it("'MEMBERS' comparisons appear only in lib/privacy-mode.ts", () => {
+    const actual: Record<string, number> = {};
+    for (const f of sourceFiles(SCANNED_ROOTS)) {
+      if (/\.test\.tsx?$/.test(f)) continue;
+      const rel = f.slice(APP_ROOT.length + 1);
+      const n = (readFileSync(f, 'utf8').match(MEMBERS_LITERAL) ?? []).length;
+      if (n > 0 || rel in MEMBERS_LITERAL_ALLOWED) actual[rel] = n;
+    }
+    expect(actual).toEqual(MEMBERS_LITERAL_ALLOWED);
   });
 });

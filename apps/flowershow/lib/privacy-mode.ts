@@ -7,3 +7,11 @@
 export function isRestricted(privacyMode: string | null | undefined): boolean {
   return privacyMode !== 'PUBLIC';
 }
+
+/**
+ * True when only invited people can read the site (the MEMBERS mode). The one
+ * place the mode name is compared; the stray-literal test enforces it.
+ */
+export function isMembersOnly(privacyMode: string | null | undefined): boolean {
+  return privacyMode === 'MEMBERS';
+}
