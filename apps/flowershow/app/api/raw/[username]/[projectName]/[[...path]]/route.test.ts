@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mocks must be declared before the imports they affect (vi.mock is hoisted)
 
+// Who is reading the site: no one unless a test says otherwise.
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
+
 vi.mock('@/server/db', () => ({
   default: {
     site: { findFirst: vi.fn() },
@@ -39,6 +42,7 @@ import {
 } from '@/lib/content-store';
 import { customCssVersion } from '@/lib/custom-css';
 import { hasSiteAccess } from '@/lib/site-access';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
 
@@ -99,6 +103,7 @@ const fetchStreamMock = fetchFileStream as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSiteViewer).mockResolvedValue(null);
   fetchStreamMock.mockReset();
   fetchStreamMock.mockImplementation(async () => streamed('bytes'));
 });
@@ -234,6 +239,32 @@ describe('GET /api/raw — password gate', () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('s3.test.com');
+  });
+});
+
+describe('GET /api/raw — MEMBERS', () => {
+  const membersSite = { ...passwordSite, privacyMode: 'MEMBERS' };
+  const viewer = vi.mocked(getSiteViewer);
+
+  beforeEach(() => {
+    findFirst.mockResolvedValue(membersSite);
+    viewer.mockResolvedValue(null);
+  });
+
+  it('MEMBERS: 401 without a site session; 200 for a viewer', async () => {
+    for (const role of [null, 'lapsed'] as const) {
+      viewer.mockResolvedValue(role ? { userId: 'u', role } : null);
+      const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
+      expect(res.status).toBe(401);
+    }
+    expect(fetchFileStream).not.toHaveBeenCalled();
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled();
+
+    viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
+    const res = await GET(makeReq('cover.png'), makeParams('cover.png'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(await res.text()).toBe('bytes');
   });
 });
 

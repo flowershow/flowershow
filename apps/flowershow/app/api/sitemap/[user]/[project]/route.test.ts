@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mocks must be declared before the imports they affect (vi.mock is hoisted)
 
+// Who is reading the site: no one unless a test says otherwise.
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
+
 vi.mock('@/server/db', () => ({
   default: { site: { findFirst: vi.fn() }, $queryRaw: vi.fn() },
 }));
@@ -12,6 +15,7 @@ vi.mock('@/lib/get-site-url', () => ({
   getSiteUrl: vi.fn().mockReturnValue('http://site.test'),
 }));
 
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
 
@@ -57,6 +61,7 @@ const passwordSite = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSiteViewer).mockResolvedValue(null);
   queryRaw.mockResolvedValue([]);
 });
 
@@ -77,6 +82,25 @@ describe('GET /api/sitemap — password gate', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('<urlset');
     expect(res.headers.get('x-robots-tag')).toBeNull();
+  });
+});
+
+describe('GET /api/sitemap — MEMBERS', () => {
+  const viewer = vi.mocked(getSiteViewer);
+
+  it('MEMBERS: 404 without a site session; 200 for a viewer', async () => {
+    findFirst.mockResolvedValue({ ...passwordSite, privacyMode: 'MEMBERS' });
+    for (const role of [null, 'lapsed'] as const) {
+      viewer.mockResolvedValue(role ? { userId: 'u', role } : null);
+      const res = await GET(makeReq(), makeParams());
+      expect(res.status).toBe(404);
+    }
+    expect(queryRaw).not.toHaveBeenCalled();
+
+    viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
+    const res = await GET(makeReq(), makeParams());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('<urlset');
   });
 });
 

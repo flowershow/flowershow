@@ -138,7 +138,7 @@ async function narrowSiteForCaller(
     ctx,
   );
   if (access) return rest;
-  // No access to this PASSWORD site: drop internal metadata, keep routing fields.
+  // No access to this restricted site: drop internal metadata, keep routing fields.
   const {
     ghRepository: _ghRepository,
     ghBranch: _ghBranch,

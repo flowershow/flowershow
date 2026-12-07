@@ -56,7 +56,6 @@ const PASSWORD_LITERAL_ALLOWED: Record<string, number> = {
   'server/api/routers/site.ts': 2, // setReadAccess: hash required, hash kept only on PASSWORD
   'components/dashboard/form/read-access-form.tsx': 2, // password field shown, required
   'lib/site-access.ts': 1,
-  'app/(public)/site/[user]/[project]/layout.tsx': 1, // logout button only
   'lib/privacy-mode.ts': 0,
   'middleware.ts': 1, // visitor cookie only admits on PASSWORD
 };

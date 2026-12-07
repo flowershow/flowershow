@@ -1,6 +1,9 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Who is reading the site: no one unless a test says otherwise.
+vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
+
 vi.mock('@/server/db', () => ({
   default: {
     site: { findFirst: vi.fn() },
@@ -18,6 +21,7 @@ vi.mock('@/lib/get-site-url', () => ({
 
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
 import { fetchFile } from '@/lib/content-store';
+import { getSiteViewer } from '@/lib/site-viewer';
 import prisma from '@/server/db';
 import { GET } from './route';
 
@@ -64,6 +68,7 @@ const blobs = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSiteViewer).mockResolvedValue(null);
   findBlob.mockResolvedValue(null);
   findBlobs.mockResolvedValue(blobs);
   fetchFileMock.mockResolvedValue(null);
@@ -129,6 +134,30 @@ describe('GET /api/llms — generated llms.txt', () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(`http://${SITE_HOST}/llms.txt`);
+  });
+});
+
+describe('GET /api/llms — MEMBERS', () => {
+  const viewer = vi.mocked(getSiteViewer);
+
+  it('MEMBERS: 404 without a site session; 200 for a viewer', async () => {
+    findSite.mockResolvedValue({ ...baseSite, privacyMode: 'MEMBERS' });
+    findBlob.mockResolvedValue({ id: 'llms' });
+    fetchFileMock.mockResolvedValue('# Published');
+    for (const role of [null, 'lapsed'] as const) {
+      viewer.mockResolvedValue(role ? { userId: 'u', role } : null);
+      const res = await GET(makeReq(), params());
+      expect(res.status).toBe(404);
+    }
+    expect(findBlob).not.toHaveBeenCalled();
+    expect(fetchFileMock).not.toHaveBeenCalled();
+
+    // A viewer gets the published file; a restricted site never generates one.
+    viewer.mockResolvedValue({ userId: 'u', role: 'viewer' });
+    const res = await GET(makeReq(), params());
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(await res.text()).toBe('# Published');
   });
 });
 

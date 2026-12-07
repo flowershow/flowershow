@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (must come before imports that depend on them) ──────────
@@ -72,10 +73,13 @@ vi.mock('@/lib/content-store', () => ({
 import { isDraft, tagIdentity } from '@flowershow/core';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { SignJWT } from 'jose';
 import { revalidateTag } from 'next/cache';
+import { SITE_ACCESS_COOKIE_NAME } from '@/lib/const';
 import { fetchFile } from '@/lib/content-store';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
+import { siteKeyBytes } from '@/lib/site-hmac-key';
 import { customCssVersion } from '@/lib/custom-css';
 import { appRouter } from '@/server/api/root';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
@@ -1465,6 +1469,171 @@ describe('site read-path authorization', () => {
 
     const paths = await caller.site.getAllBlobPaths({ siteId: 'site-1' });
     expect(paths).toContain('/secret/plan.md');
+  });
+});
+
+// MEMBERS: only readers get in. The visitor password cookie never admits, an
+// account that is not a member never admits, and a viewer always does.
+describe('site read-path authorization on a MEMBERS site', () => {
+  const membersSite = () =>
+    makeSite({
+      privacyMode: 'MEMBERS',
+      plan: 'PREMIUM',
+      tokenVersion: 1,
+      members: [{ userId: 'viewer-1', role: 'VIEWER' }],
+    });
+
+  const membersBlobs = () => [
+    makeBlob({
+      id: 'secret-1',
+      path: 'secret/plan.md',
+      appPath: '/secret/plan',
+      metadata: { title: 'Secret roadmap', publish: true, tags: ['x'] },
+      // getBlobContent reads the access fields through the blob's site.
+      site: {
+        privacyMode: 'MEMBERS',
+        tokenVersion: 1,
+        userId: 'user-1',
+      },
+    }),
+  ];
+
+  type Caller = ReturnType<typeof createCaller>;
+  // Every public read that self-enforces access (assertSiteAccess).
+  const READS: Record<string, (c: Caller) => Promise<unknown>> = {
+    getCustomStylesheet: (c) =>
+      c.site.getCustomStylesheet({ siteId: 'site-1' }),
+    getSiteChromeFile: (c) =>
+      c.site.getSiteChromeFile({ siteId: 'site-1', path: '_footer.html' }),
+    getConfig: (c) => c.site.getConfig({ siteId: 'site-1' }),
+    getSiteTree: (c) => c.site.getSiteTree({ siteId: 'site-1' }),
+    getListComponentItems: (c) =>
+      c.site.getListComponentItems({ siteId: 'site-1', dir: '/secret' }),
+    getChangelogEntries: (c) =>
+      c.site.getChangelogEntries({ siteId: 'site-1', dir: '/secret' }),
+    getBlob: (c) => c.site.getBlob({ siteId: 'site-1', slug: '/secret/plan' }),
+    getBlobByPath: (c) =>
+      c.site.getBlobByPath({ siteId: 'site-1', path: 'secret/plan.md' }),
+    getBlobContent: (c) => c.site.getBlobContent({ id: 'secret-1' }),
+    getAuthors: (c) => c.site.getAuthors({ siteId: 'site-1', authors: ['a'] }),
+    getPermalinksMapping: (c) =>
+      c.site.getPermalinksMapping({ siteId: 'site-1' }),
+    getPermalinks: (c) => c.site.getPermalinks({ siteId: 'site-1' }),
+    getAllBlobPaths: (c) => c.site.getAllBlobPaths({ siteId: 'site-1' }),
+    getImageDimensionsMap: (c) =>
+      c.site.getImageDimensionsMap({ siteId: 'site-1' }),
+    getBacklinks: (c) =>
+      c.site.getBacklinks({ siteId: 'site-1', blobId: 'secret-1' }),
+    getGraphData: (c) => c.site.getGraphData({ siteId: 'site-1' }),
+    getTagIndex: (c) => c.site.getTagIndex({ siteId: 'site-1' }),
+    getPagesByTag: (c) => c.site.getPagesByTag({ siteId: 'site-1', tag: 'x' }),
+  };
+
+  /** A valid visitor password cookie for site-1 at tokenVersion 1. */
+  async function visitorCookie() {
+    const secret = await siteKeyBytes('site-1', 1);
+    const token = await new SignJWT({ sid: 'site-1', ver: 1 })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setAudience('site-1')
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(secret);
+    return `${SITE_ACCESS_COOKIE_NAME('site-1')}=${token}`;
+  }
+
+  /** The error message a read rejects with, or 'ok'. */
+  const outcome = (p: Promise<unknown>) =>
+    p.then(
+      () => 'ok',
+      (e: Error) => e.message,
+    );
+
+  it('every public read throws UNAUTHORIZED on a MEMBERS site for a visitor-cookie holder and an uninvited signed-in user, and passes for a viewer', async () => {
+    const cookie = await visitorCookie();
+    for (const [name, read] of Object.entries(READS)) {
+      // A visitor password cookie, presented on the site's own host.
+      const db = createMockDb({ site: membersSite(), blobs: membersBlobs() });
+      const cookieHolder = appRouter.createCaller({
+        session: null,
+        db: db as any,
+        headers: new Headers({ host: 'my-site.test.localhost', cookie }),
+        siteViewerCache: new Map(),
+      });
+      expect([name, await outcome(read(cookieHolder))]).toEqual([
+        name,
+        'Site access required',
+      ]);
+
+      // Signed in on the cloud host, but not a member.
+      const stranger = createCloudCallerAs(
+        createMockDb({ site: membersSite(), blobs: membersBlobs() }),
+        'stranger',
+        membersSite(),
+      );
+      expect([name, await outcome(read(stranger))]).toEqual([
+        name,
+        'Site access required',
+      ]);
+
+      // A viewer: whatever the read answers, it is not an access refusal.
+      const viewer = createCloudCallerAs(
+        createMockDb({ site: membersSite(), blobs: membersBlobs() }),
+        'viewer-1',
+        membersSite(),
+      );
+      expect([name, await outcome(read(viewer))]).not.toEqual([
+        name,
+        'Site access required',
+      ]);
+    }
+  });
+
+  it('narrowSiteForCaller withholds sensitive fields from a non-member on a MEMBERS site and returns them to a viewer', async () => {
+    const cookie = await visitorCookie();
+    const SENSITIVE = [
+      'ghRepository',
+      'ghBranch',
+      'rootDir',
+      'plan',
+      'giscusRepoId',
+      'giscusCategoryId',
+      'installationRepository',
+      'isTemporary',
+      'expiresAt',
+      'anonymousOwnerId',
+    ] as const;
+    const lookup = (c: Caller) =>
+      c.site.get({ username: 'testuser', projectName: 'my-site' });
+
+    const nonMembers: Caller[] = [
+      createCaller(createMockDb({ site: membersSite() })),
+      appRouter.createCaller({
+        session: null,
+        db: createMockDb({ site: membersSite() }) as any,
+        headers: new Headers({ host: 'my-site.test.localhost', cookie }),
+        siteViewerCache: new Map(),
+      }),
+      createCloudCallerAs(
+        createMockDb({ site: membersSite() }),
+        'stranger',
+        membersSite(),
+      ),
+    ];
+    for (const caller of nonMembers) {
+      const site = (await lookup(caller)) as Record<string, unknown> | null;
+      expect(site?.id).toBe('site-1');
+      expect(site?.privacyMode).toBe('MEMBERS');
+      for (const key of SENSITIVE) expect(site?.[key]).toBeUndefined();
+    }
+
+    const viewer = createCloudCallerAs(
+      createMockDb({ site: membersSite() }),
+      'viewer-1',
+      membersSite(),
+    );
+    const full = await lookup(viewer);
+    expect(full?.ghRepository).toBe('user/repo');
+    expect(full?.plan).toBe('PREMIUM');
   });
 });
 
