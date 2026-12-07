@@ -51,7 +51,7 @@ An index of all documentation pages. Fetch this file to discover available docs 
 - [Callouts](/docs/reference/callouts) — Obsidian callout syntax, supported types and aliases, custom titles, folding, and nesting in Flowershow.
 - [Changelog](/docs/reference/changelog) — Publish a changelog: Flowershow turns a changelog folder or a CHANGELOG.md file into a timeline page automatically
 - [Flowershow CLI](/docs/reference/cli) — Install and use fl, the Flowershow CLI, to publish your notes from the terminal. A single binary, no Node.js or npm needed.
-- [Invite people to a site](/docs/reference/collaborators) — Invite people by email as admins or editors to help run or publish to your Flowershow site, while you stay in charge of billing, the domain and ownership.
+- [Invite people to a site](/docs/reference/collaborators) — Invite people by email as viewers or commenters who read your Flowershow site, or as editors or admins who publish to it and help run it, while you stay in charge of billing, the domain and ownership.
 - [Comments](/docs/reference/comments) — Enable comments on your site's pages. Powered by Giscus and GitHub Discussions.
 - [`config.json` file](/docs/reference/config-file) — Reference for all available options in the config.json site configuration file.
 - [Content filtering](/docs/reference/content-filtering) — Control which files and directories get published
@@ -82,6 +82,7 @@ An index of all documentation pages. Fetch this file to discover available docs 
 - [Page title](/docs/reference/page-title) — Set the title of your page, both for display and for SEO
 - [Password protection](/docs/reference/password-protection) — Restrict access to your site with a password.
 - [Post pages](/docs/reference/post-pages) — Every post in your blog gets a reading column, a header with the author and date, the cover image, and links to the previous, next and related posts. Nothing to configure.
+- [Share a site with only the people you invite](/docs/reference/private-sites) — Make a Flowershow site private and invite readers by email. They sign in with their own account, and nobody else can open the site.
 - [URL Redirects](/docs/reference/redirects) — Send visitors from old URLs to new ones when you move or rename pages, including whole folders at once.
 - [Custom robots.txt](/docs/reference/robots-txt) — Control how search engines crawl your Flowershow site by publishing a robots.txt file from your vault.
 - [RSS Feed](/docs/reference/rss-feed) — Enable an RSS feed for your site so readers can subscribe to your content.
