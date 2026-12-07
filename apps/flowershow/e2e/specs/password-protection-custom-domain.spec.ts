@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { signInAs } from '../helpers/auth';
+import { CLOUD, signInAs } from '../helpers/auth';
 import { expect, test } from '../helpers/fixtures';
 import {
   getPrisma,
@@ -19,18 +19,28 @@ test.describe.configure({ mode: 'default' });
 const SIGNIN_LINK = { name: 'Sign in', exact: true } as const;
 
 /**
- * Sign in to the site on the current project's host the way a reader does:
- * open the password page, then follow its **Sign in** link through the
- * handshake (site host -> cloud authorize -> back to this host's callback ->
- * `return`). `page.goto` waits for the whole redirect chain. On the custom
- * domain, the password page is also what marks the domain live, which
- * authorize needs before it sends a code back there.
+ * Sign in to the site on the custom domain the way a reader does: open the
+ * password page, follow its **Sign in** link to cloud authorize, which asks
+ * before a code goes to a custom domain, then **Continue** back to this
+ * host's callback and `return`. On the custom domain, the password page is
+ * also what marks the domain live, which authorize needs before it sends a
+ * code back there.
  */
 async function signInThroughPasswordPage(page: Page) {
   await page.goto('/_login');
   const href = await page.getByRole('link', SIGNIN_LINK).getAttribute('href');
   expect(href).toMatch(/^\/_flowershow\/site\/signin\?return=/);
   await page.goto(href as string);
+  expect(new URL(page.url()).host).toBe(new URL(CLOUD).host);
+  await expect(
+    page.getByRole('heading', {
+      name: `Continue to ${PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN}?`,
+    }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(
+    (url) => url.host === PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN,
+  );
 }
 
 function siteCookie(cookies: Array<{ name: string }>) {

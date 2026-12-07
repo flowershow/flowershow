@@ -46,7 +46,7 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     operationId: 'authorizeSiteOwner',
     summary: 'Start sign-in on a site (cloud host)',
     description:
-      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds, redeemable only on `<host>`) and the `state`. Any signed-in account gets a code: the resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is the site’s subdomain host or its live custom domain, else the site’s own origin. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
+      'Checks the account session, then redirects to `<host>/_flowershow/site/callback` with a one-time code (single use, 60 seconds, redeemable only on `<host>`) and the `state`. The resulting site cookie identifies the account, and access is decided per request from its role. `<host>` is the `host` parameter when it is the site’s subdomain host or its live custom domain, else the site’s own origin. The code goes out silently only when `<host>` is the site’s subdomain and the account owns the site or has a member row (any role); otherwise the answer is a confirm page (“Continue to `<host>`?”) whose form POSTs the same fields here. A pending viewer or commenter invite for the account’s email is accepted before that check. Without a valid `state`, redirects to `<site origin>/_flowershow/site/signin` to start properly. Not signed in: redirects to login and back. `return` is reduced to a relative path.',
     tags: ['Site Access'],
     security: [{ sessionCookie: [] }],
     request: {
@@ -62,11 +62,55 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
       }),
     },
     responses: {
+      '200': {
+        description:
+          'Confirm page: the code would go to a custom domain, or the account is not a member. Never cached, not frameable.',
+        content: { 'text/html': { schema: z.string() } },
+      },
       '302': {
         description:
           'Redirect to the site callback, to the site signin (no valid state), or to login',
       },
       '403': { description: 'Signed in, but the site does not exist' },
+      '404': { description: 'The site has no address to sign in to' },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/sites/id/{siteId}/owner/authorize',
+    operationId: 'confirmSiteOwnerAuthorize',
+    summary: 'Confirm sign-in to a site (cloud host)',
+    description:
+      'The confirm page’s **Continue**. Only from a page on the cloud host (`Origin` must match). Runs the same checks as the GET, then issues the one-time code for `<host>` and redirects to `<host>/_flowershow/site/callback`. Not signed in: redirects to login and back to the GET. Without a valid `state`, redirects to the site’s own signin.',
+    tags: ['Site Access'],
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: siteParams,
+      body: {
+        content: {
+          'application/x-www-form-urlencoded': {
+            schema: returnQuery.extend({
+              state,
+              host: z
+                .string()
+                .optional()
+                .describe('The site host where sign-in started'),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      '303': { description: 'Code issued; redirect to the site callback' },
+      '302': {
+        description:
+          'Redirect to login, or to the site signin (no valid state)',
+      },
+      '403': {
+        description:
+          'Not from a page on the cloud host, or the site does not exist',
+      },
       '404': { description: 'The site has no address to sign in to' },
     },
   });
