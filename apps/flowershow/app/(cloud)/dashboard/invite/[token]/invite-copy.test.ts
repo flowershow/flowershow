@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { type InviteView, inviteMessage, inviteTitle } from './invite-copy';
 
-const base = { siteId: 's1', projectName: 'notes', ownerUsername: 'bob' };
+const base = {
+  siteId: 's1',
+  projectName: 'notes',
+  ownerUsername: 'olu',
+  inviterName: 'bob',
+};
 
 describe('inviteTitle', () => {
-  it('says "edit" for an editor invite and "help run" for an admin invite', () => {
+  it('names the inviter and what each role allows', () => {
+    expect(inviteTitle({ ...base, role: 'VIEWER' })).toBe(
+      'bob invited you to view notes',
+    );
+    expect(inviteTitle({ ...base, role: 'COMMENTER' })).toBe(
+      'bob invited you to comment on notes',
+    );
     expect(inviteTitle({ ...base, role: 'EDITOR' })).toBe(
       'bob invited you to edit notes',
     );
@@ -13,8 +24,8 @@ describe('inviteTitle', () => {
     );
   });
 
-  it('defaults to "edit" when the role is unknown', () => {
-    expect(inviteTitle(base)).toBe('bob invited you to edit notes');
+  it('defaults to "view" when the role is unknown', () => {
+    expect(inviteTitle(base)).toBe('bob invited you to view notes');
   });
 });
 

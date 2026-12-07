@@ -167,7 +167,7 @@ describe('user.getSites', () => {
     members,
   });
 
-  it('getSites returns access roles and filters members to publishing roles', async () => {
+  it('getSites returns access roles for owned and shared sites', async () => {
     const db = {
       site: {
         findMany: vi
@@ -189,11 +189,6 @@ describe('user.getSites', () => {
     const sites = await createCaller(db).user.getSites({});
     const arg = db.site.findMany.mock.calls[0]![0];
     expect(arg.where.OR[0]).toEqual({ userId: 'user-1' });
-    expect(arg.where.OR[1]).toEqual({
-      members: {
-        some: { userId: 'user-1', role: { in: ['ADMIN', 'EDITOR'] } },
-      },
-    });
     expect(arg.select.members).toEqual({
       where: { userId: 'user-1' },
       select: { userId: true, role: true },
@@ -208,6 +203,33 @@ describe('user.getSites', () => {
     );
     expect(sites[0]).not.toHaveProperty('accessPasswordHash');
     expect(sites[0]).not.toHaveProperty('members');
+  });
+
+  it('getSites lists viewer and commenter rows too', async () => {
+    const db = {
+      site: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            row('v-site', 'owner-2', 'PREMIUM', 'bob', [
+              { userId: 'user-1', role: 'VIEWER' },
+            ]),
+            row('c-site', 'owner-3', 'PREMIUM', 'cat', [
+              { userId: 'user-1', role: 'COMMENTER' },
+            ]),
+          ]),
+      },
+    };
+    const sites = await createCaller(db).user.getSites({});
+    const arg = db.site.findMany.mock.calls[0]![0];
+    // Every membership, whatever its role (REST and MCP keep the publish filter).
+    expect(arg.where.OR[1]).toEqual({
+      members: { some: { userId: 'user-1' } },
+    });
+    expect(sites.map((s) => [s.id, s.role, s.lapsed])).toEqual([
+      ['c-site', 'commenter', false],
+      ['v-site', 'viewer', false],
+    ]);
   });
 
   it('a lapsed admin row is role admin with lapsed true', async () => {

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { inviteTitle } from '@/app/(cloud)/dashboard/invite/[token]/invite-copy';
-import { dashboardSitePath } from '@/lib/site-authz';
+import { inviteLanding } from '@/lib/site-authz';
 import { api } from '@/trpc/server';
 
 export default async function InviteBanner() {
@@ -12,10 +12,10 @@ export default async function InviteBanner() {
     const inviteId = String(formData.get('inviteId') ?? '');
     let landing: string;
     try {
-      const { siteId, access } = await api.siteMember.acceptPending.mutate({
-        inviteId,
-      });
-      landing = dashboardSitePath(siteId, access);
+      // Readers go to the site itself; publishers to their dashboard page.
+      landing = inviteLanding(
+        await api.siteMember.acceptPending.mutate({ inviteId }),
+      );
     } catch {
       // Lapsed, expired or revoked meanwhile: reload; the banner reflects it.
       redirect('/');

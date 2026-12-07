@@ -75,11 +75,15 @@ export function siteAuthzSelect(userId: string) {
 /** Stored member roles that may publish; filters "sites shared with you" lists. */
 export const PUBLISH_ROLES: readonly SiteMemberRole[] = ['ADMIN', 'EDITOR'];
 
-/** Roles an invite or role change may set in PR 1 (PR 2 adds VIEWER, COMMENTER). */
-export const INVITABLE_ROLES = ['EDITOR', 'ADMIN'] as const satisfies readonly [
-  SiteMemberRole,
-  SiteMemberRole,
-];
+/** Roles an invite or role change may set, lowest first. */
+export const INVITABLE_ROLES = [
+  'VIEWER',
+  'COMMENTER',
+  'EDITOR',
+  'ADMIN',
+] as const satisfies readonly SiteMemberRole[];
+
+export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 export const PREMIUM_REQUIRED = 'premium_required';
 export const PREMIUM_REQUIRED_MESSAGE =
@@ -213,9 +217,37 @@ export function inviteWithinCeiling(
   return roleAllows(inviter, 'admin') && rank(inviteRole) <= rank('ADMIN');
 }
 
+/**
+ * A role that reaches the site's dashboard pages. Readers (viewer, commenter)
+ * have no dashboard page for a site: they are sent to the site itself.
+ */
+export type PublishAccess = 'owner' | 'admin' | 'editor';
+
 /** Dashboard landing page for a site: settings for admins and owners, history for editors. */
-export function dashboardSitePath(siteId: string, access: SiteAccess): string {
+export function dashboardSitePath(
+  siteId: string,
+  access: PublishAccess,
+): string {
   return roleAllows(access, 'admin')
     ? `/site/${siteId}/settings`
     : `/site/${siteId}/history`;
+}
+
+/** True when `access` may publish, so it has dashboard pages for the site. */
+export function isPublishAccess(access: SiteAccess): access is PublishAccess {
+  return roleAllows(access, 'publish');
+}
+
+/**
+ * Where someone goes after accepting an invite: their dashboard page for the
+ * site if they may publish, else (viewer, commenter) the site itself.
+ */
+export function inviteLanding(accepted: {
+  siteId: string;
+  access: SiteAccess;
+  siteUrl: string;
+}): string {
+  return isPublishAccess(accepted.access)
+    ? dashboardSitePath(accepted.siteId, accepted.access)
+    : accepted.siteUrl;
 }

@@ -18,7 +18,6 @@ import { getEntitlements } from '@/lib/entitlements';
 import {
   isSiteOwner,
   memberAccess,
-  PUBLISH_ROLES,
   type SiteAccess,
   siteAuthzSelect,
 } from '@/lib/site-authz';
@@ -82,11 +81,9 @@ export const userRouter = createTRPCRouter({
         where: {
           OR: [
             { userId: callerId },
-            {
-              members: {
-                some: { userId: callerId, role: { in: [...PUBLISH_ROLES] } },
-              },
-            },
+            // Every membership, readers included: the dashboard shows them a
+            // card that opens the site. REST and MCP keep the publish filter.
+            { members: { some: { userId: callerId } } },
           ],
         },
         select: {

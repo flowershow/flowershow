@@ -12,6 +12,7 @@ import {
   isSiteOwnHost,
   normalizeHost,
 } from '@/lib/site-host';
+import { acceptPendingReaderInvite } from '@/server/api/routers/site-member';
 import { authOptions } from '@/server/auth';
 import prisma from '@/server/db';
 
@@ -56,7 +57,8 @@ function text(status: number, body: string) {
  * is) only when it is the site's subdomain host or its live custom domain,
  * else the site's own origin; never any other host from the request. The code
  * is bound to that destination host and redeems nowhere else. `return` is
- * reduced to a relative path.
+ * reduced to a relative path. With a valid state, a pending viewer or
+ * commenter invite for the account's email is accepted first.
  * Not signed in: go to login, then come back here. No valid `state` (a
  * bookmark, an account switch): restart at the site's own signin.
  */
@@ -111,6 +113,12 @@ export async function GET(
       `${origin}${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`,
     );
   }
+
+  // A valid state means sign-in really started on the site. Accept a pending
+  // viewer or commenter invite to this site for the account's email now, so
+  // an invited reader is let straight in. Never editor or admin invites (see
+  // the helper). Any refusal just means no auto-accept.
+  await acceptPendingReaderInvite(prisma, userId, site.id);
 
   // Only hosts known to reach us: the subdomain, or the custom domain once it
   // is live (`/_login` on it marks it live). A custom domain that is not live

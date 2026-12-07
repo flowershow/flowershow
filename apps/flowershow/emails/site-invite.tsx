@@ -1,12 +1,20 @@
+import type { SiteMemberRole } from '@prisma/client';
 import { Button, Heading, Markdown, Text } from '@react-email/components';
 import { EmailLayout } from './components/email-layout';
 
-/** The roles an invite email can name (PR 1's invitable roles). */
-export type SiteInviteRole = 'EDITOR' | 'ADMIN';
+/** The roles an invite email can name. */
+export type SiteInviteRole = SiteMemberRole;
 
-/** What the invite lets someone do: "edit" for an editor, "help run" for an admin. */
-export function siteInviteVerb(role: SiteInviteRole): string {
-  return role === 'ADMIN' ? 'help run' : 'edit';
+const INVITE_VERB: Readonly<Record<SiteMemberRole, string>> = {
+  VIEWER: 'view',
+  COMMENTER: 'comment on',
+  EDITOR: 'edit',
+  ADMIN: 'help run',
+};
+
+/** What the invite lets someone do: view, comment on, edit or help run a site. */
+export function siteInviteVerb(role: SiteMemberRole): string {
+  return INVITE_VERB[role];
 }
 
 /** The subject and preview line, shared with the router. */
@@ -28,7 +36,7 @@ interface SiteInviteEmailProps {
 export function SiteInviteEmail({
   inviterName = 'Someone',
   projectName = 'my-site',
-  role = 'EDITOR',
+  role = 'VIEWER',
   acceptUrl = 'https://flowershow.app/invite/token',
 }: SiteInviteEmailProps) {
   const verb = siteInviteVerb(role);

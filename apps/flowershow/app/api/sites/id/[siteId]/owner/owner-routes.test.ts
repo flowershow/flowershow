@@ -7,29 +7,73 @@ vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/server/auth', () => ({ authOptions: {} }));
 // In-memory SiteOwnerCode table, for the tests that run the real code module.
 const codeRows = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+// In-memory users, invites and members, for authorize's reader-invite accept.
+const inviteDb = vi.hoisted(() => ({
+  users: new Map<string, Record<string, any>>(),
+  invites: [] as Record<string, any>[],
+  members: [] as Record<string, any>[],
+}));
+vi.mock('@/lib/server-posthog', () => ({
+  default: () => ({ capture: vi.fn(), shutdown: vi.fn(async () => {}) }),
+}));
+vi.mock('@/lib/transactional-email', () => ({
+  sendTransactionalEmail: vi.fn(),
+}));
 vi.mock('@/server/db', async () => {
   const { Prisma } = await import('@prisma/client');
-  return {
-    default: {
-      site: { findUnique: vi.fn() },
-      siteOwnerCode: {
-        create: vi.fn(
-          async ({ data }) => void codeRows.set(data.codeHash, data),
-        ),
-        deleteMany: vi.fn(async () => ({ count: 0 })),
-        delete: vi.fn(async ({ where }) => {
-          const row = codeRows.get(where.codeHash);
-          if (!row)
-            throw new Prisma.PrismaClientKnownRequestError('not found', {
-              code: 'P2025',
-              clientVersion: 'test',
-            });
-          codeRows.delete(where.codeHash);
-          return row;
-        }),
-      },
+  const db: any = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    user: {
+      findUnique: vi.fn(
+        async ({ where }) => inviteDb.users.get(where.id) ?? null,
+      ),
+    },
+    siteInvite: {
+      findFirst: vi.fn(
+        async ({ where }) =>
+          inviteDb.invites.find(
+            (i) =>
+              i.siteId === where.siteId &&
+              i.email === where.email &&
+              i.expiresAt > where.expiresAt.gt &&
+              where.role.in.includes(i.role),
+          ) ?? null,
+      ),
+      findUnique: vi.fn(
+        async ({ where }) =>
+          inviteDb.invites.find((i) => i.id === where.id) ?? null,
+      ),
+      delete: vi.fn(async ({ where }) => {
+        inviteDb.invites = inviteDb.invites.filter((i) => i.id !== where.id);
+      }),
+    },
+    siteMember: {
+      findUnique: vi.fn(
+        async ({ where: { siteId_userId: k } }) =>
+          inviteDb.members.find(
+            (m) => m.siteId === k.siteId && m.userId === k.userId,
+          ) ?? null,
+      ),
+      count: vi.fn(async () => inviteDb.members.length),
+      create: vi.fn(async ({ data }) => void inviteDb.members.push(data)),
+    },
+    site: { findUnique: vi.fn() },
+    siteOwnerCode: {
+      create: vi.fn(async ({ data }) => void codeRows.set(data.codeHash, data)),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      delete: vi.fn(async ({ where }) => {
+        const row = codeRows.get(where.codeHash);
+        if (!row)
+          throw new Prisma.PrismaClientKnownRequestError('not found', {
+            code: 'P2025',
+            clientVersion: 'test',
+          });
+        codeRows.delete(where.codeHash);
+        return row;
+      }),
     },
   };
+  return { default: db };
 });
 vi.mock('@/lib/site-owner-code', () => ({
   createOwnerCode: vi.fn(),
@@ -93,6 +137,9 @@ async function useRealCodes() {
 beforeEach(() => {
   vi.clearAllMocks();
   codeRows.clear();
+  inviteDb.users.clear();
+  inviteDb.invites = [];
+  inviteDb.members = [];
   siteFind.mockResolvedValue(SITE);
   session.mockResolvedValue({ user: { id: 'owner-1' } });
   createCode.mockResolvedValue('the-code');
@@ -269,6 +316,91 @@ describe('GET owner/authorize (cloud)', () => {
       expect(res.status).toBe(302);
     }
     expect(createCode).toHaveBeenCalledTimes(4);
+  });
+
+  describe('reader invites', () => {
+    const PAID_SITE = { ...SITE, plan: 'PREMIUM' as const, planSource: null };
+    const readerInvite = (o: Record<string, unknown> = {}) => ({
+      id: 'inv-1',
+      siteId: 'site-1',
+      email: 'ada@example.com',
+      role: 'VIEWER',
+      invitedBy: 'owner-1',
+      expiresAt: new Date(Date.now() + 86_400_000),
+      site: { ...PAID_SITE, projectName: 'notes', user: { username: 'alice' } },
+      ...o,
+    });
+    const signInAda = (verified = true) => {
+      session.mockResolvedValue({ user: { id: 'ada-1' } });
+      inviteDb.users.set('ada-1', {
+        email: 'Ada@Example.com',
+        emailVerified: verified ? new Date() : null,
+      });
+    };
+
+    it('authorize accepts a pending invite for the signed-in verified email before issuing the code', async () => {
+      for (const role of ['VIEWER', 'COMMENTER']) {
+        inviteDb.members = [];
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        createCode.mockClear();
+        const res = await authorize(get(CLOUD, path), params());
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+        expect(inviteDb.members).toEqual([
+          { siteId: 'site-1', userId: 'ada-1', role, invitedBy: 'owner-1' },
+        ]);
+        expect(inviteDb.invites).toEqual([]);
+        const create = prisma.siteMember.create as ReturnType<typeof vi.fn>;
+        expect(create.mock.invocationCallOrder.at(-1)).toBeLessThan(
+          createCode.mock.invocationCallOrder[0]!,
+        );
+      }
+    });
+
+    it('authorize ignores a pending invite for another email or an unverified one', async () => {
+      inviteDb.invites = [readerInvite({ email: 'eve@example.com' })];
+      signInAda();
+      let res = await authorize(get(CLOUD, path), params());
+      expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      // Unverified: the accept transaction refuses; sign-in carries on.
+      inviteDb.invites = [readerInvite()];
+      signInAda(false);
+      res = await authorize(get(CLOUD, path), params());
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
+    it('authorize does not auto-accept an EDITOR or ADMIN invite, and none before state validates', async () => {
+      for (const role of ['EDITOR', 'ADMIN']) {
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        const res = await authorize(get(CLOUD, path), params());
+        expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+        expect(inviteDb.members).toEqual([]);
+        expect(inviteDb.invites).toHaveLength(1);
+      }
+      const findFirst = prisma.siteInvite.findFirst as ReturnType<typeof vi.fn>;
+      expect(findFirst.mock.calls[0]![0].where.role).toEqual({
+        in: ['VIEWER', 'COMMENTER'],
+      });
+
+      // No valid state (a link any page can send a signed-in visitor to): nothing accepted.
+      findFirst.mockClear();
+      inviteDb.invites = [readerInvite()];
+      signInAda();
+      const res = await authorize(get(CLOUD, base), params());
+      expect(res.headers.get('location')).toBe(
+        `http://${SITE_HOST}/_flowershow/site/signin?return=%2Fnotes%2Fdraft`,
+      );
+      expect(findFirst).not.toHaveBeenCalled();
+      expect(inviteDb.members).toEqual([]);
+    });
   });
 
   it('authorize still refuses a site that does not exist', async () => {

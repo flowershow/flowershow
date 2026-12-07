@@ -76,4 +76,22 @@ describe('SiteCard shared roles', () => {
     ).toHaveAttribute('href', '/site/abc/history');
     expect(screen.queryByText(/people in the last/)).toBeNull();
   });
+
+  it.each([
+    ['viewer', 'Viewer'],
+    ['commenter', 'Commenter'],
+  ])(
+    '%s card shows Open site linking to the site and no dashboard link',
+    (role, badge) => {
+      render(<SiteCard data={shared(role)} people={3} />);
+      expect(screen.getByText(badge)).toBeTruthy();
+      const open = screen.getByRole('link', { name: /Open site/ });
+      expect(open).toHaveAttribute('href', 'http://notes-ada.flowershow.local');
+      expect(open).toHaveAttribute('target', '_blank');
+      for (const link of screen.getAllByRole('link')) {
+        expect(link.getAttribute('href')).not.toMatch(/^\/site\//);
+      }
+      expect(screen.queryByText(/people in the last/)).toBeNull();
+    },
+  );
 });

@@ -33,6 +33,20 @@ const members = [
     role: 'EDITOR' as const,
     createdAt: '2026-11-02',
   },
+  {
+    userId: 'u-commenter',
+    username: 'cora',
+    name: null,
+    role: 'COMMENTER' as const,
+    createdAt: '2026-11-03',
+  },
+  {
+    userId: 'u-viewer',
+    username: 'vic',
+    name: null,
+    role: 'VIEWER' as const,
+    createdAt: '2026-11-04',
+  },
 ];
 const invites = [
   {
@@ -51,10 +65,14 @@ const invites = [
   },
 ];
 
-function renderPanel(role: 'owner' | 'admin') {
+function renderPanel(
+  role: 'owner' | 'admin',
+  defaultInviteRole: 'VIEWER' | 'EDITOR' = 'EDITOR',
+) {
   return render(
     <MembersPanel
       role={role}
+      defaultInviteRole={defaultInviteRole}
       owner={{ username: 'olly' }}
       members={members}
       invites={invites}
@@ -84,8 +102,20 @@ describe('MembersPanel', () => {
     expect(screen.queryByRole('button', { name: 'Leave site' })).toBeNull();
   });
 
-  it('admin sees a dropdown for editors only; admins and the owner are plain text', () => {
+  it('admin sees a dropdown for viewers, commenters and editors; admins and the owner are plain text', () => {
     renderPanel('admin');
+    for (const [name, value] of [
+      ['cora', 'COMMENTER'],
+      ['vic', 'VIEWER'],
+    ]) {
+      const select = screen.getByRole('combobox', { name: `Role for ${name}` });
+      expect(select).toHaveValue(value);
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((o) => o.getAttribute('value')),
+      ).toEqual(['VIEWER', 'COMMENTER', 'EDITOR', 'ADMIN']);
+    }
     expect(
       screen.queryByRole('combobox', { name: 'Role for alice' }),
     ).toBeNull();
@@ -109,20 +139,24 @@ describe('MembersPanel', () => {
     expect(within(row('eve')).getByText('eve@example.com')).toBeTruthy();
   });
 
-  it('invite form has a role picker with Editor (default) and Admin', () => {
+  it('invite role picker lists Viewer, Commenter, Editor, Admin with the given default', () => {
     for (const role of ['owner', 'admin'] as const) {
-      renderPanel(role);
-      const picker = screen.getByRole('combobox', { name: 'Role' });
-      expect(picker).toHaveValue('EDITOR');
-      expect(
-        within(picker)
-          .getAllByRole('option')
-          .map((o) => [o.getAttribute('value'), o.textContent]),
-      ).toEqual([
-        ['EDITOR', 'Editor'],
-        ['ADMIN', 'Admin'],
-      ]);
-      cleanup();
+      for (const defaultRole of ['VIEWER', 'EDITOR'] as const) {
+        renderPanel(role, defaultRole);
+        const picker = screen.getByRole('combobox', { name: 'Role' });
+        expect(picker).toHaveValue(defaultRole);
+        expect(
+          within(picker)
+            .getAllByRole('option')
+            .map((o) => [o.getAttribute('value'), o.textContent]),
+        ).toEqual([
+          ['VIEWER', 'Viewer'],
+          ['COMMENTER', 'Commenter'],
+          ['EDITOR', 'Editor'],
+          ['ADMIN', 'Admin'],
+        ]);
+        cleanup();
+      }
     }
   });
 });
