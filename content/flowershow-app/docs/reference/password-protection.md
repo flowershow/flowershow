@@ -6,17 +6,20 @@ description: Restrict access to your site with a password.
 > [!note]
 > Password protection is a premium feature. See [pricing](/pricing) for details.
 
-Password protection lets you restrict access to your entire site with a single password. Visitors must enter the password before viewing any page.
+Password protection lets you restrict access to your entire site with a single password. Visitors must enter the password before viewing any page. To give each reader their own sign-in instead of one shared password, see [[private-sites|Share a site with only the people you invite]].
 
-## Setup
+## Who can read
 
-1. Go to your [Flowershow dashboard](https://cloud.flowershow.app)
-2. Open your site settings
-3. Enable password protection
-4. Set your password
-5. Save
+1. Go to your [Flowershow dashboard](https://cloud.flowershow.app) and open your site
+2. Go to **Settings** and find **Who can read**
+3. Choose **Anyone with the password** and set a password
+4. Click **Save Changes**
 
-Once enabled, visitors see a password prompt before accessing your site. After entering the correct password, they can browse freely.
+Visitors then see a password prompt, and after entering the password they can browse freely. To change the password, enter a new one and click **Save Changes**; everyone has to enter the new one. To make the site public again, choose **Anyone**. You can always do this, even if Premium has lapsed.
+
+## Members sign in instead
+
+People you've invited to the site in any role (viewer, commenter, editor or admin; see [[collaborators|Invite people to a site]]) don't need the password. Under the password prompt, they click **Sign in** and sign in with their Flowershow account. On a custom domain, Flowershow first asks them to confirm with **Continue**.
 
 ## What is protected
 
@@ -27,7 +30,7 @@ With password protection on, visitors need the password for:
 - images, both in your pages and at direct links
 - search, which runs through your site, so results need the password too
 
-`llms.txt` is not generated for protected sites. `robots.txt` on a protected site says `Disallow: /`, so well-behaved search engines will not index it, and protected sites are left out of the Flowershow sitemap. The password prompt shows your site's name but not its logo; link previews show the name and the logo, never the description or content.
+`llms.txt` is not generated for protected sites. `robots.txt` on a protected site says `Disallow: /`, so well-behaved search engines will not index it, and protected sites are left out of the Flowershow sitemap. The sign-in page shows your site's name, and its logo only if the logo is an emoji; link previews show the name and the logo, never the description or content.
 
 Logos, favicons and social images you upload in the dashboard stay public: anyone with their link can open them. A logo or favicon that is a file in your site needs the password like any other file.
 
@@ -46,6 +49,8 @@ Logos, favicons and social images you upload in the dashboard stay public: anyon
 - Internal documentation for your team
 - Private knowledge bases
 - Testing before going public
+
+If you know who your readers are, [[private-sites|invite them]] instead: no password to pass around, and you can remove anyone at any time.
 
 ## Security notes
 

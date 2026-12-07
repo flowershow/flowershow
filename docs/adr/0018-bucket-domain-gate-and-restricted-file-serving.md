@@ -28,3 +28,7 @@ Password protection (ADR 0008) gated pages and the app's own routes, but several
 - A site synced from a public GitHub repository is still public there; the gate only controls Flowershow's copy.
 - Search has one more hop (browser, app, Typesense), and restricted files up to 20 MB are proxied through the app instead of a redirect, trading some bandwidth and latency for access control.
 - Rollout: before merge, deploy the Worker with `wrangler` (an agent can), run the reconciliation script and verify with `curl` (including CORS). After the app deploy: delete the old public Typesense key first (the proxy falls back to the admin key), then create the search-only key and set `TYPESENSE_SEARCH_API_KEY`, and switch off `r2.dev` (these last steps need a human with Typesense, Vercel and Cloudflare dashboard access). Steps are in `apps/r2-gate-worker/README.md`.
+
+## Amended 2026-12 (private sites PR 2)
+
+The marker `_restricted/<siteId>` is written for every restricted mode, `PASSWORD` and `MEMBERS` alike: `setReadAccess` calls `setSiteRestricted(id, isRestricted(mode))`, so a change between the two restricted modes leaves the marker in place and only a switch to `PUBLIC` deletes it.
