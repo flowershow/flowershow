@@ -1855,11 +1855,12 @@
 @media (max-width: 520px) { .fs-root .hero-play { width: 60px; height: 60px; } .fs-root .hero-play svg { width: 27px; height: 27px; } }
 @media (max-width: 520px) { .fs-root .hero-stats > * { padding-right: 0; margin-right: 20px; border-right: 0; } }
 
-/* Below 1280px the navbar has no room for the count */
+/* Below 1280px the navbar has no room for the counts. Discord is rounded (244 members on 2026-12-07). */
 @media (min-width: 1280px) {
-  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"] { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"]::after {
-    content: "1.1k ↗"; content: "1.1k ↗" / "GitHub, 1.1k stars";
-    font-size: 13.5px; font-weight: 600; line-height: 1; white-space: nowrap; margin-right: 4px;
-  }
+  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"],
+  .site-navbar-social-link[href="https://discord.gg/JChzM5VdFn"] { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"]::after,
+  .site-navbar-social-link[href="https://discord.gg/JChzM5VdFn"]::after { font-size: 13.5px; font-weight: 600; line-height: 1; white-space: nowrap; margin-right: 4px; }
+  .site-navbar-social-link[href="https://github.com/flowershow/flowershow"]::after { content: "1.1k ↗"; content: "1.1k ↗" / "GitHub, 1.1k stars"; }
+  .site-navbar-social-link[href="https://discord.gg/JChzM5VdFn"]::after { content: "250 ↗"; content: "250 ↗" / "Discord, about 250 members"; }
 }
