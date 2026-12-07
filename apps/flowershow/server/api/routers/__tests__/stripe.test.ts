@@ -69,6 +69,7 @@ const admin = appRouter.createCaller({
   session: { user: { id: 'admin-1' }, expires: '' } as any,
   db: db as any,
   headers: new Headers(),
+  siteViewerCache: new Map(),
 });
 
 beforeEach(() => vi.clearAllMocks());
@@ -116,6 +117,7 @@ describe('stripe.getSiteBillingStatus', () => {
         },
       } as any,
       headers: new Headers(),
+      siteViewerCache: new Map(),
     });
     await expect(
       asEditor.stripe.getSiteBillingStatus({ siteId: 'site-1' }),

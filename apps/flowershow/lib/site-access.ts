@@ -1,15 +1,19 @@
-import { isSiteOwner } from '@/lib/site-authz';
+// Two restricted modes, one rule: a reader gets in; only PASSWORD also admits the visitor cookie.
 import { Prisma } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { jwtVerify } from 'jose';
 
 import { SITE_ACCESS_COOKIE_NAME } from '@/lib/const';
+import { roleAllows } from '@/lib/site-authz';
 import { siteKeyBytes } from '@/lib/site-hmac-key';
+import { getSiteViewer, type SiteViewerCache } from '@/lib/site-viewer';
 
-// Site-access authorization for the visitor-password gate.
+// Read access to a site's content: members (any role) on every restricted
+// mode, plus the visitor-password cookie on PASSWORD sites.
 type AccessCtx = {
   session: { user?: { id: string } } | null;
   headers: Headers;
+  siteViewerCache?: SiteViewerCache;
 };
 
 // The minimal fields hasSiteAccess needs to decide access. Shared by every
@@ -37,24 +41,30 @@ export const siteGateSelect = Prisma.validator<Prisma.SiteSelect>()({
 });
 
 /**
- * Returns true when the caller may access the site. Public sites, the
- * owner, and holders of a valid site-access cookie all pass. Never throws — use
- * this when you need to branch on access (e.g. narrowing a response) rather than
- * reject the request; see {@link assertSiteAccess} for the throwing variant.
+ * Returns true when the caller may read the site. Public sites pass. On a
+ * restricted site a reader of any role passes (owner, admin, editor,
+ * commenter, viewer; never lapsed), resolved by `getSiteViewer`; on a PASSWORD
+ * site a valid visitor cookie also passes. Unknown modes behave like
+ * members-only. Never throws — use this when you need to branch on access
+ * (e.g. narrowing a response); see {@link assertSiteAccess} for the throwing
+ * variant.
  */
 export async function hasSiteAccess(
   site: { privacyMode: string; tokenVersion: number; userId: string } | null,
   siteId: string,
   ctx: AccessCtx,
 ): Promise<boolean> {
-  // Password gate only: this stays a 'PASSWORD' literal. Use isRestricted for
-  // "is this site not public?" checks.
   if (!site || site.privacyMode === 'PUBLIC') return true;
-  // Fail closed: any mode other than PUBLIC or PASSWORD is denied here.
+
+  const viewer = await getSiteViewer(siteId, ctx.headers, {
+    session: ctx.session,
+    cache: ctx.siteViewerCache,
+  });
+  if (roleAllows(viewer?.role, 'read')) return true;
+
+  // The visitor cookie admits on the password gate only. This is the file's
+  // one 'PASSWORD' literal; use isRestricted for "is this site not public?".
   if (site.privacyMode !== 'PASSWORD') return false;
-  // Owner-only. A signed-in bypass for editors is a separate feature: follow-up
-  // bead flowershow-dbg.12 (signed-in bypass of visitor password).
-  if (isSiteOwner(ctx.session?.user?.id, site)) return true;
 
   const cookieHeader = ctx.headers.get('cookie') ?? '';
   const cookieName = SITE_ACCESS_COOKIE_NAME(siteId);
@@ -78,8 +88,8 @@ export async function hasSiteAccess(
 }
 
 /**
- * Throws UNAUTHORIZED unless the caller may access a PASSWORD-protected site.
- * PUBLIC sites, the owner, and holders of a valid site-access cookie pass; unknown modes are denied.
+ * Throws UNAUTHORIZED unless `hasSiteAccess` passes: PUBLIC sites, readers of
+ * any role, and (PASSWORD only) holders of a valid visitor cookie.
  */
 export async function assertSiteAccess(
   site: { privacyMode: string; tokenVersion: number; userId: string } | null,

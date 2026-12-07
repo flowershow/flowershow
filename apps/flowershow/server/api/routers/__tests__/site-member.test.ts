@@ -195,6 +195,7 @@ function createCallerAs(db: unknown, id: string) {
     session: { user: { id }, expires: '' } as any,
     db: db as any,
     headers: new Headers(),
+    siteViewerCache: new Map(),
   });
 }
 
