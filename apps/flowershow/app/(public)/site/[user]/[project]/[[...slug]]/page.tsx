@@ -119,7 +119,7 @@ import { pageLayout, resolveLayout } from '@/lib/layout';
 import { adjacentPages } from '@/lib/page-sequence';
 import { api } from '@/trpc/server';
 import BacklinksPanel from './_components/backlinks-panel';
-import GraphMiniPanel from './_components/graph-view';
+import GraphMiniPanel, { GraphInline } from './_components/graph-view';
 import UrlNormalizer from './_components/url-normalizer';
 
 const config = getConfig();
@@ -1226,6 +1226,10 @@ export default async function SitePage(props: {
 
           {showBacklinks && (
             <BacklinksPanel siteId={site.id} blobId={blob.id} />
+          )}
+
+          {resolved.showGraph && (
+            <GraphInline siteId={site.id} currentBlobId={blob.id} />
           )}
 
           {/* giscus is a public GitHub Discussions thread: never on a members-only site. */}
