@@ -1,5 +1,4 @@
 import { TRPCError } from '@trpc/server';
-import { SignJWT } from 'jose';
 import { z } from 'zod';
 import { env } from '@/env.mjs';
 import { getInstallationToken } from '@/lib/github';
@@ -301,38 +300,24 @@ export const githubRouter = createTRPCRouter({
         suggestedTargetId: z.string().optional(),
       }),
     )
-    .mutation(async ({ ctx, input }) => {
-      // Create a signed JWT token with user ID
-      // This allows us to identify the user in the callback without relying on cookies
-      const secret = new TextEncoder().encode(env.NEXTAUTH_SECRET);
-      const state = await new SignJWT({ userId: ctx.session.user.id })
-        .setProtectedHeader({ alg: 'HS256' })
-        .setIssuedAt()
-        .setExpirationTime('15m') // Token expires in 15 minutes
-        .sign(secret);
-
-      // Build GitHub App installation URL
+    .mutation(async ({ input }) => {
+      // Points at our own /api/github-app/install route, which mints the
+      // single-use state and sets its nonce cookie on the cloud host before
+      // redirecting to GitHub. (A cookie set from this tRPC mutation would be
+      // lost: the client uses the streaming batch link.)
+      const secure =
+        env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
+        env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
       const installUrl = new URL(
-        `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`,
+        '/api/github-app/install',
+        `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`,
       );
-
-      installUrl.searchParams.set('state', state);
-
-      const logAttributes: Record<string, string> = {
-        user_id: ctx.session.user.id,
-      };
-
       if (input.suggestedTargetId) {
         installUrl.searchParams.set(
           'suggested_target_id',
           input.suggestedTargetId,
         );
-        logAttributes.suggested_target_id = input.suggestedTargetId;
       }
-
-      return {
-        url: installUrl.toString(),
-        state,
-      };
+      return { url: installUrl.toString() };
     }),
 });

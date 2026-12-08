@@ -142,7 +142,16 @@ export async function getInstallationToken(
     );
   }
 
-  const githubInstallationId = installation.installationId.toString();
+  return getInstallationTokenByGitHubId(installation.installationId.toString());
+}
+
+/**
+ * Get installation access token by GitHub's installation id (no DB lookup).
+ * Callers must already know the installation is one they may act on.
+ */
+export async function getInstallationTokenByGitHubId(
+  githubInstallationId: string,
+): Promise<string> {
   const cached = tokenCache.get(githubInstallationId);
 
   // Refresh if token expires in < 5 minutes
