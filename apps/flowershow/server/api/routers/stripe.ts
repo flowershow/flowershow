@@ -564,6 +564,12 @@ export const stripeRouter = createTRPCRouter({
         }
       }
 
-      return { ...site.subscription, discountPercent };
+      // The price this subscriber actually pays, which can be an older one
+      // than today's Premium price (e.g. a legacy yearly price).
+      const ownPrice = site.subscription.stripePriceId
+        ? await getPriceAmount(site.subscription.stripePriceId)
+        : null;
+
+      return { ...site.subscription, discountPercent, ownPrice };
     }),
 });
