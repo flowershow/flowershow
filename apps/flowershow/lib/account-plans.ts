@@ -6,20 +6,10 @@ import type {
 } from '@prisma/client';
 import { env } from '@/env.mjs';
 
-// Account plans stay dark until phase 3 (`flowershow-a7k`) flips this in code
-// and fills in the live ACCOUNT_PRICE_IDS below. Local `next dev` turns them
-// on so they can be tried (scripts/test-env); Vercel sets VERCEL=1 on every
-// build and runtime, so no deployment can.
-export function accountPlansLiveIn(runtime: {
-  nodeEnv?: string;
-  vercel?: string;
-}): boolean {
-  return runtime.nodeEnv === 'development' && !runtime.vercel;
-}
-export const ACCOUNT_PLANS_LIVE = accountPlansLiveIn({
-  nodeEnv: process.env.NODE_ENV,
-  vercel: process.env.VERCEL,
-});
+// Account plans (Unlimited, Ultra) are on everywhere since the pricing v2
+// launch (2026-12). Set to false to stop selling them; existing account
+// subscriptions keep working.
+export const ACCOUNT_PLANS_LIVE = true;
 
 // Soft monthly visit allowance per account plan, pooled across all the
 // account's sites. Advisory only: shown in the UI, not enforced or monitored.
@@ -51,8 +41,14 @@ export const ACCOUNT_PRICE_IDS: Readonly<
     },
   },
   live: {
-    UNLIMITED: { month: null, year: null },
-    ULTRA: { month: null, year: null },
+    UNLIMITED: {
+      month: 'price_1UlG4NCymwsModW3AFgNsieK',
+      year: 'price_1UlG4NCymwsModW3t2EgdTct',
+    },
+    ULTRA: {
+      month: 'price_1UlG4PCymwsModW3NU6qRRBZ',
+      year: 'price_1UlG4PCymwsModW3kduMkuRY',
+    },
   },
 };
 
@@ -65,7 +61,10 @@ export const PREMIUM_PRICE_IDS: Readonly<
     month: 'price_1Uk1WACymwsModW3K1btidTR',
     year: 'price_1Uk1WBCymwsModW3vAncVw3i',
   },
-  live: { month: null, year: null },
+  live: {
+    month: 'price_1UlG4MCymwsModW3NW243hrY',
+    year: 'price_1UlG4MCymwsModW31Jz7EmGI',
+  },
 };
 
 // A portal of its own, so account customers can switch only between account
@@ -74,7 +73,7 @@ export const ACCOUNT_PORTAL_CONFIG_IDS: Readonly<
   Record<'test' | 'live', string | null>
 > = {
   test: 'bpc_1Uk0ufCymwsModW35Kc1m9Hn',
-  live: null,
+  live: 'bpc_1UlG4QCymwsModW3PQEFf6eG',
 };
 
 export function stripeMode(): 'test' | 'live' {

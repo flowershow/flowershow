@@ -420,6 +420,7 @@ export default function Billing({
             const interval = subscription.interval as 'month' | 'year';
             const fallback = plans.PREMIUM.price?.[interval];
             const price =
+              subscription.ownPrice ??
               bundleInfo?.prices?.[interval] ??
               (fallback
                 ? { amount: fallback.amount, currency: fallback.currency }
