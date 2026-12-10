@@ -1409,7 +1409,9 @@
 .fs-root .price-grid-4 .price-card { padding: 28px 24px; }
 .fs-root .price-grid-4 .price-amount { font-size: 2.6rem; }
 .fs-root .price-billed { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
-.fs-root.lp-pricing:has(#bill-yearly:checked) .p-monthly,
+/* Yearly unless Monthly is picked: the page renderer drops defaultChecked,
+   so nothing may be checked on load. */
+.fs-root.lp-pricing:not(:has(#bill-monthly:checked)) .p-monthly,
 .fs-root.lp-pricing:has(#bill-monthly:checked) .p-yearly { display: none; }
 .fs-root .price-switch {
   display: flex; width: max-content; margin: 0 auto 32px; padding: 4px; gap: 4px;
@@ -1420,7 +1422,8 @@
   cursor: pointer; padding: 8px 18px; border-radius: 999px;
   font-family: var(--sans); font-weight: 600; font-size: 14px; color: var(--muted);
 }
-.fs-root .price-switch input:checked + label { background: var(--berry); color: #fff; }
+.fs-root .price-switch input:checked + label,
+.fs-root.lp-pricing:not(:has(#bill-monthly:checked)) label[for="bill-yearly"] { background: var(--berry); color: #fff; }
 .fs-root .price-switch input:focus-visible + label { outline: 2px solid var(--berry); outline-offset: 2px; }
 .fs-root .price-save { font-size: 11px; font-weight: 700; margin-left: 6px; opacity: .85; }
 .fs-root .price-note { max-width: 760px; margin: 24px auto 0; text-align: center; font-size: 14px; color: var(--muted); line-height: 1.55; }
