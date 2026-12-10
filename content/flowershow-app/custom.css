@@ -1403,6 +1403,29 @@
 .fs-root .price-feats svg { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--berry); }
 .fs-root .price-fine { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--hairline); font-size: 13.5px; font-style: italic; color: var(--muted-soft); line-height: 1.5; }
 
+/* Four plans (Free, Premium, Unlimited, Ultra) with a Yearly/Monthly switch.
+   CSS-only: the radios sit before the grid and :has() hides the other set. */
+.fs-root .price-grid.price-grid-4 { max-width: 1200px; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+.fs-root .price-grid-4 .price-card { padding: 28px 24px; }
+.fs-root .price-grid-4 .price-amount { font-size: 2.6rem; }
+.fs-root .price-billed { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
+.fs-root.lp-pricing:has(#bill-yearly:checked) .p-monthly,
+.fs-root.lp-pricing:has(#bill-monthly:checked) .p-yearly { display: none; }
+.fs-root .price-switch {
+  display: flex; width: max-content; margin: 0 auto 32px; padding: 4px; gap: 4px;
+  border: 1px solid var(--hairline-strong); border-radius: 999px; background: var(--canvas);
+}
+.fs-root .price-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.fs-root .price-switch label {
+  cursor: pointer; padding: 8px 18px; border-radius: 999px;
+  font-family: var(--sans); font-weight: 600; font-size: 14px; color: var(--muted);
+}
+.fs-root .price-switch input:checked + label { background: var(--berry); color: #fff; }
+.fs-root .price-switch input:focus-visible + label { outline: 2px solid var(--berry); outline-offset: 2px; }
+.fs-root .price-save { font-size: 11px; font-weight: 700; margin-left: 6px; opacity: .85; }
+.fs-root .price-note { max-width: 760px; margin: 24px auto 0; text-align: center; font-size: 14px; color: var(--muted); line-height: 1.55; }
+@media (max-width: 1100px) { .fs-root .price-grid.price-grid-4 { grid-template-columns: repeat(2, 1fr); } }
+
 /* Multi-site discount ladder — berry-tinted callout inside the Premium card */
 .fs-root .price-ladder { margin-top: 24px; padding: 16px 18px; border-radius: 14px; background: var(--tint-berry); border: 1px solid var(--hairline); }
 .fs-root .price-ladder-title { display: block; font-family: var(--sans); font-weight: 700; font-size: 13px; letter-spacing: -0.01em; color: var(--berry-ink); }
@@ -1438,7 +1461,7 @@
 .fs-root .cmp td.col-fs .yes { color: inherit; }
 
 @media (max-width: 720px) {
-  .fs-root .price-grid { grid-template-columns: 1fr; }
+  .fs-root .price-grid, .fs-root .price-grid.price-grid-4 { grid-template-columns: 1fr; }
   .fs-root .price-custom { flex-direction: column; align-items: flex-start; }
 }
 

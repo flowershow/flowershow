@@ -68,10 +68,9 @@ showComments: false
           <p>We want Flowershow to be the best way to publish in the world, and you help every time you use it.</p>
           <p><b>Tell us what to fix.</b> Report bugs and suggest features on <a href="https://discord.gg/JChzM5VdFn">Discord</a>. We read all of it.</p>
           <p><b>Tell a friend.</b> One person whose notes deserve a website.</p>
-          <p><b>Pay if you can.</b> Premium is for a site that matters to you: your own domain, search across every page, and no "Built with Flowershow" badge, for $5 a month. Or become a supporter: a small monthly amount that just says thanks.</p>
+          <p><b>Subscribe.</b> It's the most direct way to keep us going, and we've made it cheap: $3 a month puts a site on Premium, with your own domain, search across every page and no "Built with Flowershow" badge. $10 a month, billed yearly, covers every site you have.</p>
           <div className="indie-cta">
-            <a className="btn btn-primary" href="/pricing">Go Premium <span className="arw">→</span></a>
-            <a className="btn btn-secondary" href="https://buy.stripe.com/8wM9BeckD0vKfLi6ox">Become a supporter</a>
+            <a className="btn btn-primary" href="/pricing">See plans <span className="arw">→</span></a>
           </div>
           <p className="indie-more">More about us on <a href="/about">About</a>, and what we believe on <a href="/blog/cms-is-over">The CMS is over</a>.</p>
         </div>
