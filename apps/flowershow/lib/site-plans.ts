@@ -1,4 +1,5 @@
 import type {
+  AccountPlan,
   Plan,
   PlanSource,
   Prisma,
@@ -295,4 +296,25 @@ export async function reconcileOnDashboardVisit(userId: string): Promise<void> {
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/**
+ * The account plan that covers this user's sites, if any: a covering paid
+ * plan first (so it is the one shown and managed), then a granted one.
+ */
+export async function getCoveringAccountPlan(
+  userId: string,
+): Promise<AccountPlan | null> {
+  const [account, user] = await Promise.all([
+    prisma.accountSubscription.findUnique({
+      where: { userId },
+      select: { plan: true, status: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { accountPlanGrant: true },
+    }),
+  ]);
+  if (account && isCoveringAccountStatus(account.status)) return account.plan;
+  return user?.accountPlanGrant ?? null;
 }

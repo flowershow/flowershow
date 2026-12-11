@@ -41,6 +41,7 @@ import {
   type AccountPlanInput,
   computeSitePlans,
   downgradeSiteToFree,
+  getCoveringAccountPlan,
   reconcileAfterSiteChange,
   reconcileOnDashboardVisit,
   reconcileUserSitePlans,
@@ -652,5 +653,39 @@ describe('reconcileOnDashboardVisit', () => {
       17,
       expect.objectContaining({ userId: 'user-1' }),
     );
+  });
+});
+
+describe('getCoveringAccountPlan', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('is a covering paid plan before a grant', async () => {
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
+      plan: 'ULTRA',
+      status: 'active',
+    } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: 'UNLIMITED',
+    } as any);
+    expect(await getCoveringAccountPlan('user-1')).toBe('ULTRA');
+  });
+
+  it('is the grant when the paid plan has lapsed', async () => {
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
+      plan: 'ULTRA',
+      status: 'canceled',
+    } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: 'UNLIMITED',
+    } as any);
+    expect(await getCoveringAccountPlan('user-1')).toBe('UNLIMITED');
+  });
+
+  it('is null with neither', async () => {
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: null,
+    } as any);
+    expect(await getCoveringAccountPlan('user-1')).toBeNull();
   });
 });
