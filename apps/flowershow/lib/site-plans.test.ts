@@ -235,7 +235,7 @@ describe('reconcileUserSitePlans', () => {
     expect(changed.map((t) => t.id).sort()).toEqual(['acc', 'sub']);
   });
 
-  it('reads and writes under the account row lock, removing domains after commit', async () => {
+  it('reads and writes under the user row lock, removing domains after commit', async () => {
     const order: string[] = [];
     vi.mocked(prisma.$transaction).mockImplementation((async (fn: any) => {
       order.push('begin');
@@ -284,7 +284,7 @@ describe('reconcileUserSitePlans', () => {
       (
         vi.mocked(prisma.$queryRaw).mock.calls[0]![0] as unknown as string[]
       ).join(''),
-    ).toMatch(/"AccountSubscription" WHERE user_id = .* FOR UPDATE/);
+    ).toMatch(/"User" WHERE id = .* FOR UPDATE/);
     vi.mocked(prisma.$transaction).mockImplementation((async (fn: any) =>
       fn(prisma)) as any);
   });
@@ -609,6 +609,20 @@ describe('reconcileOnDashboardVisit', () => {
       where: { id: 'a', plan: 'FREE', planSource: null },
       data: { plan: 'PREMIUM', planSource: 'ACCOUNT' },
     });
+  });
+
+  it('leaves a covering paid plan to its webhooks', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: null,
+    } as any);
+    vi.mocked(prisma.site.count).mockResolvedValue(3);
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
+      status: 'active',
+    } as any);
+
+    await reconcileOnDashboardVisit('user-1');
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('downgrades account-covered sites once the grant is removed', async () => {

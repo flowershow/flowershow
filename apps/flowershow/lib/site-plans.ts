@@ -145,7 +145,7 @@ async function removeDowngradedDomain(
  * winner's reconcile, or the admin, decides that site). PREMIUM to FREE goes
  * through the same conditional write as downgradeSiteToFree.
  *
- * The read and the writes run in one transaction holding the account row lock,
+ * The read and the writes run in one transaction holding the user row lock,
  * so concurrent reconciles for one user run one at a time. Vercel domains are
  * removed after commit.
  */
@@ -155,7 +155,9 @@ export async function reconcileUserSitePlans(
   const removedDomains: { siteId: string; domain: string }[] = [];
   const changed = await prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "AccountSubscription" WHERE user_id = ${userId} FOR UPDATE`;
+      // The user row always exists, unlike the account subscription (a
+      // granted plan has none).
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
       return reconcileLocked(tx, userId, removedDomains);
     },
     { timeout: 15_000 },
@@ -268,14 +270,24 @@ export async function reconcileAfterSiteChange(
  */
 export async function reconcileOnDashboardVisit(userId: string): Promise<void> {
   try {
-    const [user, accountSites] = await Promise.all([
+    const [user, subscription, accountSites] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: { accountPlanGrant: true },
       }),
-      prisma.site.count({ where: { userId, planSource: 'ACCOUNT' } }),
+      prisma.accountSubscription.findUnique({
+        where: { userId },
+        select: { status: true },
+      }),
+      prisma.site.count({
+        where: { userId, planSource: 'ACCOUNT', isTemporary: false },
+      }),
     ]);
-    if (!user?.accountPlanGrant && accountSites === 0) return;
+    if (!user?.accountPlanGrant) {
+      // Nothing granted to remove, or a paid plan whose webhooks keep sites right.
+      if (accountSites === 0) return;
+      if (subscription && isCoveringAccountStatus(subscription.status)) return;
+    }
     await reconcileUserSitePlans(userId);
   } catch (error) {
     log('Site plan reconcile on dashboard visit failed', SeverityNumber.ERROR, {

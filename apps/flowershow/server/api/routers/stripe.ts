@@ -521,11 +521,13 @@ export const stripeRouter = createTRPCRouter({
       ]);
       return {
         planSource: site.planSource,
+        // A covering paid plan first, as on the Billing page.
         accountPlan:
-          user?.accountPlanGrant ??
           (account && isCoveringAccountStatus(account.status)
             ? account.plan
-            : null),
+            : null) ??
+          user?.accountPlanGrant ??
+          null,
       };
     }),
 

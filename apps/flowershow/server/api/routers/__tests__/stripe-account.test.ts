@@ -451,6 +451,19 @@ describe('stripe.getSiteBillingStatus', () => {
     expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'UNLIMITED' });
   });
 
+  it('names a covering paid plan over a grant', async () => {
+    const db = makeDb({
+      site: siteRow(),
+      accountSubscription: { plan: 'ULTRA', status: 'active' },
+      accountPlanGrant: 'UNLIMITED',
+    });
+    const result = await createCaller(
+      db,
+      'owner-1',
+    ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
+    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'ULTRA' });
+  });
+
   it('denies a stranger', async () => {
     await expect(
       createCaller(dbFor(siteRow()), 'stranger').stripe.getSiteBillingStatus({
