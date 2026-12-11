@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { planLine } from './plan-line';
+
+const free = { plan: 'FREE' as const };
+const premium = { plan: 'PREMIUM' as const };
+
+describe('planLine', () => {
+  it('thanks a Free user and points to pricing', () => {
+    expect(planLine(null, [free, free])).toEqual({
+      text: 'Free plan · thanks for using Flowershow',
+      cta: {
+        label: 'Upgrade for your own domain',
+        href: 'https://flowershow.app/pricing',
+      },
+    });
+  });
+
+  it('counts Premium sites and suggests Unlimited', () => {
+    expect(planLine(null, [premium, premium, free])).toMatchObject({
+      text: 'Premium on 2 of 3 sites',
+      cta: { label: 'Unlimited covers every site', href: '/settings/billing' },
+    });
+  });
+
+  it('says every site when all are Premium', () => {
+    expect(planLine(null, [premium, premium]).text).toBe(
+      'Premium on all 2 sites',
+    );
+    expect(planLine(null, [premium]).text).toBe('Premium on your site');
+  });
+
+  it('names the account plan', () => {
+    expect(planLine('UNLIMITED', [premium, premium, premium])).toEqual({
+      text: 'Unlimited · all 3 sites on Premium',
+      cta: { label: 'Billing', href: '/settings/billing' },
+    });
+    expect(planLine('ULTRA', [premium]).text).toBe(
+      'Ultra · your site is on Premium',
+    );
+  });
+});
