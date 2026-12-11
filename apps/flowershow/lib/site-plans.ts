@@ -183,10 +183,18 @@ async function reconcileLocked(
       subscription: { select: { status: true } },
     },
   });
-  const account = await tx.accountSubscription.findUnique({
+  const subscription = await tx.accountSubscription.findUnique({
     where: { userId },
     select: { status: true },
   });
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { accountPlanGrant: true },
+  });
+  // A plan granted by hand covers like a live subscription, whatever Stripe says.
+  const account: AccountPlanInput = user?.accountPlanGrant
+    ? { status: 'active' }
+    : subscription;
 
   const targets = computeSitePlans(
     sites.map((s) => ({
@@ -232,16 +240,46 @@ export async function reconcileAfterSiteChange(
   siteId: string,
 ): Promise<void> {
   try {
-    const account = await prisma.accountSubscription.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
-    if (!account) return;
+    const [account, user] = await Promise.all([
+      prisma.accountSubscription.findUnique({
+        where: { userId },
+        select: { id: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { accountPlanGrant: true },
+      }),
+    ]);
+    if (!account && !user?.accountPlanGrant) return;
     await reconcileUserSitePlans(userId);
   } catch (error) {
     log('Site plan reconcile after site change failed', SeverityNumber.ERROR, {
       userId,
       siteId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * A granted plan is set by hand in the DB, so no webhook fires: apply a grant,
+ * or its removal, when the owner next opens the dashboard. One cheap read when
+ * there is nothing to do. Never throws, so the dashboard always renders.
+ */
+export async function reconcileOnDashboardVisit(userId: string): Promise<void> {
+  try {
+    const [user, accountSites] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { accountPlanGrant: true },
+      }),
+      prisma.site.count({ where: { userId, planSource: 'ACCOUNT' } }),
+    ]);
+    if (!user?.accountPlanGrant && accountSites === 0) return;
+    await reconcileUserSitePlans(userId);
+  } catch (error) {
+    log('Site plan reconcile on dashboard visit failed', SeverityNumber.ERROR, {
+      userId,
       error: error instanceof Error ? error.message : String(error),
     });
   }

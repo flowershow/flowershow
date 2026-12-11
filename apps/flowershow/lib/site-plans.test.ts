@@ -7,8 +7,14 @@ vi.mock('@/env.mjs', () => ({
 vi.mock('@/server/db', () => {
   const db: any = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    site: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+    site: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+      count: vi.fn(),
+    },
     accountSubscription: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { default: db };
@@ -36,6 +42,7 @@ import {
   computeSitePlans,
   downgradeSiteToFree,
   reconcileAfterSiteChange,
+  reconcileOnDashboardVisit,
   reconcileUserSitePlans,
   type SitePlanInput,
   type SitePlanTarget,
@@ -187,6 +194,7 @@ describe('reconcileUserSitePlans', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
     vi.mocked(prisma.site.update).mockResolvedValue({} as any);
     vi.mocked(getSiteStorageBytes).mockResolvedValue(0);
   });
@@ -351,6 +359,38 @@ describe('reconcileUserSitePlans', () => {
     });
     expect(changed).toEqual([premiumAccount('a'), premiumAccount('b')]);
   });
+
+  it('a granted plan covers every non-manual site without a subscription', async () => {
+    vi.mocked(prisma.site.findMany).mockResolvedValue([
+      dbSite('a'),
+      dbSite('c', { plan: 'PREMIUM', planSource: 'MANUAL' }),
+    ] as any);
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: 'UNLIMITED',
+    } as any);
+
+    const { changed } = await reconcileUserSitePlans('user-1');
+
+    expect(changed).toEqual([premiumAccount('a')]);
+  });
+
+  it('a granted plan wins over a lapsed subscription', async () => {
+    vi.mocked(prisma.site.findMany).mockResolvedValue([
+      dbSite('acc', { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
+    ] as any);
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
+      status: 'canceled',
+    } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: 'UNLIMITED',
+    } as any);
+
+    const { changed } = await reconcileUserSitePlans('user-1');
+
+    expect(changed).toEqual([]);
+    expect(prisma.site.updateMany).not.toHaveBeenCalled();
+  });
 });
 
 describe('downgradeSiteToFree', () => {
@@ -359,6 +399,7 @@ describe('downgradeSiteToFree', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
     vi.mocked(getSiteStorageBytes).mockResolvedValue(0);
   });
 
@@ -463,6 +504,7 @@ describe('reconcileAfterSiteChange', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
   });
 
   it('puts a new site on the account plan', async () => {
@@ -501,6 +543,21 @@ describe('reconcileAfterSiteChange', () => {
     expect(prisma.site.updateMany).not.toHaveBeenCalled();
   });
 
+  it('puts a new site on a granted plan without a subscription', async () => {
+    vi.mocked(prisma.site.findMany).mockResolvedValue([dbSite('new')] as any);
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: 'UNLIMITED',
+    } as any);
+
+    await reconcileAfterSiteChange('user-1', 'new');
+
+    expect(prisma.site.updateMany).toHaveBeenCalledWith({
+      where: { id: 'new', plan: 'FREE', planSource: null },
+      data: { plan: 'PREMIUM', planSource: 'ACCOUNT' },
+    });
+  });
+
   it('logs and swallows reconciler errors', async () => {
     vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue({
       status: 'active',
@@ -514,6 +571,72 @@ describe('reconcileAfterSiteChange', () => {
       expect.any(String),
       17,
       expect.objectContaining({ userId: 'user-1', siteId: 'new' }),
+    );
+  });
+});
+
+describe('reconcileOnDashboardVisit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 } as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    vi.mocked(getSiteStorageBytes).mockResolvedValue(0);
+  });
+
+  it('does nothing without a grant or account-covered sites', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: null,
+    } as any);
+    vi.mocked(prisma.site.count).mockResolvedValue(0);
+
+    await reconcileOnDashboardVisit('user-1');
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.site.findMany).not.toHaveBeenCalled();
+  });
+
+  it('applies a grant set in the DB', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: 'UNLIMITED',
+    } as any);
+    vi.mocked(prisma.site.count).mockResolvedValue(0);
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.site.findMany).mockResolvedValue([dbSite('a')] as any);
+
+    await reconcileOnDashboardVisit('user-1');
+
+    expect(prisma.site.updateMany).toHaveBeenCalledWith({
+      where: { id: 'a', plan: 'FREE', planSource: null },
+      data: { plan: 'PREMIUM', planSource: 'ACCOUNT' },
+    });
+  });
+
+  it('downgrades account-covered sites once the grant is removed', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      accountPlanGrant: null,
+    } as any);
+    vi.mocked(prisma.site.count).mockResolvedValue(1);
+    vi.mocked(prisma.accountSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.site.findMany).mockResolvedValue([
+      dbSite('acc', { plan: 'PREMIUM', planSource: 'ACCOUNT' }),
+    ] as any);
+
+    await reconcileOnDashboardVisit('user-1');
+
+    expect(prisma.site.updateMany).toHaveBeenCalledWith({
+      where: { id: 'acc', plan: 'PREMIUM', planSource: 'ACCOUNT' },
+      data: expect.objectContaining({ plan: 'FREE', planSource: null }),
+    });
+  });
+
+  it('logs and swallows errors', async () => {
+    vi.mocked(prisma.user.findUnique).mockRejectedValue(new Error('db down'));
+
+    await expect(reconcileOnDashboardVisit('user-1')).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith(
+      expect.any(String),
+      17,
+      expect.objectContaining({ userId: 'user-1' }),
     );
   });
 });

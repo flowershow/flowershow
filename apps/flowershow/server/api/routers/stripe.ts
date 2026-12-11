@@ -277,10 +277,21 @@ export const stripeRouter = createTRPCRouter({
 
       const user = await ctx.db.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, stripeCustomerId: true },
+        select: {
+          id: true,
+          email: true,
+          stripeCustomerId: true,
+          accountPlanGrant: true,
+        },
       });
       if (!user) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
+      }
+      if (user.accountPlanGrant) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Your account already has a plan.',
+        });
       }
 
       const customer = await getOrCreateStripeCustomer(user);
@@ -316,7 +327,7 @@ export const stripeRouter = createTRPCRouter({
       ctx.db.accountSubscription.findUnique({ where: { userId } }),
       ctx.db.user.findUnique({
         where: { id: userId },
-        select: { stripeCustomerId: true },
+        select: { stripeCustomerId: true, accountPlanGrant: true },
       }),
       ctx.db.site.count({ where: { userId, isTemporary: false } }),
     ]);
@@ -351,15 +362,20 @@ export const stripeRouter = createTRPCRouter({
         })(),
       ]);
 
+    // Same predicate checkout uses: a lapsed plan is bought again, not managed.
+    const paidLive = !!account && isLiveSiteStatus(account.status);
+    // A plan granted by hand has nothing in Stripe to show or manage. A live
+    // paid plan wins, so its owner can still manage or cancel it.
+    const grant = paidLive ? null : (user?.accountPlanGrant ?? null);
     return {
       enabled: accountPlansEnabled(),
-      plan: account?.plan ?? null,
-      interval: account?.interval ?? null,
-      status: account?.status ?? null,
-      // Same predicate checkout uses: a lapsed plan is bought again, not managed.
-      live: !!account && isLiveSiteStatus(account.status),
-      cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
-      currentPeriodEnd: account?.currentPeriodEnd ?? null,
+      plan: grant ?? account?.plan ?? null,
+      granted: grant !== null,
+      interval: grant ? null : (account?.interval ?? null),
+      status: grant ? ('active' as const) : (account?.status ?? null),
+      live: paidLive || grant !== null,
+      cancelAtPeriodEnd: grant ? false : (account?.cancelAtPeriodEnd ?? false),
+      currentPeriodEnd: grant ? null : (account?.currentPeriodEnd ?? null),
       visitAllowance: ACCOUNT_PLAN_VISIT_ALLOWANCE,
       creditBalanceCents,
       prices: {
@@ -493,16 +509,23 @@ export const stripeRouter = createTRPCRouter({
       }
       if (!isSiteOwner(userId, site)) return null;
 
-      const account = await ctx.db.accountSubscription.findUnique({
-        where: { userId },
-        select: { plan: true, status: true },
-      });
+      const [account, user] = await Promise.all([
+        ctx.db.accountSubscription.findUnique({
+          where: { userId },
+          select: { plan: true, status: true },
+        }),
+        ctx.db.user.findUnique({
+          where: { id: userId },
+          select: { accountPlanGrant: true },
+        }),
+      ]);
       return {
         planSource: site.planSource,
         accountPlan:
-          account && isCoveringAccountStatus(account.status)
+          user?.accountPlanGrant ??
+          (account && isCoveringAccountStatus(account.status)
             ? account.plan
-            : null,
+            : null),
       };
     }),
 
