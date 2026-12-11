@@ -212,6 +212,11 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
                 data.siteCount === 1 ? 'site' : 'sites'
               } on Premium`}
             </p>
+            {data.granted && (
+              <p className="text-sm text-stone-500 dark:text-zinc-400">
+                Given to you by Flowershow, free of charge.
+              </p>
+            )}
             {creditLine}
             {data.cancelAtPeriodEnd && data.currentPeriodEnd && (
               <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
@@ -222,7 +227,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
         )}
       </div>
 
-      {plan && (
+      {plan && !data.granted && (
         <div className="flex flex-col items-center justify-center space-y-4 rounded-b-lg border-t border-stone-200 bg-stone-50 px-5 py-3 dark:border-zinc-700 dark:bg-zinc-950 sm:flex-row sm:justify-between sm:space-x-4 sm:space-y-0 sm:px-10">
           <p className="w-full text-sm text-stone-500 dark:text-zinc-400">
             Manage your subscription and payment method.

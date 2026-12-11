@@ -42,6 +42,7 @@ model User {
   publishes           Publish[]
   stripeCustomerId    String?              @unique @map("stripe_customer_id") // account-level Stripe customer
   accountSubscription AccountSubscription?
+  accountPlanGrant    AccountPlan?         @map("account_plan_grant") // account plan given by hand in the DB, no Stripe; applied on the owner's next dashboard visit
 }
 
 model Subscription {

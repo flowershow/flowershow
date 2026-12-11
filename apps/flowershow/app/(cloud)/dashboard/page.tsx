@@ -11,6 +11,7 @@ import {
   loadBlobCountsBySite,
 } from '@/lib/site-analytics/people-by-site';
 import { roleAllows } from '@/lib/site-authz';
+import { reconcileOnDashboardVisit } from '@/lib/site-plans';
 import type { DashboardSite } from '@/server/api/routers/user';
 import { getSession } from '@/server/auth';
 import { api } from '@/trpc/server';
@@ -57,6 +58,8 @@ export default async function AllSites() {
     redirect('/login');
   }
 
+  // Before loading sites, so a plan granted in the DB shows on this visit.
+  await reconcileOnDashboardVisit(session.user.id);
   const sites = await api.user.getSites.query({});
   const owned = sites.filter((s) => s.role === 'owner');
   const shared = sites.filter((s) => s.role !== 'owner');

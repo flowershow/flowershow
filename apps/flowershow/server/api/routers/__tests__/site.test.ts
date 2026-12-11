@@ -24,6 +24,7 @@ vi.mock('@/server/db', () => {
       update: vi.fn(),
     },
     accountSubscription: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { db: {}, default: db };

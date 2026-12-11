@@ -49,6 +49,7 @@ const prices = {
 const base: AccountPlanData = {
   enabled: true,
   plan: null,
+  granted: false,
   interval: null,
   status: null,
   live: false,
@@ -227,6 +228,31 @@ describe('AccountBilling with a plan', () => {
     expect(screen.getByText(/Ends on March 5, 2027/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manage billing' }));
     expect(portalMutate).toHaveBeenCalled();
+  });
+
+  it('shows a granted plan with nothing to manage', () => {
+    render(
+      <AccountBilling
+        data={{
+          ...ultra,
+          plan: 'UNLIMITED',
+          granted: true,
+          interval: null,
+          currentPeriodEnd: null,
+          siteCount: 3,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText('Unlimited: all 3 sites on Premium'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Given to you by Flowershow/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Manage billing' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Choose/ }),
+    ).not.toBeInTheDocument();
   });
 });
 
