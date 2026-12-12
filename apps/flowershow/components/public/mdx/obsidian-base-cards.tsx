@@ -8,9 +8,10 @@ import {
   CardContent,
   Typography,
 } from '@mui/material';
-import Image from '@/components/public/site-image';
 import Link from 'next/link';
 import React from 'react';
+import { autolinkText } from '@/components/public/mdx/autolink-text';
+import Image from '@/components/public/site-image';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { extractWikiLinkTarget } from '@/lib/utils';
 
@@ -172,7 +173,7 @@ export const ObsidianBaseCards: React.FC<ObsidianBaseCardsProps> = (props) => {
         </Link>
       );
     } else {
-      displayValue = String(value);
+      displayValue = autolinkText(String(value));
     }
 
     // Other fields are displayed as metadata
@@ -245,6 +246,18 @@ export const ObsidianBaseCards: React.FC<ObsidianBaseCardsProps> = (props) => {
           const isHexColor = image?.startsWith('#') && image.length === 7;
           // Prioritize images in the first 6 cards (likely above the fold)
           const isPriorityImage = index < 6;
+          const titleField = order[0];
+          const titleNode = titleField
+            ? renderFieldValue(row, titleField, 0)
+            : null;
+          const metadataNodes = order
+            .slice(1)
+            .map((field, fieldIndex) =>
+              renderFieldValue(row, field, fieldIndex + 1),
+            )
+            .filter((node) => node !== null);
+          const hasMetadata = metadataNodes.length > 0;
+          const hasCardActionBody = Boolean(image) || titleNode !== null;
 
           return (
             <Card
@@ -256,46 +269,67 @@ export const ObsidianBaseCards: React.FC<ObsidianBaseCardsProps> = (props) => {
                 border: '1px solid #ebebeb',
               }}
             >
-              <CardActionArea
-                component={Link}
-                href={linkUrl}
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'stretch',
-                  flexGrow: 1,
-                }}
-              >
-                {image && (
-                  <Box
-                    sx={{
-                      position: 'relative',
-                      width: '100%',
-                      aspectRatio: `1 / ${imageAspectRatio}`,
-                      bgcolor: isHexColor ? image : 'grey.100',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {!isHexColor && (
-                      <Image
-                        src={image}
-                        alt={getFieldValue(row, 'file.name')}
-                        fill
-                        sizes={cardImageSizes(cardSize)}
-                        fetchPriority={isPriorityImage ? 'high' : 'auto'}
-                        style={{
-                          objectFit: imageFit,
-                        }}
-                      />
-                    )}
-                  </Box>
-                )}
-                <CardContent sx={{ flexGrow: 1, p: 2 }}>
-                  {order.map((field, fieldIndex) =>
-                    renderFieldValue(row, field, fieldIndex),
+              {hasCardActionBody && (
+                <CardActionArea
+                  component={Link}
+                  href={linkUrl}
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    justifyContent: 'flex-start',
+                    flexGrow: hasMetadata ? undefined : 1,
+                  }}
+                >
+                  {image && (
+                    <Box
+                      sx={{
+                        position: 'relative',
+                        width: '100%',
+                        aspectRatio: `1 / ${imageAspectRatio}`,
+                        bgcolor: isHexColor ? image : 'grey.100',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {!isHexColor && (
+                        <Image
+                          src={image}
+                          alt={getFieldValue(row, 'file.name')}
+                          fill
+                          sizes={cardImageSizes(cardSize)}
+                          fetchPriority={isPriorityImage ? 'high' : 'auto'}
+                          style={{
+                            objectFit: imageFit,
+                          }}
+                        />
+                      )}
+                    </Box>
                   )}
+                  {titleNode && (
+                    <CardContent
+                      sx={{
+                        p: 2,
+                        pb: hasMetadata ? 0 : undefined,
+                        flexGrow: hasMetadata ? undefined : 1,
+                      }}
+                    >
+                      {titleNode}
+                    </CardContent>
+                  )}
+                </CardActionArea>
+              )}
+              {hasMetadata && (
+                <CardContent
+                  sx={{
+                    flexGrow: 1,
+                    px: 2,
+                    pt: titleNode ? 0 : 2,
+                    '&:last-child': { pb: 2 },
+                  }}
+                >
+                  {metadataNodes}
                 </CardContent>
-              </CardActionArea>
+              )}
             </Card>
           );
         })}

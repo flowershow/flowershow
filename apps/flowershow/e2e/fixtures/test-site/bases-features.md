@@ -101,3 +101,50 @@ views:
     order:
       - file.name
 ```
+
+## Autolink URLs and emails
+
+### Table view
+
+```base
+filters:
+  and:
+    - file.name == "dune"
+views:
+  - type: table
+    name: "Book links table"
+    order:
+      - file.name
+      - website
+      - notes
+```
+
+### Cards view
+
+```base
+filters:
+  and:
+    - file.name == "dune"
+views:
+  - type: cards
+    name: "Book links cards"
+    order:
+      - file.name
+      - website
+      - notes
+```
+
+### List view
+
+```base
+filters:
+  and:
+    - file.name == "dune"
+views:
+  - type: list
+    name: "Book links list"
+    order:
+      - file.name
+      - website
+      - notes
+```
