@@ -33,6 +33,8 @@ const MINI_WIDTH = 240;
 const MINI_HEIGHT = 180;
 const FULL_WIDTH = 900;
 const FULL_HEIGHT = 700;
+const MODAL_HEADER_ALLOWANCE = 48;
+const MIN_MODAL_HEIGHT = 240;
 
 const NODE_COLOR_DEFAULT = '#94a3b8';
 const NODE_COLOR_CURRENT = '#f97316';
@@ -122,6 +124,12 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
   const highlightedNodeIdsRef = useRef<Set<string> | null>(null);
   const hoveredNodeIdRef = useRef<string | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const miniContainerRef = useRef<HTMLDivElement>(null);
+  const [miniWidth, setMiniWidth] = useState(MINI_WIDTH);
+  const [viewportSize, setViewportSize] = useState({
+    width: FULL_WIDTH,
+    height: FULL_HEIGHT,
+  });
   const miniLinkCountsRef = useRef<Map<string, number>>(new Map());
   const modalLinkCountsRef = useRef<Map<string, number>>(new Map());
 
@@ -341,6 +349,42 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
     }
   }, [modalOpen]);
 
+  useEffect(() => {
+    if (isLoading || error || !data) return;
+    const el = miniContainerRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      if (el.clientWidth > 0) setMiniWidth(el.clientWidth);
+    };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isLoading, error, data]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const updateViewport = () => {
+      setViewportSize({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+    updateViewport();
+    window.addEventListener('resize', updateViewport);
+    return () => window.removeEventListener('resize', updateViewport);
+  }, [modalOpen]);
+
+  const modalWidth = Math.min(FULL_WIDTH, Math.floor(viewportSize.width * 0.9));
+  const modalHeight = Math.min(
+    FULL_HEIGHT,
+    Math.max(
+      MIN_MODAL_HEIGHT,
+      Math.floor(viewportSize.height * 0.85) - MODAL_HEADER_ALLOWANCE,
+    ),
+  );
+
   const handleDialogClick = useCallback(
     (e: React.MouseEvent<HTMLDialogElement>) => {
       if (e.target === dialogRef.current) setModalOpen(false);
@@ -356,10 +400,10 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
 
   return (
     <>
-      <div className="graph-mini-panel">
+      <div ref={miniContainerRef} className="graph-mini-panel">
         <ForceGraph2D
           graphData={graphData}
-          width={MINI_WIDTH}
+          width={miniWidth}
           height={MINI_HEIGHT}
           nodeId="id"
           nodeColor={nodeColor}
@@ -419,8 +463,8 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
           {modalOpen && (
             <ForceGraph2D
               graphData={activeGraphData}
-              width={FULL_WIDTH}
-              height={FULL_HEIGHT}
+              width={modalWidth}
+              height={modalHeight}
               nodeId="id"
               nodeColor={nodeColor}
               nodeCanvasObject={paintFullLabel}
@@ -435,5 +479,30 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
         </div>
       </dialog>
     </>
+  );
+}
+
+/**
+ * Collapsible knowledge graph block shown inside the main column below 1280px,
+ * where `.layout-inner-right` is hidden. Mounts `GraphMiniPanel` only once
+ * opened so collapsed views avoid hidden-canvas layout and simulation work.
+ */
+export function GraphInline({ siteId, currentBlobId }: Props) {
+  const [hasOpened, setHasOpened] = useState(false);
+
+  return (
+    <details
+      className="graph-inline"
+      onToggle={(e) => {
+        if (e.currentTarget.open) setHasOpened(true);
+      }}
+    >
+      <summary>Knowledge graph</summary>
+      <div className="graph-inline__content">
+        {hasOpened && (
+          <GraphMiniPanel siteId={siteId} currentBlobId={currentBlobId} />
+        )}
+      </div>
+    </details>
   );
 }

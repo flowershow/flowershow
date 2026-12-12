@@ -5050,8 +5050,15 @@
     transition: opacity 0.15s;
   }
 
-  .graph-mini-panel:hover .graph-mini-panel__actions {
+  .graph-mini-panel:hover .graph-mini-panel__actions,
+  .graph-mini-panel:focus-within .graph-mini-panel__actions {
     opacity: 1;
+  }
+
+  @media (hover: none) {
+    .graph-mini-panel__actions {
+      opacity: 1;
+    }
   }
 
   .graph-mini-panel__action-btn {
@@ -5085,6 +5092,35 @@
     text-align: center;
     padding: 0.25rem 0 0.5rem;
     margin: 0;
+  }
+
+  /* Collapsible graph block inside the main column below 1280px, matching .toc-inline. */
+  .graph-inline {
+    margin-top: 1.5rem;
+    border: 1px solid var(--color-foreground-100);
+    border-radius: var(--radius);
+    padding: 0.5rem 1rem;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-tight);
+
+    summary {
+      cursor: pointer;
+      font-weight: var(--font-weight-medium);
+    }
+
+    &[open] .graph-inline__content {
+      margin-top: 0.75rem;
+    }
+
+    &[open] .graph-mini-panel,
+    &[open] .graph-mini-panel--loading {
+      margin-bottom: 0;
+    }
+
+    @media (min-width: 1280px) {
+      display: none;
+    }
   }
 
   .graph-modal {
