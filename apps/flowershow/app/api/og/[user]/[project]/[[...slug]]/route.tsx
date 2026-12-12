@@ -77,12 +77,20 @@ export async function GET(
   const images = isProtected
     ? { pageImage: null, siteImage: null }
     : await loadCardImages({ siteId: site.id, siteUrl, blob, siteConfig });
+  // Fonts and colours from the site's custom.css, as page metadata reads them.
+  const customStyle = isProtected
+    ? null
+    : await api.site.getCustomStylesheet
+        .query({ siteId: site.id })
+        .then((s) => s?.card ?? null)
+        .catch(() => null);
   const inputs = toCardInputs({
     site,
     siteConfig,
     blob,
     slug: isProtected ? '/' : decodedSlug,
     ...images,
+    customStyle,
   });
   const siteInputs = { ...inputs, image: null, page: null };
   const domain = cardDomain(siteUrl);

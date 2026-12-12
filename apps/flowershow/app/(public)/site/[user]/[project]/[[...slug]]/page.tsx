@@ -303,6 +303,15 @@ export async function generateMetadata(props: {
       ? await loadCardImages({ siteId: site.id, siteUrl, blob, siteConfig })
       : { pageImage: null, siteImage: null };
 
+  // The card's fonts and colours (custom.css), read as the /_og route does.
+  const customStyle =
+    cardsEnabled && !isRestricted(site.privacyMode)
+      ? await api.site.getCustomStylesheet
+          .query({ siteId: site.id })
+          .then((s) => s?.card ?? null)
+          .catch(() => null)
+      : null;
+
   const image = resolvePageSocialImage({
     cardsEnabled,
     isPremium: isFeatureEnabled(Feature.NoBranding, site),
@@ -314,6 +323,7 @@ export async function generateMetadata(props: {
     slug,
     legacyThumbnail: config.thumbnail,
     ...cardImages,
+    customStyle,
   });
 
   return {

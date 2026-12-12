@@ -27,7 +27,7 @@ Aim for 150–160 characters for optimal display in search results.
 
 ## Social preview cards
 
-Every page gets its own preview card when its link is shared in Slack, X, LinkedIn, WhatsApp or iMessage. The card shows the page title, its section (the top-level folder, such as "Blog" or "Docs") and your site name and logo.
+Every page gets its own preview card when its link is shared in Slack, X, LinkedIn, WhatsApp or iMessage. The card shows the page title, its description, its section (the top-level folder, such as "Blog" or "Docs") and your site name and logo, in your site's own font and colours.
 
 ![[changelog-picture-preview-cards.webp]]
 
@@ -35,7 +35,14 @@ Which card a page gets:
 
 1. **The page has an `image`:** the picture fills the left of the card, with the title on the right.
 2. **No page image, but the site has one:** the site image takes its place, so every page still gets a picture card with its own title.
-3. **No image at all:** the title, centred, with your site name below it.
+3. **No image at all:** the title and description, centred, with your site name below them.
+
+What goes on the card:
+
+- **Description:** the page's `description` appears under the title in smaller type, up to three lines. A page without one shows its opening sentence, or your site's default description.
+- **Home page:** the card shows the home page's own title, with your site name below it. If the home page has no title of its own (or it is just "Home"), the card shows your site name.
+- **Your font:** if your [[custom-styles|`custom.css`]] or theme sets `--font-heading` or `--font-body` to a font it loads from Google Fonts, the card uses it: the heading font for the title, the body font for everything else. Other fonts (self-hosted files, system fonts) can't be loaded for the card, which then keeps its built-in serif and sans.
+- **Your colours:** the card takes its background, text and accent colours from `--color-l-background`, `--color-l-foreground` and `--color-l-accent` in your `custom.css` or theme (the `--color-d-…` ones if your site's default mode is dark). Set them as hex colours, such as `#101418`. A site that sets neither keeps the default cream card.
 
 - **Images already made for sharing** (about 1200×630, at least 1000 pixels wide, stored in your site) are used as they are, not put inside a card. On the home page, the site image is used as it is too, as is one uploaded in the dashboard.
 - **Small images** (under 400 pixels on a side), SVGs and images that can't be loaded are skipped, so the page falls back to the next card.
@@ -84,6 +91,19 @@ image: /assets/docker-guide-cover.jpg
 ---
 ```
 
+### Image position
+
+The picture is cropped to fill a tall column on the left of the card, keeping its centre. If that cuts off the part you care about, set `imagePosition` to say which part to keep. It reads like CSS `object-position`: keywords (`left`, `right`, `top`, `bottom`, `center`) or percentages across and down.
+
+```markdown
+---
+image: /assets/fresco.jpg
+imagePosition: left bottom
+---
+```
+
+`imagePosition: 30% 70%` keeps the area 30% across and 70% down. Set `imagePosition` in `config.json` to position your site-wide `image` on every page that doesn't set its own.
+
 To use your own finished share image instead of a card, make it about 1200×630 pixels and put it in your site (not an external URL: Flowershow only knows the size of images in your site).
 
 ## Using config.json
@@ -94,13 +114,15 @@ If you want to version-control your configuration, or have your editor's AI agen
 {
   "siteName": "My Site Name",
   "description": "Default site description.",
-  "image": "/assets/default-social.jpg"
+  "image": "/assets/default-social.jpg",
+  "imagePosition": "left bottom"
 }
 ```
 
 - `siteName`: Your site's name, appended as a suffix to every page title. Overrides the name set in the dashboard; defaults to your project name.
 - `description`: Fallback description for pages with no frontmatter description
 - `image`: Path to the default social image (relative to site root) or an external URL, shown in the preview card of pages without their own `image`
+- `imagePosition`: Which part of that image the card keeps when it crops it, such as `"left bottom"` or `"30% 70%"`. Default: the centre
 
 > [!note]
 > `title` is still accepted as a deprecated alias for `siteName`. Existing configs keep working, but new sites should use `siteName`.

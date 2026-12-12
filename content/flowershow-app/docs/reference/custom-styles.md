@@ -148,6 +148,8 @@ Shape, padding and font are not variables. Style them with the `.tag-pill` class
 }
 ```
 
+A font loaded from Google Fonts is also used on your pages' [[seo-social-metadata#Social preview cards|social preview cards]], along with your background, text and accent colours.
+
 #### Fonts and other files referenced from custom.css
 
 - **Paths resolve from your site root.** Every page loads `custom.css` as a stylesheet from `/custom.css`, so `url()` paths resolve against your site root, not the page's URL. `url('/fonts/Brand.woff2')` and `url('fonts/Brand.woff2')` both point to the `fonts` folder at your site root, on every page. We recommend starting paths with `/` because it's clearer.

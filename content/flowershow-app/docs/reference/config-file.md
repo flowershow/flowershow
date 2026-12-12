@@ -58,6 +58,19 @@ Path (relative to your content root) or external URL for the default social shar
 
 ---
 
+### `imagePosition`
+
+**Type:** `string`  
+**Default:** `"center"`
+
+Which part of the site `image` a social preview card keeps when it crops the picture to its column. Reads like CSS `object-position`: keywords (`"left bottom"`, `"top"`) or percentages across and down (`"30% 70%"`). A page can set its own `imagePosition` in frontmatter. [[seo-social-metadata#Image position|Learn more →]]
+
+```json
+"imagePosition": "left bottom"
+```
+
+---
+
 ### `logo`
 
 **Type:** `string`  

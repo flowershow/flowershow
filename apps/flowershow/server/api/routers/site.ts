@@ -46,6 +46,7 @@ import {
   customCssVersion,
   usesGoogleFonts,
 } from '@/lib/custom-css';
+import { parseCardStyle } from '@/lib/social-card-style';
 import {
   addDomainToVercel,
   getDomainVariant,
@@ -1108,9 +1109,11 @@ export const siteRouter = createTRPCRouter({
           return {
             version: customCssVersion(content),
             usesGoogleFonts: usesGoogleFonts(content),
+            // Fonts and colours for the site's social cards.
+            card: parseCardStyle(content),
           };
         },
-        ['custom-stylesheet'],
+        ['custom-stylesheet-v2'],
         {
           revalidate: 60, // 1 minute
           tags: [`${input.siteId}`, `${input.siteId}-css`],
