@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { SocialCard } from '@/components/og/social-card';
+import { SocialCard, sitePalette } from '@/components/og/social-card';
 
 const meta: Meta<typeof SocialCard> = {
   title: 'OG/SocialCard',
@@ -30,6 +30,26 @@ export const Premium: Story = {
     showMark: false,
     logoSrc: 'https://r2-assets.flowershow.app/logo.png',
     siteName: 'Flowershow',
+  },
+};
+export const WithDescription: Story = {
+  args: {
+    description:
+      'What changed when I stopped keeping my notes private, and the three habits that made publishing them easy.',
+  },
+};
+export const PictureWithDescription: Story = {
+  args: { ...PictureCard.args, ...WithDescription.args },
+};
+export const SiteColours: Story = {
+  args: {
+    ...WithDescription.args,
+    palette: sitePalette({
+      background: '#0f172a',
+      foreground: '#cbd5e1',
+      accent: '#38bdf8',
+      dark: true,
+    }),
   },
 };
 export const LongTitle: Story = { args: { title: 'h'.repeat(200) } };

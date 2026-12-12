@@ -140,6 +140,7 @@ function buildConfigShape(mode: Mode) {
     description: z.string(),
     locale: z.string(),
     image: z.string(),
+    imagePosition: z.string(),
     logo: z.string(),
     showLogo: z.boolean(),
     favicon: z.string(),

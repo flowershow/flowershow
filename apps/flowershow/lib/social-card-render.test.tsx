@@ -4,6 +4,9 @@ import {
   SocialCard,
   clampText,
   clampTitle,
+  DEFAULT_PALETTE,
+  descriptionLines,
+  sitePalette,
   titleFontSize,
   titleUnits,
 } from '@/components/og/social-card';
@@ -16,6 +19,8 @@ import {
   loadPictureDataUri,
   renderSocialCard,
 } from './social-card-render';
+import { clearCardFontCache } from './social-card-fonts';
+import { contrast } from './social-card-style';
 
 const PUBLIC = async () => ['93.184.216.34'];
 
@@ -46,6 +51,13 @@ describe('clampText / titleFontSize (Review Focus 2)', () => {
     expect(titleFontSize('a'.repeat(20))).toBe(72);
     expect(titleFontSize('a'.repeat(50))).toBe(60);
     expect(titleFontSize('a'.repeat(80))).toBe(50);
+  });
+  it('steps the title one size smaller, and long titles get two lines of description, when there is one', () => {
+    expect(titleFontSize('a'.repeat(20), true)).toBe(60);
+    expect(titleFontSize('a'.repeat(50), true)).toBe(50);
+    expect(titleFontSize('a'.repeat(80), true)).toBe(44);
+    expect(descriptionLines('a'.repeat(50))).toBe(3);
+    expect(descriptionLines('a'.repeat(80))).toBe(2);
   });
 });
 
@@ -226,6 +238,54 @@ describe('loadPictureDataUri', () => {
     });
   });
 
+  it('crops around the focal point (imagePosition), the centre by default', async () => {
+    // Left half red, right half blue, wider than the column.
+    const half = (background: string) =>
+      sharp({
+        create: { width: 800, height: 630, channels: 3, background },
+      })
+        .png()
+        .toBuffer();
+    const wide = await sharp({
+      create: { width: 1600, height: 630, channels: 3, background: '#000' },
+    })
+      .composite([
+        { input: await half('#ff0000'), left: 0, top: 0 },
+        { input: await half('#0000ff'), left: 800, top: 0 },
+      ])
+      .png()
+      .toBuffer();
+    const leftPixel = async (focus?: [number, number]) => {
+      const uri = await loadPictureDataUri(
+        { ...site, ...(focus ? { focus } : {}) },
+        { readSiteFile: async () => wide },
+      );
+      const { data } = await sharp(Buffer.from(uri!.split(',')[1]!, 'base64'))
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      return data[0]! > 200 ? 'red' : data[2]! > 200 ? 'blue' : 'other';
+    };
+    expect(await leftPixel([0, 0.5])).toBe('red');
+    expect(await leftPixel([1, 1])).toBe('blue');
+    // Centre crop of 1600 → 520 starts at x=540: still the red half.
+    expect(await leftPixel()).toBe('red');
+    expect(await leftPixel([0.6, 0.5])).toBe('red'); // 648
+    expect(await leftPixel([0.8, 0.5])).toBe('blue'); // 864
+  });
+
+  it('keeps the whole height of a tall picture reachable by the focal point', async () => {
+    const uri = await loadPictureDataUri(
+      { ...site, focus: [0.5, 1] },
+      { readSiteFile: async () => photo(600, 3000) },
+    );
+    const buf = Buffer.from(uri!.split(',')[1]!, 'base64');
+    expect(await jpegSize(buf)).toEqual({
+      format: 'jpeg',
+      width: 520,
+      height: 630,
+    });
+  });
+
   it('fetches an external webp through the guard and converts it', async () => {
     const uri = await loadPictureDataUri(
       { src: 'https://cdn.example.com/p.webp', sitePath: null },
@@ -320,6 +380,62 @@ describe('SocialCard layouts', () => {
     ).toContain('Garden');
   });
 
+  it('shows the description under the title on both cards, and nothing extra without one', () => {
+    const base = { ...props, title: 'Principles' };
+    for (const pictureSrc of [null, 'data:x']) {
+      const withDescription = text(
+        SocialCard({ ...base, pictureSrc, description: 'How we choose.' }),
+      );
+      expect(withDescription).toContain('How we choose.');
+      expect(withDescription.indexOf('How we choose.')).toBeGreaterThan(
+        withDescription.indexOf('Principles'),
+      );
+      const without = text(SocialCard({ ...base, pictureSrc }));
+      expect(without).toEqual(
+        text(SocialCard({ ...base, pictureSrc, description: null })),
+      );
+      expect(without).toHaveLength(withDescription.length - 1);
+    }
+  });
+
+  it('shows a home page title with the site name below it', () => {
+    const shown = text(
+      SocialCard({
+        ...props,
+        title: 'Give wiser',
+        siteName: 'GiveWiser',
+        section: null,
+        pictureSrc: null,
+      }),
+    );
+    expect(shown).toContain('Give wiser');
+    expect(shown).toContain('GiveWiser');
+  });
+
+  it('builds a readable palette from site colours, light or dark', () => {
+    for (const [background, foreground, dark] of [
+      ['#ffffff', '#101418', false],
+      ['#0f172a', '#cbd5e1', true],
+    ] as const) {
+      const p = sitePalette({ background, foreground, dark });
+      expect(p.paper).toBe(background);
+      expect(contrast(p.paper, p.ink)).toBeGreaterThan(7);
+      expect(contrast(p.paper, p.body)).toBeGreaterThan(4.5);
+      expect(contrast(p.paper, p.faint)).toBeGreaterThan(2.5);
+      expect(contrast(p.paper, p.ink)).toBeGreaterThan(
+        contrast(p.paper, p.body),
+      );
+    }
+    expect(
+      sitePalette({
+        background: '#ffffff',
+        foreground: '#101418',
+        accent: '#b5532a',
+      }).accent,
+    ).toBe('#b5532a');
+    expect(DEFAULT_PALETTE.paper).toBe('#FAF8F3');
+  });
+
   it('card A draws the picture in the left column', () => {
     const tree = SocialCard({ ...props, pictureSrc: 'data:x' }) as any;
     const card = tree.type(tree.props);
@@ -339,9 +455,13 @@ describe('renderSocialCard', () => {
     image: null,
     page: {
       title: 'Why I moved my notes to a public digital garden',
+      description: null as string | null,
       section: 'Notes',
       sha: 'a',
     },
+    style: null,
+    themeUrl: null,
+    mode: 'light' as const,
   };
   const readSiteFile = vi.fn(async () => photo(1200, 800));
   const render = (over: object, domain = 'notes-ana.flowershow.me') =>
@@ -386,6 +506,127 @@ describe('renderSocialCard', () => {
       false,
     );
   }, 20_000);
+
+  it('renders a description, however long or wide, under any title', async () => {
+    for (const [title, description] of [
+      [
+        'Principles',
+        'Seven working principles for giving that does more good.',
+      ],
+      ['h'.repeat(400), 'd'.repeat(220)],
+      ['数字花园的笔记与想法', '关于在公开场合写作的笔记。'.repeat(15)],
+    ]) {
+      for (const image of [
+        null,
+        { src: 'https://g.test/a.png', sitePath: 'a.png' },
+      ]) {
+        const card = await render({
+          image,
+          page: { ...inputs.page, title, description },
+        });
+        await isCard(card);
+        expect(card.complete).toBe(true);
+      }
+    }
+  }, 60_000);
+
+  describe('site fonts and colours', () => {
+    const style = {
+      headingFont: 'Testfont',
+      bodyFont: 'Testfont',
+      googleFamilies: ['Testfont'],
+      light: { background: '#102030', foreground: '#e0e6ee' },
+    };
+    const corner = async (card: { body: ArrayBuffer }) => {
+      const { data } = await sharp(Buffer.from(card.body))
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      return [data[0]!, data[1]!, data[2]!];
+    };
+
+    it("paints the card in the site's colours", async () => {
+      clearCardFontCache();
+      const fetchImpl = vi.fn(
+        async () => new Response('', { status: 500 }),
+      ) as unknown as typeof fetch;
+      const card = await renderSocialCard(
+        { ...inputs, style: { light: style.light } },
+        'x',
+        { readSiteFile, fetchImpl },
+      );
+      await isCard(card);
+      expect(card.complete).toBe(true);
+      expect(fetchImpl).not.toHaveBeenCalled(); // no font to fetch
+      const [r, g, b] = await corner(card);
+      expect(
+        Math.abs(r! - 0x10) + Math.abs(g! - 0x20) + Math.abs(b! - 0x30),
+      ).toBeLessThan(12);
+    }, 20_000);
+
+    it('falls back to the built-in fonts, marked incomplete, when the site font cannot be fetched', async () => {
+      clearCardFontCache();
+      const fetchImpl = vi.fn(async () => {
+        throw new Error('network down');
+      }) as unknown as typeof fetch;
+      const card = await renderSocialCard({ ...inputs, style }, 'x', {
+        readSiteFile,
+        fetchImpl,
+      });
+      await isCard(card);
+      expect(card.complete).toBe(false);
+      expect(fetchImpl).toHaveBeenCalled();
+    }, 20_000);
+
+    it('falls back to the built-in fonts, marked incomplete, when the site font cannot be drawn', async () => {
+      clearCardFontCache();
+      const garbage = new Uint8Array(4096).fill(7);
+      const fetchImpl = vi.fn(async (url: string) =>
+        String(url).includes('googleapis')
+          ? new Response(
+              "@font-face { font-style: normal; font-weight: 400; src: url(https://fonts.gstatic.com/s/t/x.ttf) format('truetype'); }",
+            )
+          : new Response(garbage),
+      ) as unknown as typeof fetch;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const card = await renderSocialCard({ ...inputs, style }, 'x', {
+        readSiteFile,
+        fetchImpl,
+      });
+      warn.mockRestore();
+      await isCard(card);
+      expect(card.complete).toBe(false);
+    }, 20_000);
+
+    it('reads fonts and colours from the official theme, marked incomplete when it cannot be loaded', async () => {
+      clearCardFontCache();
+      const themeUrl =
+        'https://cdn.jsdelivr.net/gh/flowershow/themes/leaf/theme.css';
+      const ok = vi.fn(
+        async () =>
+          new Response(
+            ':root { --color-background: #102030; --color-foreground: #e0e6ee; }',
+          ),
+      ) as unknown as typeof fetch;
+      const themed = await renderSocialCard({ ...inputs, themeUrl }, 'x', {
+        readSiteFile,
+        fetchImpl: ok,
+      });
+      expect(themed.complete).toBe(true);
+      expect((await corner(themed))[2]).toBeLessThan(0x40);
+
+      clearCardFontCache();
+      const down = vi.fn(
+        async () => new Response('', { status: 503 }),
+      ) as unknown as typeof fetch;
+      const plain = await renderSocialCard({ ...inputs, themeUrl }, 'x', {
+        readSiteFile,
+        fetchImpl: down,
+      });
+      await isCard(plain);
+      expect(plain.complete).toBe(false);
+      expect((await corner(plain))[2]).toBeGreaterThan(0xe0); // default paper
+    }, 20_000);
+  });
 
   it('renders pathological titles without throwing', async () => {
     for (const title of [

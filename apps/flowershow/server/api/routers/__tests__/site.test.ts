@@ -2098,9 +2098,9 @@ describe('site.getCustomStylesheet', () => {
     vi.mocked(fetchFile).mockReset();
   });
 
-  it('returns the content version and Google Fonts flag, not the CSS', async () => {
+  it('returns the content version, Google Fonts flag and card style, not the CSS', async () => {
     const css =
-      "@import url('https://fonts.googleapis.com/css2?family=Inter');\nbody{}";
+      "@import url('https://fonts.googleapis.com/css2?family=Inter');\n:root{--font-heading:'Inter',sans-serif}";
     vi.mocked(fetchFile).mockResolvedValue(css);
     const caller = createCaller(createMockDb({}));
 
@@ -2109,6 +2109,7 @@ describe('site.getCustomStylesheet', () => {
     ).resolves.toEqual({
       version: customCssVersion(css),
       usesGoogleFonts: true,
+      card: { headingFont: 'Inter', googleFamilies: ['Inter'] },
     });
     expect(fetchFile).toHaveBeenCalledWith({
       projectId: 'site-1',

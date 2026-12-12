@@ -85,6 +85,11 @@ export interface SiteConfig {
   /** BCP 47 tag for listing dates, e.g. "de-DE". Default en-US. */
   locale?: string;
   image?: string;
+  /**
+   * Which part of `image` a social card keeps when it crops the picture to
+   * its column: like CSS `object-position` ("left bottom", "30% 70%").
+   */
+  imagePosition?: string;
   logo?: string;
   /** `false` hides the navbar logo, including the default Flowershow logo. */
   showLogo?: boolean;

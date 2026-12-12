@@ -7,10 +7,12 @@ import { resolveListingImage } from '@/lib/listing/items';
 import { DEFAULT_FIELDS } from '@/lib/listing/spec';
 import { imageValue, siteImageKey } from '@/lib/post/hero';
 import { getConfig } from '@/lib/app-config';
+import { getThemeUrl } from '@/lib/get-theme';
 import { resolveNavBrand, resolveSiteName } from '@/lib/site-config';
+import type { CardMode, CardStyleSource, Focus } from '@/lib/social-card-style';
 
 /** Bump when the card design changes, so every cached card URL changes. */
-export const CARD_VERSION = 3;
+export const CARD_VERSION = 4;
 
 /** A picture for the card: a site file (read from storage) or an external https image. */
 export interface CardImage {
@@ -19,6 +21,8 @@ export interface CardImage {
   sitePath: string | null;
   width?: number;
   height?: number;
+  /** Where to crop from (`imagePosition`); unset → the centre. */
+  focus?: Focus;
 }
 
 export interface CardInputs {
@@ -28,7 +32,17 @@ export interface CardInputs {
   /** The picture card (A) when set; the text card (C) when null. */
   image: CardImage | null;
   /** null → the site-only card (protected site, missing page). */
-  page: { title: string; section: string | null; sha: string } | null;
+  page: {
+    title: string;
+    description: string | null;
+    section: string | null;
+    sha: string;
+  } | null;
+  /** Fonts and colours from the site's `custom.css`; null → none set. */
+  style: CardStyleSource | null;
+  /** The official theme's stylesheet, read when the card is drawn. */
+  themeUrl: string | null;
+  mode: CardMode;
 }
 
 const asText = (v: unknown): string | null =>
@@ -39,6 +53,21 @@ const titleCase = (s: string) =>
     .replace(/[-_]+/g, ' ')
     .trim()
     .replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+
+/** Long enough for three lines on the card; the card clamps again by line. */
+const MAX_DESCRIPTION = 220;
+
+function cardDescription(raw: unknown, title: string): string | null {
+  const text = asText(raw)?.replace(/\s+/g, ' ').trim();
+  if (!text || text === title) return null;
+  const chars = Array.from(text);
+  return chars.length <= MAX_DESCRIPTION
+    ? text
+    : `${chars
+        .slice(0, MAX_DESCRIPTION - 1)
+        .join('')
+        .trimEnd()}…`;
+}
 
 const INDEX_RE = /^(readme|index)\.(md|mdx)$/i;
 
@@ -59,6 +88,8 @@ export function toCardInputs(a: {
   slug: string;
   pageImage?: CardImage | null;
   siteImage?: CardImage | null;
+  /** From the site's `custom.css` (`getCustomStylesheet`). */
+  customStyle?: CardStyleSource | null;
 }): CardInputs {
   // config.json may hold a non-string siteName (e.g. a number).
   const siteName = String(resolveSiteName(a.siteConfig, a.site.projectName));
@@ -69,6 +100,21 @@ export function toCardInputs(a: {
     !metadata ||
     metadata.publish === false;
   const isHome = a.slug === '/';
+  // The home page's own title, unless it is only its file name or "Home".
+  const pageTitle = asText(metadata?.title);
+  const title =
+    pageTitle && !(isHome && /^(readme|index|home)$/i.test(pageTitle))
+      ? pageTitle
+      : siteName;
+  const themeName =
+    typeof a.siteConfig?.theme === 'string'
+      ? a.siteConfig.theme
+      : a.siteConfig?.theme?.theme;
+  const defaultMode =
+    typeof a.siteConfig?.theme === 'object'
+      ? a.siteConfig.theme?.defaultMode
+      : undefined;
+  const restricted = isRestricted(a.site.privacyMode);
   // The same logo as the navbar: Flowershow's when the site sets none.
   const defaultLogo = getConfig().logo;
   const logo = asText(
@@ -84,10 +130,21 @@ export function toCardInputs(a: {
     page: hidePage
       ? null
       : {
-          title: isHome ? siteName : (asText(metadata.title) ?? siteName),
+          title,
+          description: cardDescription(
+            metadata.description ?? a.siteConfig?.description,
+            title,
+          ),
           section: isHome ? null : cardSection(a.blob!.path),
           sha: a.blob!.sha,
         },
+    // Restricted sites keep the default look: their files aren't read here.
+    style: restricted ? null : (a.customStyle ?? null),
+    themeUrl:
+      restricted || typeof themeName !== 'string'
+        ? null
+        : getThemeUrl(themeName),
+    mode: defaultMode === 'dark' ? 'dark' : 'light',
   };
 }
 
@@ -281,6 +338,7 @@ export function resolvePageSocialImage(a: {
   legacyThumbnail: string;
   pageImage: CardImage | null;
   siteImage: CardImage | null;
+  customStyle?: CardStyleSource | null;
 }): SocialImage | null {
   const isProtected = isRestricted(a.site.privacyMode);
   const meta = (a.blob?.metadata ?? null) as { image?: unknown } | null;
@@ -292,6 +350,7 @@ export function resolvePageSocialImage(a: {
     slug: isProtected ? '/' : a.slug,
     pageImage: a.pageImage,
     siteImage: a.siteImage,
+    customStyle: a.customStyle,
   });
   const siteInputs: CardInputs = { ...inputs, image: null, page: null };
   return resolveSocialImage({

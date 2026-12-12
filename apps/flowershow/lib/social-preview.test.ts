@@ -46,8 +46,72 @@ describe('toCardInputs', () => {
       logo: 'https://x/l.png',
       showMark: true,
       image: null,
-      page: { title: 'Hello', section: 'Blog', sha: 'abc' },
+      page: {
+        title: 'Hello',
+        description: 'World',
+        section: 'Blog',
+        sha: 'abc',
+      },
+      style: null,
+      themeUrl: null,
+      mode: 'light',
     });
+  });
+
+  it('describes the page: its own description, else the site default, never a repeat of the title', () => {
+    const description = (
+      metadata: Record<string, unknown>,
+      siteDescription?: string,
+    ) =>
+      toCardInputs({
+        site,
+        siteConfig: { description: siteDescription },
+        blob: blob({ title: 'Hello', ...metadata }),
+        slug: '/blog/hello',
+      }).page?.description;
+    expect(description({ description: '  Two\n lines ' })).toBe('Two lines');
+    expect(description({}, 'Site default')).toBe('Site default');
+    expect(description({})).toBeNull();
+    expect(description({ description: 'Hello' })).toBeNull();
+    expect(description({ description: 42 })).toBe('42');
+    const long = description({ description: 'd'.repeat(500) })!;
+    expect(Array.from(long)).toHaveLength(220);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it("carries the site's custom.css style, theme stylesheet and default mode", () => {
+    const customStyle = { headingFont: 'Piazzolla' };
+    const c = toCardInputs({
+      site,
+      siteConfig: { theme: { theme: 'leaf', defaultMode: 'dark' } },
+      blob: blob({}),
+      slug: '/x',
+      customStyle,
+    });
+    expect(c.style).toEqual(customStyle);
+    expect(c.themeUrl).toBe(
+      'https://cdn.jsdelivr.net/gh/flowershow/themes/leaf/theme.css',
+    );
+    expect(c.mode).toBe('dark');
+    // A bare theme name (older configs), and none at all.
+    expect(
+      toCardInputs({
+        site,
+        siteConfig: { theme: 'leaf' },
+        blob: null,
+        slug: '/',
+      }).themeUrl,
+    ).toContain('/leaf/theme.css');
+    // Restricted sites keep the default look.
+    const locked = toCardInputs({
+      site: { ...site, privacyMode: 'PASSWORD' },
+      siteConfig: { theme: 'leaf' },
+      blob: blob({}),
+      slug: '/x',
+      customStyle,
+    });
+    expect(locked.style).toBeNull();
+    expect(locked.themeUrl).toBeNull();
   });
 
   it('falls back to the project name and nav.logo', () => {
@@ -84,7 +148,18 @@ describe('toCardInputs', () => {
     expect(c.page?.title).toBe('2024');
   });
 
-  it('uses the site name when the page has no title, and on the home page', () => {
+  it("uses the home page's own title, with no section", () => {
+    const home = toCardInputs({
+      site,
+      siteConfig: { siteName: 'Garden' },
+      blob: blob({ title: 'Notes on growing things' }, 'abc', 'README.md'),
+      slug: '/',
+    }).page;
+    expect(home?.title).toBe('Notes on growing things');
+    expect(home?.section).toBeNull();
+  });
+
+  it('uses the site name when the page has no title, and for a home page titled only "Home" or by its file name', () => {
     expect(
       toCardInputs({ site, siteConfig: null, blob: blob({}), slug: '/x' }).page
         ?.title,
@@ -97,6 +172,15 @@ describe('toCardInputs', () => {
     }).page;
     expect(home?.title).toBe('Garden');
     expect(home?.section).toBeNull();
+    for (const title of ['README', 'index', 'home'])
+      expect(
+        toCardInputs({
+          site,
+          siteConfig: { siteName: 'Garden' },
+          blob: blob({ title }, 'abc', 'README.md'),
+          slug: '/',
+        }).page?.title,
+      ).toBe('Garden');
   });
 
   it('gives no page and no picture for protected sites, missing pages and publish:false (Review Focus 5)', () => {
@@ -209,6 +293,14 @@ describe('socialCardVersion', () => {
     ['section', { ...base, page: { ...base.page!, section: 'Docs' } }],
     ['no page', { ...base, page: null }],
     ['picture', { ...base, image: pic() }],
+    [
+      'description',
+      { ...base, page: { ...base.page!, description: 'New words' } },
+    ],
+    ['site style', { ...base, style: { headingFont: 'Lora' } }],
+    ['theme', { ...base, themeUrl: 'https://cdn.jsdelivr.net/gh/x' }],
+    ['mode', { ...base, mode: 'dark' as const }],
+    ['picture focus', { ...base, image: pic({ focus: [0, 1] }) }],
   ])('changes when %s changes', (_n, changed) => {
     expect(socialCardVersion(changed)).not.toBe(socialCardVersion(base));
   });

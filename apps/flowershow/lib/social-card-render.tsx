@@ -4,7 +4,18 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import sharp from 'sharp';
-import { PAPER, SocialCard } from '@/components/og/social-card';
+import {
+  DEFAULT_PALETTE,
+  PAPER,
+  SocialCard,
+  sitePalette,
+} from '@/components/og/social-card';
+import {
+  isOfficialThemeUrl,
+  loadGoogleFont,
+  loadThemeCss,
+} from '@/lib/social-card-fonts';
+import { mergeCardStyle, parseCardStyle } from '@/lib/social-card-style';
 import type { RenderedCard } from '@/lib/social-card-response';
 import type { CardImage, CardInputs } from '@/lib/social-preview';
 
@@ -229,7 +240,11 @@ export type ReadSiteFile = (
  */
 export async function loadPictureDataUri(
   img: CardImage,
-  { readSiteFile, ...opts }: FetchOpts & { readSiteFile: ReadSiteFile },
+  {
+    readSiteFile,
+    background = PAPER,
+    ...opts
+  }: FetchOpts & { readSiteFile: ReadSiteFile; background?: string },
 ): Promise<string | null> {
   try {
     const buf = img.sitePath
@@ -242,12 +257,32 @@ export async function loadPictureDataUri(
           })
         )?.buf;
     if (!buf) return null;
-    const jpeg = await sharp(buf, { limitInputPixels: 50_000_000 })
+    const base = sharp(buf, { limitInputPixels: 50_000_000 })
       .rotate()
-      .flatten({ background: PAPER })
-      .resize(PICTURE_WIDTH, 630, { fit: 'cover' })
-      .jpeg({ quality: 88 })
-      .toBuffer();
+      .flatten({ background });
+    let sized = base.resize(PICTURE_WIDTH, 630, { fit: 'cover' });
+    if (img.focus) {
+      // Scale to cover the column, then keep the part around the focal point.
+      const meta = await sharp(buf, {
+        limitInputPixels: 50_000_000,
+      }).metadata();
+      const turned = (meta.orientation ?? 1) >= 5; // EXIF: rotated a quarter turn
+      const w = (turned ? meta.height : meta.width) ?? 0;
+      const h = (turned ? meta.width : meta.height) ?? 0;
+      if (w > 0 && h > 0) {
+        const scale = Math.max(PICTURE_WIDTH / w, 630 / h);
+        const rw = Math.max(PICTURE_WIDTH, Math.round(w * scale));
+        const rh = Math.max(630, Math.round(h * scale));
+        const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+        sized = base.resize(rw, rh, { fit: 'fill' }).extract({
+          left: Math.round((rw - PICTURE_WIDTH) * clamp01(img.focus[0])),
+          top: Math.round((rh - 630) * clamp01(img.focus[1])),
+          width: PICTURE_WIDTH,
+          height: 630,
+        });
+      }
+    }
+    const jpeg = await sized.jpeg({ quality: 88 }).toBuffer();
     return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
   } catch {
     return null;
@@ -256,42 +291,101 @@ export async function loadPictureDataUri(
 
 /**
  * Renders the card fully (so render errors surface here, not mid-stream), as
- * JPEG. `complete` is false when a picture or a fetchable logo failed to load,
- * so the response isn't cached for long.
+ * JPEG. `complete` is false when a picture, a fetchable logo, the theme's
+ * stylesheet or the site's font failed to load, so the response isn't cached
+ * for long. None of those can fail the card: it falls back to the default look.
  */
 export async function renderSocialCard(
   inputs: CardInputs,
   domain: string,
-  { readSiteFile }: { readSiteFile: ReadSiteFile },
+  {
+    readSiteFile,
+    fetchImpl,
+  }: { readSiteFile: ReadSiteFile; fetchImpl?: typeof fetch },
 ): Promise<RenderedCard> {
-  const [{ fonts, markSrc }, logoSrc, pictureSrc] = await Promise.all([
-    loadAssets(),
-    loadImageDataUri(inputs.logo),
-    inputs.image
-      ? loadPictureDataUri(inputs.image, { readSiteFile })
-      : Promise.resolve(null),
-  ]);
-  const res = new ImageResponse(
-    <SocialCard
-      siteName={inputs.siteName}
-      logoSrc={logoSrc}
-      title={inputs.page?.title ?? inputs.siteName}
-      section={inputs.page?.section ?? null}
-      domain={domain}
-      showMark={inputs.showMark}
-      markSrc={markSrc}
-      pictureSrc={pictureSrc}
-    />,
-    { width: 1200, height: 630, fonts, emoji: 'twemoji' },
+  const net = fetchImpl ? { fetchImpl } : {};
+  // The site's stylesheet over its theme's: fonts and colours for the card.
+  const themeCss = await loadThemeCss(inputs.themeUrl, net);
+  const style = mergeCardStyle(
+    parseCardStyle(themeCss),
+    inputs.style,
+    inputs.mode,
   );
-  const png = Buffer.from(await res.arrayBuffer());
+  const palette = style.colours
+    ? sitePalette({ ...style.colours, dark: style.mode === 'dark' })
+    : DEFAULT_PALETTE;
+  const families = [
+    ...new Set([style.headingFont, style.bodyFont].filter(Boolean)),
+  ] as string[];
+
+  const [{ fonts, markSrc }, logoSrc, pictureSrc, ...siteFonts] =
+    await Promise.all([
+      loadAssets(),
+      loadImageDataUri(inputs.logo),
+      inputs.image
+        ? loadPictureDataUri(inputs.image, {
+            readSiteFile,
+            background: palette.paper,
+          })
+        : Promise.resolve(null),
+      ...families.map((f) => loadGoogleFont(f, net)),
+    ]);
+  const loaded = new Set(families.filter((_, i) => siteFonts[i]));
+  const fontName = (f: string | undefined) =>
+    f && loaded.has(f) ? f : undefined;
+  const draw = async (withSiteFonts: boolean) => {
+    const res = new ImageResponse(
+      <SocialCard
+        siteName={inputs.siteName}
+        logoSrc={logoSrc}
+        title={inputs.page?.title ?? inputs.siteName}
+        description={inputs.page?.description ?? null}
+        section={inputs.page?.section ?? null}
+        domain={domain}
+        showMark={inputs.showMark}
+        markSrc={markSrc}
+        pictureSrc={pictureSrc}
+        palette={palette}
+        headingFont={withSiteFonts ? fontName(style.headingFont) : undefined}
+        bodyFont={withSiteFonts ? fontName(style.bodyFont) : undefined}
+      />,
+      {
+        width: 1200,
+        height: 630,
+        // Site fonts first; the built-in ones still cover glyphs they lack.
+        fonts: [
+          ...(withSiteFonts ? siteFonts.flatMap((f) => f ?? []) : []),
+          ...(fonts ?? []),
+        ],
+        emoji: 'twemoji',
+      },
+    );
+    return Buffer.from(await res.arrayBuffer());
+  };
+  let png: Buffer;
+  let fontFailed = false;
+  try {
+    png = await draw(true);
+  } catch (err) {
+    // A font Satori can't read must not cost the page its card.
+    if (!loaded.size) throw err;
+    console.warn('[og] site font failed to render; using the default', err);
+    fontFailed = true;
+    png = await draw(false);
+  }
   const jpeg = await sharp(png).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
   const logoMissing = !logoSrc && /^https?:\/\//.test(inputs.logo ?? '');
+  const styleMissing =
+    (!!inputs.themeUrl &&
+      themeCss === null &&
+      isOfficialThemeUrl(inputs.themeUrl)) ||
+    loaded.size < families.length ||
+    fontFailed;
   return {
     body: jpeg.buffer.slice(
       jpeg.byteOffset,
       jpeg.byteOffset + jpeg.byteLength,
     ) as ArrayBuffer,
-    complete: !(inputs.image && !pictureSrc) && !logoMissing,
+    complete: !(inputs.image && !pictureSrc) && !logoMissing && !styleMissing,
   };
 }
