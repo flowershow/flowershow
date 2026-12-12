@@ -577,9 +577,24 @@ describe('renderSocialCard', () => {
       expect(fetchImpl).toHaveBeenCalled();
     }, 20_000);
 
-    it('falls back to the built-in fonts, marked incomplete, when the site font cannot be drawn', async () => {
+    it('falls back to the built-in fonts, as a complete card, when the site font can never be used', async () => {
       clearCardFontCache();
+      const fetchImpl = vi.fn(
+        async () => new Response('', { status: 404 }),
+      ) as unknown as typeof fetch;
+      const card = await renderSocialCard({ ...inputs, style }, 'x', {
+        readSiteFile,
+        fetchImpl,
+      });
+      await isCard(card);
+      expect(card.complete).toBe(true);
+    }, 20_000);
+
+    it('falls back to the built-in fonts when the site font cannot be drawn, and does not try it again', async () => {
+      clearCardFontCache();
+      // An sfnt header with nothing usable behind it.
       const garbage = new Uint8Array(4096).fill(7);
+      garbage.set([0, 1, 0, 0, 0, 0], 0);
       const fetchImpl = vi.fn(async (url: string) =>
         String(url).includes('googleapis')
           ? new Response(
@@ -592,9 +607,22 @@ describe('renderSocialCard', () => {
         readSiteFile,
         fetchImpl,
       });
-      warn.mockRestore();
       await isCard(card);
-      expect(card.complete).toBe(false);
+      expect(card.complete).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      // Remembered as unusable: no second fetch, no second failed draw.
+      const calls = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock
+        .calls.length;
+      const again = await renderSocialCard({ ...inputs, style }, 'x', {
+        readSiteFile,
+        fetchImpl,
+      });
+      expect(again.complete).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(
+        (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
+      ).toBe(calls);
+      warn.mockRestore();
     }, 20_000);
 
     it('reads fonts and colours from the official theme, marked incomplete when it cannot be loaded', async () => {

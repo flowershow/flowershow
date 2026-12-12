@@ -50,6 +50,21 @@ describe('parseCardStyle', () => {
     ).toEqual({ light: { background: '#f9f2e2', foreground: '#333333' } });
   });
 
+  it('takes the last usable declaration, as CSS does', () => {
+    expect(
+      parseCardStyle(
+        `.dark{--color-background:#000000}
+         :root{--color-d-background: var(--color-l-foreground); --color-d-background:#0f172a;
+               --color-background:#ffffff; --font-heading: Lora; --font-heading: var(--x)}
+         :root{--color-background:#fdf6ec; --font-heading: 'Fraunces', serif}`,
+      ),
+    ).toEqual({
+      headingFont: 'Fraunces',
+      light: { background: '#fdf6ec' },
+      dark: { background: '#0f172a' },
+    });
+  });
+
   it.each([
     ['nothing', ''],
     ['null', null],
@@ -64,6 +79,15 @@ describe('parseCardStyle', () => {
 
   it('survives a huge or malformed stylesheet', () => {
     expect(() => parseCardStyle('/*'.repeat(400_000))).not.toThrow();
+    // Unclosed comments, a long run of spaces: must stay fast.
+    const started = Date.now();
+    parseCardStyle('/*a'.repeat(200_000));
+    parseCardStyle(`--font-heading${' '.repeat(400_000)}x`);
+    parseCardStyle(`${'--font-heading:'.repeat(30_000)}`);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(
+      parseCardStyle('/* a */:root{--font-body:Lora}/* unclosed')?.bodyFont,
+    ).toBe('Lora');
     expect(() =>
       parseCardStyle('fonts.googleapis.com/css2?family=%E0%A4%A&family=Lora'),
     ).not.toThrow();
@@ -192,6 +216,9 @@ describe('parseImagePosition', () => {
     'left top bottom',
     '10px 20px',
     'nonsense',
+    'constructor',
+    '__proto__ toString',
+    'valueOf',
   ])('%s → null (the centre)', (raw) => {
     expect(parseImagePosition(raw)).toBeNull();
   });

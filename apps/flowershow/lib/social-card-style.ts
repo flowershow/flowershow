@@ -69,23 +69,39 @@ function googleFamilies(css: string): string[] {
   return [...out].slice(0, 20);
 }
 
-function variable(css: string, name: string): string | undefined {
-  const m = css.match(new RegExp(`(?:^|[{;\\s])${name}\\s*:\\s*([^;}]+)`));
-  return m?.[1]?.replace(/!important/i, '').trim() || undefined;
+/** Every value the stylesheet gives a variable, in order. */
+function values(css: string, name: string): string[] {
+  const re = new RegExp(`(?:^|[{;\\s])${name}\\s*:\\s*([^;}]+)`, 'g');
+  return Array.from(css.matchAll(re), (m) =>
+    m[1]!.replace(/!important/i, '').trim(),
+  );
 }
 
-function fontVariable(css: string, name: string): string | undefined {
-  const value = variable(css, name);
-  if (!value || /^var\(/i.test(value)) return undefined;
-  return cleanFamily(value.split(',')[0]!);
+/** As in CSS, the last declaration wins; ones the card can't use (`var()`, `oklch()`) are passed over. */
+function lastUsable<T>(
+  css: string,
+  name: string,
+  read: (value: string) => T | undefined,
+): T | undefined {
+  const all = values(css, name);
+  for (let i = all.length - 1; i >= 0; i--) {
+    const v = read(all[i]!);
+    if (v !== undefined) return v;
+  }
+  return undefined;
 }
 
-function hexVariable(css: string, name: string): string | undefined {
-  const value = variable(css, name);
-  if (!value || !HEX_RE.test(value)) return undefined;
-  const hex = value.slice(1).toLowerCase();
-  return `#${hex.length === 3 ? hex.replace(/./g, '$&$&') : hex}`;
-}
+const fontVariable = (css: string, name: string) =>
+  lastUsable(css, name, (value) =>
+    /^var\(/i.test(value) ? undefined : cleanFamily(value.split(',')[0]!),
+  );
+
+const hexVariable = (css: string, name: string) =>
+  lastUsable(css, name, (value) => {
+    if (!HEX_RE.test(value)) return undefined;
+    const hex = value.slice(1).toLowerCase();
+    return `#${hex.length === 3 ? hex.replace(/./g, '$&$&') : hex}`;
+  });
 
 function colours(css: string, prefix: 'l' | 'd'): CardColours | undefined {
   // A stylesheet may set the mode's variables or, for light, the plain ones.
@@ -102,12 +118,26 @@ function colours(css: string, prefix: 'l' | 'd'): CardColours | undefined {
   return Object.keys(c).length ? c : undefined;
 }
 
+/** Linear-time on any input (a regex here would backtrack on unclosed comments). */
+function stripComments(css: string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const open = css.indexOf('/*', i);
+    if (open < 0) return out + css.slice(i);
+    out += `${css.slice(i, open)} `;
+    const close = css.indexOf('*/', open + 2);
+    if (close < 0) return out;
+    i = close + 2;
+  }
+}
+
 /** Reads fonts and colours from a stylesheet. Never throws; null when it says nothing useful. */
 export function parseCardStyle(
   css: string | null | undefined,
 ): CardStyleSource | null {
   if (!css) return null;
-  const text = css.slice(0, MAX_CSS_CHARS).replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const text = stripComments(css.slice(0, MAX_CSS_CHARS));
   const src: CardStyleSource = {
     headingFont: fontVariable(text, '--font-heading'),
     bodyFont: fontVariable(text, '--font-body'),
@@ -205,8 +235,14 @@ export function contrast(a: string, b: string): number {
 /** A focal point for cropping, as fractions of the spare width and height. */
 export type Focus = [x: number, y: number];
 
-const X: Record<string, number> = { left: 0, right: 1 };
-const Y: Record<string, number> = { top: 0, bottom: 1 };
+const X = new Map([
+  ['left', 0],
+  ['right', 1],
+]);
+const Y = new Map([
+  ['top', 0],
+  ['bottom', 1],
+]);
 const isCentre = (t: string) => t === 'center' || t === 'centre';
 const percent = (t: string): number | undefined => {
   const m = t.match(/^(\d{1,3}(?:\.\d+)?)%$/);
@@ -222,13 +258,13 @@ export function parseImagePosition(raw: unknown): Focus | null {
   if (typeof raw !== 'string') return null;
   let parts = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (parts.length === 1)
-    parts = parts[0]! in Y ? ['center', parts[0]!] : [parts[0]!, 'center'];
+    parts = Y.has(parts[0]!) ? ['center', parts[0]!] : [parts[0]!, 'center'];
   if (parts.length !== 2) return null;
   // Keywords may come in either order ("bottom left").
-  if (parts[0]! in Y || parts[1]! in X) parts.reverse();
+  if (Y.has(parts[0]!) || X.has(parts[1]!)) parts.reverse();
   const [a, b] = parts as [string, string];
-  const x = X[a] ?? (isCentre(a) ? 0.5 : percent(a));
-  const y = Y[b] ?? (isCentre(b) ? 0.5 : percent(b));
-  if (x === undefined || y === undefined) return null;
+  const x = X.get(a) ?? (isCentre(a) ? 0.5 : percent(a));
+  const y = Y.get(b) ?? (isCentre(b) ? 0.5 : percent(b));
+  if (typeof x !== 'number' || typeof y !== 'number') return null;
   return x === 0.5 && y === 0.5 ? null : [x, y];
 }

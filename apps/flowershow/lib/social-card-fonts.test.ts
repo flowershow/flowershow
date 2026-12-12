@@ -4,13 +4,19 @@ import {
   clearCardFontCache,
   loadGoogleFont,
   loadThemeCss,
+  markFontUnusable,
   withoutSubstitutions,
 } from './social-card-fonts';
 
 const face = (weight: number, file: string, style = 'normal') =>
   `@font-face { font-family: 'Lora'; font-style: ${style}; font-weight: ${weight}; src: url(${file}) format('truetype'); }`;
 const G = 'https://fonts.gstatic.com/s/lora/v1';
-const bytes = (n = 2048) => new Uint8Array(n).fill(1);
+// A minimal sfnt header (TrueType) followed by filler.
+const bytes = (n = 2048) => {
+  const b = new Uint8Array(n).fill(1);
+  b.set([0, 1, 0, 0, 0, 0], 0);
+  return b;
+};
 
 type Handler = (url: string) => Response | Promise<Response>;
 const fetcher = (handler: Handler) =>
@@ -57,7 +63,7 @@ describe('loadGoogleFont', () => {
     expect(fonts?.map((f) => f.weight)).toEqual([400]);
   });
 
-  it('fetches each family once, however often it is asked for', async () => {
+  it('fetches each family once, however often it is asked for, and by its exact spelling', async () => {
     const fetchImpl = fetcher((url) =>
       url.includes('googleapis')
         ? new Response(face(400, `${G}/r.ttf`))
@@ -65,16 +71,19 @@ describe('loadGoogleFont', () => {
     );
     const [a, b] = await Promise.all([
       loadGoogleFont('Lora', { fetchImpl }),
-      loadGoogleFont('lora', { fetchImpl }),
+      loadGoogleFont('Lora', { fetchImpl }),
     ]);
     await loadGoogleFont('Lora', { fetchImpl });
     expect(a).toBe(b);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+    // Another spelling is another request: one site's typo can't cost others their font.
+    const other = await loadGoogleFont('lora', { fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(other?.[0]?.name).toBe('lora');
   });
 
   it.each([
-    ['the stylesheet is missing', () => new Response('', { status: 404 })],
-    ['the network fails', () => Promise.reject(new Error('down'))],
+    ['Google has no such family', () => new Response('', { status: 404 })],
     [
       'the font file is not on fonts.gstatic.com',
       (url: string) =>
@@ -90,25 +99,62 @@ describe('loadGoogleFont', () => {
           : new Response(bytes(1_600_000)),
     ],
     [
+      'the file is not a TrueType or OpenType font',
+      (url: string) =>
+        url.includes('googleapis')
+          ? new Response(face(400, `${G}/r.ttf`))
+          : new Response(new Uint8Array(2048).fill(7)),
+    ],
+    [
+      'only WOFF or WOFF2 is offered',
+      () =>
+        new Response(
+          `@font-face { font-style: normal; font-weight: 400; src: url(${G}/r.woff2) format('woff2'); }
+           @font-face { font-style: normal; font-weight: 600; src: url(${G}/r.woff) format('woff'); }`,
+        ),
+    ],
+  ])(
+    'settles on no font (an empty list, not retried) when %s',
+    async (_n, handler) => {
+      const fetchImpl = fetcher(handler as Handler);
+      let t = 0;
+      const now = () => t;
+      await expect(loadGoogleFont('Lora', { fetchImpl, now })).resolves.toEqual(
+        [],
+      );
+      expect(
+        fetchImpl.mock.calls.every((c) => !String(c[0]).includes('evil.test')),
+      ).toBe(true);
+      const calls = fetchImpl.mock.calls.length;
+      t += 60 * 60_000;
+      await loadGoogleFont('Lora', { fetchImpl, now });
+      expect(fetchImpl.mock.calls.length).toBe(calls);
+    },
+  );
+
+  it.each([
+    ['the network fails', () => Promise.reject(new Error('down'))],
+    ['Google Fonts is down', () => new Response('', { status: 503 })],
+    [
       'the font file fails',
       (url: string) =>
         url.includes('googleapis')
           ? new Response(face(400, `${G}/r.ttf`))
           : new Response('', { status: 500 }),
     ],
-    [
-      'only WOFF2 is offered',
-      () =>
-        new Response(
-          `@font-face { font-style: normal; font-weight: 400; src: url(${G}/r.woff2) format('woff2'); }`,
-        ),
-    ],
-  ])('gives null, never throws, when %s', async (_n, handler) => {
-    const fetchImpl = fetcher(handler as Handler);
-    await expect(loadGoogleFont('Lora', { fetchImpl })).resolves.toBeNull();
-    expect(
-      fetchImpl.mock.calls.every((c) => !String(c[0]).includes('evil.test')),
-    ).toBe(true);
+  ])(
+    'gives null (try again later), never throws, when %s',
+    async (_n, handler) => {
+      const fetchImpl = fetcher(handler as Handler);
+      await expect(loadGoogleFont('Lora', { fetchImpl })).resolves.toBeNull();
+    },
+  );
+
+  it('remembers a family Satori could not draw', async () => {
+    const fetchImpl = fetcher(() => new Response(''));
+    markFontUnusable('Lora');
+    expect(await loadGoogleFont('Lora', { fetchImpl })).toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('does not retry a failed family for ten minutes, then tries again', async () => {
@@ -134,7 +180,7 @@ describe('loadGoogleFont', () => {
   it('never fetches for a name that is not a font family', async () => {
     const fetchImpl = fetcher(() => new Response(''));
     for (const name of ['', 'a&family=b', '../x', 'x'.repeat(80), 'A:wght@1'])
-      expect(await loadGoogleFont(name, { fetchImpl })).toBeNull();
+      expect(await loadGoogleFont(name, { fetchImpl })).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -144,10 +190,10 @@ describe('loadGoogleFont', () => {
         ? new Response(face(400, `${G}/r.ttf`))
         : new Response(bytes()),
     );
-    for (let i = 0; i < 45; i++)
+    for (let i = 0; i < 25; i++)
       await loadGoogleFont(`Family ${i}`, { fetchImpl });
     const before = fetchImpl.mock.calls.length;
-    await loadGoogleFont('Family 44', { fetchImpl }); // still cached
+    await loadGoogleFont('Family 24', { fetchImpl }); // still cached
     expect(fetchImpl.mock.calls.length).toBe(before);
     await loadGoogleFont('Family 0', { fetchImpl }); // evicted: fetched again
     expect(fetchImpl.mock.calls.length).toBe(before + 2);
@@ -168,6 +214,13 @@ describe('withoutSubstitutions', () => {
     expect(tag(out, 12)).toBe('GSUX');
     expect(tag(out, 28)).toBe('cmap');
     expect(tag(font, 12)).toBe('GSUB');
+  });
+
+  it('leaves a file that is not TrueType/OpenType (WOFF has another layout) untouched', () => {
+    const woff = new Uint8Array(64);
+    woff.set(new TextEncoder().encode('wOFF'), 0);
+    woff.set(new TextEncoder().encode('GSUB'), 12);
+    expect(new Uint8Array(withoutSubstitutions(woff.buffer))).toEqual(woff);
   });
 
   it('copes with a truncated file', () => {
@@ -199,21 +252,29 @@ describe('loadThemeCss', () => {
       'https://example.com/theme.css',
       'http://169.254.169.254/latest',
       'https://cdn.jsdelivr.net/gh/someone/else/theme.css',
+      'https://cdn.jsdelivr.net/gh/flowershow/themes-evil/x/theme.css',
+      // A pinned "version" that climbs out of the themes repo.
+      'https://cdn.jsdelivr.net/gh/flowershow/themes@../../../gh/evil/repo/x/theme.css',
+      'https://cdn.jsdelivr.net/gh/flowershow/themes/../../evil/repo/theme.css',
     ])
       expect(await loadThemeCss(url, { fetchImpl })).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
+    expect(
+      await loadThemeCss(
+        'https://cdn.jsdelivr.net/gh/flowershow/themes@1.2.0/leaf/theme.css',
+        { fetchImpl },
+      ),
+    ).toBe(':root{}');
   });
 
-  it('gives null, never throws, on a failure or an oversized file', async () => {
-    for (const handler of [
-      () => new Response('', { status: 503 }),
-      () => Promise.reject(new Error('down')),
-      () => new Response('x'.repeat(500_000)),
-    ] as Handler[]) {
+  it('gives null (try again later) when it cannot be downloaded; empty, settled, when there is none or it is oversized', async () => {
+    const result = async (handler: Handler) => {
       clearCardFontCache();
-      await expect(
-        loadThemeCss(URL_, { fetchImpl: fetcher(handler) }),
-      ).resolves.toBeNull();
-    }
+      return loadThemeCss(URL_, { fetchImpl: fetcher(handler) });
+    };
+    expect(await result(() => new Response('', { status: 503 }))).toBeNull();
+    expect(await result(() => Promise.reject(new Error('down')))).toBeNull();
+    expect(await result(() => new Response('', { status: 404 }))).toBe('');
+    expect(await result(() => new Response('x'.repeat(500_000)))).toBe('');
   });
 });

@@ -13,6 +13,7 @@ import {
 import {
   isOfficialThemeUrl,
   loadGoogleFont,
+  markFontUnusable,
   loadThemeCss,
 } from '@/lib/social-card-fonts';
 import { mergeCardStyle, parseCardStyle } from '@/lib/social-card-style';
@@ -330,7 +331,9 @@ export async function renderSocialCard(
         : Promise.resolve(null),
       ...families.map((f) => loadGoogleFont(f, net)),
     ]);
-  const loaded = new Set(families.filter((_, i) => siteFonts[i]));
+  // An empty result is settled (the family can't be used); null is a failed download.
+  const loaded = new Set(families.filter((_, i) => siteFonts[i]?.length));
+  const fontPending = siteFonts.some((f) => f === null);
   const fontName = (f: string | undefined) =>
     f && loaded.has(f) ? f : undefined;
   const draw = async (withSiteFonts: boolean) => {
@@ -363,14 +366,14 @@ export async function renderSocialCard(
     return Buffer.from(await res.arrayBuffer());
   };
   let png: Buffer;
-  let fontFailed = false;
   try {
     png = await draw(true);
   } catch (err) {
     // A font Satori can't read must not cost the page its card.
     if (!loaded.size) throw err;
     console.warn('[og] site font failed to render; using the default', err);
-    fontFailed = true;
+    // Settled: don't fetch or try these again, and cache the card as usual.
+    for (const family of loaded) markFontUnusable(family);
     png = await draw(false);
   }
   const jpeg = await sharp(png).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
@@ -379,8 +382,7 @@ export async function renderSocialCard(
     (!!inputs.themeUrl &&
       themeCss === null &&
       isOfficialThemeUrl(inputs.themeUrl)) ||
-    loaded.size < families.length ||
-    fontFailed;
+    fontPending;
   return {
     body: jpeg.buffer.slice(
       jpeg.byteOffset,

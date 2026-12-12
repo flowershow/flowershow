@@ -1,8 +1,9 @@
 /**
- * Loads a site's Google Font for its social card. Satori needs TTF/OTF/WOFF
+ * Loads a site's Google Font for its social card. Satori needs TTF or OTF
  * (not WOFF2), which Google Fonts serves to clients it doesn't recognise.
- * Fonts are kept in memory; a family that can't be loaded is not retried for
- * a while, and the card falls back to its built-in fonts. Never throws.
+ * Fonts are kept in memory. A family that can't be used at all (no such
+ * family, too big, a format Satori can't read) is remembered as such; one
+ * that failed to download is retried after a while. Never throws.
  */
 
 export type CardFont = {
@@ -12,19 +13,23 @@ export type CardFont = {
   style: 'normal';
 };
 
-type Entry = {
-  at: number;
-  ok: boolean | null;
-  fonts: Promise<CardFont[] | null>;
-};
+/**
+ * Fonts to draw with; an empty list when the family can't be used (settled:
+ * the card is complete with the built-in fonts); null when the download
+ * failed (transient: the card should be retried soon).
+ */
+export type FontResult = CardFont[] | null;
+
+type Entry = { at: number; failed: boolean; fonts: Promise<FontResult> };
 
 const cache = new Map<string, Entry>();
-const MAX_FAMILIES = 40;
+const MAX_FAMILIES = 20;
 const RETRY_AFTER_MS = 10 * 60_000;
 const MAX_FONT_BYTES = 1_500_000; // Latin families are well under; huge CJK files are skipped
 const CSS_HOST = 'https://fonts.googleapis.com/css2';
 const FILE_PREFIX = 'https://fonts.gstatic.com/';
 const FAMILY_RE = /^[\p{L}\p{N}][\p{L}\p{N} ]{0,59}$/u;
+const UNUSABLE: CardFont[] = [];
 
 type Opts = {
   fetchImpl?: typeof fetch;
@@ -32,10 +37,46 @@ type Opts = {
   now?: () => number;
 };
 
+/** Reads a body up to `maxBytes`; null when it is larger. */
+async function readCapped(
+  res: Response,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  if (Number(res.headers.get('content-length')) > maxBytes) return null;
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+/** TrueType or OpenType (CFF) outlines in an sfnt wrapper: what Satori reads and `withoutSubstitutions` patches. */
+function isSfnt(data: ArrayBuffer): boolean {
+  if (data.byteLength < 12) return false;
+  const tag = new DataView(data).getUint32(0);
+  return tag === 0x00010000 || tag === 0x4f54544f; // 'OTTO'
+}
+
 async function fetchFamily(
   family: string,
   { fetchImpl = fetch, timeoutMs = 2500 }: Opts,
-): Promise<CardFont[] | null> {
+): Promise<FontResult> {
   const signal = AbortSignal.timeout(timeoutMs);
   const name = encodeURIComponent(family).replace(/%20/g, '+');
   // A plain user agent gets TTF. Families without a 600 weight answer 400: ask for the regular alone.
@@ -49,41 +90,51 @@ async function fetchFamily(
       css = await res.text();
       break;
     }
-    if (res.status !== 400) return null;
+    // 4xx: Google has no such family (settled). Anything else: try again later.
+    if (res.status < 400 || res.status >= 500) return null;
+    if (res.status !== 400) return UNUSABLE;
   }
-  if (!css) return null;
+  if (!css) return UNUSABLE;
 
   const faces: Array<{ weight: 400 | 600; url: string }> = [];
   for (const block of css.match(/@font-face\s*{[^}]*}/g) ?? []) {
     if (!/font-style:\s*normal/.test(block)) continue;
     const weight = Number(block.match(/font-weight:\s*(\d+)/)?.[1] ?? 400);
     const url = block.match(
-      /url\((https:[^)]+)\)\s*format\('(?:truetype|opentype|woff)'\)/,
+      /url\((https:[^)]+)\)\s*format\('(?:truetype|opentype)'\)/,
     )?.[1];
     if (!url?.startsWith(FILE_PREFIX)) continue;
     if (weight !== 400 && weight !== 600) continue;
     if (!faces.some((f) => f.weight === weight)) faces.push({ weight, url });
   }
-  if (!faces.length) return null;
+  if (!faces.length) return UNUSABLE;
 
-  const fonts = await Promise.all(
+  const fonts: CardFont[] = [];
+  for (const result of await Promise.all(
     faces.map(async ({ weight, url }) => {
       const res = await fetchImpl(url, { signal });
-      if (!res.ok) return null;
-      if (Number(res.headers.get('content-length')) > MAX_FONT_BYTES)
-        return null;
-      const data = await res.arrayBuffer();
-      if (data.byteLength > MAX_FONT_BYTES || data.byteLength < 100)
-        return null;
-      return {
-        name: family,
-        data: withoutSubstitutions(data),
-        weight,
-        style: 'normal' as const,
-      };
+      if (!res.ok) return res.status >= 500 ? null : UNUSABLE;
+      const bytes = await readCapped(res, MAX_FONT_BYTES);
+      const data = bytes?.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
+      ) as ArrayBuffer | undefined;
+      if (!data || !isSfnt(data)) return UNUSABLE;
+      return [
+        {
+          name: family,
+          data: withoutSubstitutions(data),
+          weight,
+          style: 'normal' as const,
+        },
+      ];
     }),
-  );
-  return fonts.every(Boolean) ? (fonts as CardFont[]) : null;
+  )) {
+    if (result === null) return null;
+    if (!result.length) return UNUSABLE;
+    fonts.push(...result);
+  }
+  return fonts;
 }
 
 /**
@@ -93,8 +144,8 @@ async function fetchFamily(
  */
 export function withoutSubstitutions(data: ArrayBuffer): ArrayBuffer {
   const out = data.slice(0);
+  if (!isSfnt(out)) return out;
   const view = new DataView(out);
-  if (out.byteLength < 12) return out;
   const numTables = view.getUint16(4);
   for (let i = 0; i < numTables; i++) {
     const at = 12 + i * 16;
@@ -105,72 +156,106 @@ export function withoutSubstitutions(data: ArrayBuffer): ArrayBuffer {
   return out;
 }
 
-/** The family's regular and semibold (when it has one) as card fonts; null when it can't be loaded. */
+/**
+ * The family's regular and semibold (when it has one) as card fonts. An empty
+ * list: the family can't be used. Null: it couldn't be downloaded just now.
+ * The family is asked for exactly as spelled (Google Fonts names are
+ * case-sensitive), so one site's misspelling can't cost another its font.
+ */
 export function loadGoogleFont(
   family: string,
   opts: Opts = {},
-): Promise<CardFont[] | null> {
-  if (!FAMILY_RE.test(family)) return Promise.resolve(null);
+): Promise<FontResult> {
+  if (!FAMILY_RE.test(family)) return Promise.resolve(UNUSABLE);
   const now = (opts.now ?? Date.now)();
-  const key = family.toLowerCase();
-  const hit = cache.get(key);
-  if (hit && (hit.ok !== false || now - hit.at < RETRY_AFTER_MS))
-    return hit.fonts;
+  const hit = cache.get(family);
+  if (hit && (!hit.failed || now - hit.at < RETRY_AFTER_MS)) return hit.fonts;
 
   const entry: Entry = {
     at: now,
-    ok: null,
+    failed: false,
     fonts: fetchFamily(family, opts)
       .catch(() => null)
       .then((fonts) => {
-        entry.ok = fonts !== null;
+        entry.failed = fonts === null;
         return fonts;
       }),
   };
-  cache.delete(key);
-  cache.set(key, entry);
-  // Oldest first: a Map keeps insertion order.
-  while (cache.size > MAX_FAMILIES)
-    cache.delete(cache.keys().next().value as string);
+  remember(family, entry);
   return entry.fonts;
 }
 
-const THEME_PREFIX = 'https://cdn.jsdelivr.net/gh/flowershow/themes';
+function remember(family: string, entry: Entry) {
+  cache.delete(family);
+  cache.set(family, entry);
+  // Oldest first: a Map keeps insertion order.
+  while (cache.size > MAX_FAMILIES)
+    cache.delete(cache.keys().next().value as string);
+}
+
+/** Records that Satori couldn't draw with this family, so it isn't tried again. */
+export function markFontUnusable(family: string, now = Date.now()) {
+  remember(family, {
+    at: now,
+    failed: false,
+    fonts: Promise.resolve(UNUSABLE),
+  });
+}
+
+const THEME_HOST = 'cdn.jsdelivr.net';
+const THEME_PATH = '/gh/flowershow/themes';
 const MAX_THEME_BYTES = 400_000;
 const THEME_TTL_MS = 60 * 60_000;
 const themes = new Map<
   string,
-  { at: number; ok: boolean | null; css: Promise<string | null> }
+  { at: number; failed: boolean; css: Promise<string | null> }
 >();
 
-/** Whether a theme stylesheet is one the card will read. */
-export const isOfficialThemeUrl = (url: string) => url.startsWith(THEME_PREFIX);
+/**
+ * Whether a theme stylesheet is one the card will read: Flowershow's own
+ * themes on jsDelivr. The path is checked after URL normalisation, so a
+ * theme name with `..` in it can't point elsewhere on the CDN.
+ */
+export function isOfficialThemeUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === 'https:' &&
+      u.host === THEME_HOST &&
+      (u.pathname.startsWith(`${THEME_PATH}/`) ||
+        u.pathname.startsWith(`${THEME_PATH}@`))
+    );
+  } catch {
+    return false;
+  }
+}
 
-/** An official theme's stylesheet (Flowershow's own CDN path only), kept for an hour. Never throws. */
+/** An official theme's stylesheet, kept for an hour. Never throws. Empty when there is none to read; null when it couldn't be downloaded just now. */
 export function loadThemeCss(
   url: string | null,
   { fetchImpl = fetch, timeoutMs = 1500, now = Date.now }: Opts = {},
 ): Promise<string | null> {
-  if (!url?.startsWith(THEME_PREFIX)) return Promise.resolve(null);
+  if (!url || !isOfficialThemeUrl(url)) return Promise.resolve(null);
   const t = now();
   const hit = themes.get(url);
-  if (hit && t - hit.at < (hit.ok === false ? RETRY_AFTER_MS : THEME_TTL_MS))
+  if (hit && t - hit.at < (hit.failed ? RETRY_AFTER_MS : THEME_TTL_MS))
     return hit.css;
   const entry = {
     at: t,
-    ok: null as boolean | null,
+    failed: false,
     css: (async () => {
       const res = await fetchImpl(url, {
         signal: AbortSignal.timeout(timeoutMs),
         redirect: 'error',
       });
-      if (!res.ok) return null;
-      const text = await res.text();
-      return text.length > MAX_THEME_BYTES ? null : text;
+      // No such theme, or an oversized file, is settled: nothing to read.
+      if (!res.ok) return res.status >= 500 ? null : '';
+      const bytes = await readCapped(res, MAX_THEME_BYTES);
+      return bytes ? new TextDecoder().decode(bytes) : '';
     })()
       .catch(() => null)
       .then((css) => {
-        entry.ok = css !== null;
+        entry.failed = css === null;
         return css;
       }),
   };

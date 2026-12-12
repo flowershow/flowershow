@@ -39,7 +39,7 @@ Which card a page gets:
 
 What goes on the card:
 
-- **Description:** the page's `description` appears under the title in smaller type, up to three lines. A page without one shows its opening sentence, or your site's default description. To leave it off, there is nothing to set: a page with no description and no text simply shows its title.
+- **Description:** the page's `description` appears under the title in smaller type, up to three lines. A page without one shows its opening sentence, or your site's default description.
 - **Home page:** the card shows the home page's own title, with your site name below it. If the home page has no title of its own (or it is just "Home"), the card shows your site name.
 - **Your font:** if your [[custom-styles|`custom.css`]] or theme sets `--font-heading` or `--font-body` to a font it loads from Google Fonts, the card uses it: the heading font for the title, the body font for everything else. Other fonts (self-hosted files, system fonts) can't be loaded for the card, which then keeps its built-in serif and sans.
 - **Your colours:** the card takes its background, text and accent colours from `--color-l-background`, `--color-l-foreground` and `--color-l-accent` in your `custom.css` or theme (the `--color-d-…` ones if your site's default mode is dark). Set them as hex colours, such as `#101418`. A site that sets neither keeps the default cream card.
