@@ -56,7 +56,8 @@ export const env = createEnv({
     STRIPE_BUNDLE_COUPON_B: z.string().optional(),
     // Needs full access: a sending-only key cannot create contacts.
     RESEND_API_KEY: z.string(),
-    RESEND_NEWSLETTER_SEGMENT_ID: z.string(),
+    // Optional: until it is set, new users are not added to the newsletter.
+    RESEND_NEWSLETTER_SEGMENT_ID: z.string().optional(),
     DISCORD_PREMIUM_INVITE_URL: z.string().url(),
     E2E_GH_USERNAME: z.string().optional(),
     E2E_GH_PASSWORD: z.string().optional(),

@@ -6,7 +6,7 @@ import { resend } from '@/lib/email';
  * written and sent as Resend broadcasts from the dashboard.
  *
  * Best effort: failures are logged and never thrown, so sign-up does not
- * depend on it.
+ * depend on it. Skipped while RESEND_NEWSLETTER_SEGMENT_ID is unset.
  */
 export async function addNewsletterContact({
   email,
@@ -16,6 +16,7 @@ export async function addNewsletterContact({
   name?: string | null;
 }): Promise<void> {
   const segmentId = env.RESEND_NEWSLETTER_SEGMENT_ID;
+  if (!segmentId) return;
   const [firstName, ...rest] = name?.trim().split(/\s+/) ?? [];
   try {
     const created = await resend.contacts.create({

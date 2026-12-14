@@ -2,7 +2,7 @@
 title: Privacy Policy
 ---
 
-Last updated: 2026-11-11
+Last updated: 2026-12-14
 
 This policy explains what personal data Flowershow collects, why, who we share it with, how long we keep it, and what you can do about it. It covers flowershow.app, the Flowershow dashboard (cloud.flowershow.app), sites published on Flowershow, the `fl` command line tool, and the Flowershow connector (MCP server) used from AI tools such as Claude and ChatGPT.
 

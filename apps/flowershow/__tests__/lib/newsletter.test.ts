@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { createMock, addToSegmentMock } = vi.hoisted(() => ({
+const { createMock, addToSegmentMock, envMock } = vi.hoisted(() => ({
   createMock: vi.fn(),
   addToSegmentMock: vi.fn(),
+  envMock: {
+    RESEND_NEWSLETTER_SEGMENT_ID: 'test-newsletter-segment' as
+      | string
+      | undefined,
+  },
 }));
+
+vi.mock('@/env.mjs', () => ({ env: envMock }));
 
 vi.mock('@/lib/email', () => ({
   resend: {
@@ -15,6 +22,7 @@ import { addNewsletterContact } from '@/lib/newsletter';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  envMock.RESEND_NEWSLETTER_SEGMENT_ID = 'test-newsletter-segment';
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -58,12 +66,37 @@ describe('addNewsletterContact', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it('logs and does not throw when Resend fails', async () => {
-    createMock.mockRejectedValue(new Error('network down'));
+  it('logs both errors and does not throw when Resend fails', async () => {
+    // The SDK resolves network and HTTP failures as `{ error }`; it does not reject.
+    const createError = {
+      name: 'application_error',
+      statusCode: null,
+      message: 'Unable to fetch data.',
+    };
+    const addError = {
+      name: 'not_found',
+      statusCode: 404,
+      message: 'Contact not found',
+    };
+    createMock.mockResolvedValue({ data: null, error: createError });
+    addToSegmentMock.mockResolvedValue({ data: null, error: addError });
 
     await expect(
       addNewsletterContact({ email: 'ada@example.com' }),
     ).resolves.toBeUndefined();
-    expect(console.error).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.any(String),
+      createError,
+      addError,
+    );
+  });
+
+  it('does nothing while no newsletter segment is configured', async () => {
+    envMock.RESEND_NEWSLETTER_SEGMENT_ID = undefined;
+
+    await addNewsletterContact({ email: 'ada@example.com' });
+
+    expect(createMock).not.toHaveBeenCalled();
+    expect(addToSegmentMock).not.toHaveBeenCalled();
   });
 });
