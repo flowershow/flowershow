@@ -45,8 +45,6 @@ export const env = createEnv({
     GITHUB_APP_PRIVATE_KEY: z.string(),
     GITHUB_TOKEN_ENCRYPTION_KEY: z.string(),
     GTM_ID: z.string(),
-    BREVO_API_KEY: z.string(),
-    BREVO_CONTACT_LISTID: z.string(),
     TURNSTILE_SECRET_KEY: z.string(),
     STRIPE_SECRET_KEY: z.string(),
     STRIPE_WEBHOOK_SECRET: z.string(),
@@ -56,7 +54,9 @@ export const env = createEnv({
     // full price.
     STRIPE_BUNDLE_COUPON_A: z.string().optional(),
     STRIPE_BUNDLE_COUPON_B: z.string().optional(),
+    // Needs full access: a sending-only key cannot create contacts.
     RESEND_API_KEY: z.string(),
+    RESEND_NEWSLETTER_SEGMENT_ID: z.string(),
     DISCORD_PREMIUM_INVITE_URL: z.string().url(),
     E2E_GH_USERNAME: z.string().optional(),
     E2E_GH_PASSWORD: z.string().optional(),
@@ -158,8 +158,6 @@ export const env = createEnv({
     GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
     GITHUB_TOKEN_ENCRYPTION_KEY: process.env.GITHUB_TOKEN_ENCRYPTION_KEY,
     GTM_ID: process.env.GTM_ID,
-    BREVO_API_KEY: process.env.BREVO_API_KEY,
-    BREVO_CONTACT_LISTID: process.env.BREVO_CONTACT_LISTID,
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
     TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
     STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
@@ -167,6 +165,7 @@ export const env = createEnv({
     STRIPE_BUNDLE_COUPON_A: process.env.STRIPE_BUNDLE_COUPON_A,
     STRIPE_BUNDLE_COUPON_B: process.env.STRIPE_BUNDLE_COUPON_B,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
+    RESEND_NEWSLETTER_SEGMENT_ID: process.env.RESEND_NEWSLETTER_SEGMENT_ID,
     DISCORD_PREMIUM_INVITE_URL: process.env.DISCORD_PREMIUM_INVITE_URL,
     NEXT_PUBLIC_STRIPE_PREMIUM_MONTHLY_PRICE_ID:
       process.env.NEXT_PUBLIC_STRIPE_PREMIUM_MONTHLY_PRICE_ID,

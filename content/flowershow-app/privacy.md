@@ -111,7 +111,7 @@ We do not sell personal data or use it for advertising. We share it only with se
 | Typesense | Site search index | Text of published pages |
 | PostHog | Product analytics, error tracking, logs | Usage events, account ID, username, email |
 | Stripe | Payments | Billing details |
-| Resend | Sending email | Your email address and the message |
+| Resend | Sending email, including our newsletter | Your email address, name and the message |
 | GitHub, Google | Sign-in; GitHub repository sync | Sign-in data; repository contents you choose to sync |
 
 We may also disclose data if the law requires it, to protect people or the service from harm, or to a buyer or successor if the business is sold or reorganised.
