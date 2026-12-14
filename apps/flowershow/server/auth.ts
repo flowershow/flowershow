@@ -1,5 +1,4 @@
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
-import axios from 'axios';
 import { getServerSession, type NextAuthOptions } from 'next-auth';
 import type { Adapter } from 'next-auth/adapters';
 import EmailProvider from 'next-auth/providers/email';
@@ -18,6 +17,7 @@ import {
 } from '@/lib/account-linking';
 import { resolveAuthRedirect } from '@/lib/auth-redirect';
 import { sendEmail } from '@/lib/email';
+import { addNewsletterContact } from '@/lib/newsletter';
 import { generateUsername } from '@/lib/generate-username';
 import {
   REVIEW_LOGIN_PROVIDER_ID,
@@ -210,29 +210,7 @@ export const authOptions: NextAuthOptions = {
       // user by email; don't re-welcome them.
       if (!isFreshlyCreatedUser(user as { createdAt?: Date })) return;
       if (!user.email) return;
-      // Add user to Brevo contact list
-      try {
-        await axios.post(
-          'https://api.brevo.com/v3/contacts',
-          {
-            email: user.email,
-            listIds: [parseInt(env.BREVO_CONTACT_LISTID)],
-            updateEnabled: true,
-            attributes: { NAME: user.name },
-          },
-          {
-            headers: {
-              'api-key': `${env.BREVO_API_KEY}`,
-              'Content-Type': 'application/json',
-            },
-          },
-        );
-      } catch (error: any) {
-        // Ignore duplicate contact error
-        if (error.response?.data?.code !== 'duplicate_parameter') {
-          console.error('Issue adding contact to Brevo:', error.message);
-        }
-      }
+      await addNewsletterContact({ email: user.email, name: user.name });
 
       // Send welcome email
       const userName = user.name?.split(' ')[0] || 'there';

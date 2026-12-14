@@ -53,7 +53,7 @@ Flowershow has three publishing clients feeding into one platform:
 - [x] Signups happen via NextAuth (GitHub/Google OAuth) — user records exist in DB with `createdAt`
 - [x] PostHog client-side autocapture covers page views, clicks, `$referrer`, and `$referring_domain` automatically
 - [x] Landing page visits and referrer data already in PostHog — just needs a dashboard
-- [x] New users added to Brevo contact list automatically
+- [x] New users added to the Resend newsletter segment automatically
 - [x] `site_created` event logged with `client_type` and `version`
 
 ### Gaps

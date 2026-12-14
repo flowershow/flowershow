@@ -2,7 +2,7 @@
 title: Privacy Policy
 ---
 
-Last updated: 2026-11-11
+Last updated: 2026-12-14
 
 This policy explains what personal data Flowershow collects, why, who we share it with, how long we keep it, and what you can do about it. It covers flowershow.app, the Flowershow dashboard (cloud.flowershow.app), sites published on Flowershow, the `fl` command line tool, and the Flowershow connector (MCP server) used from AI tools such as Claude and ChatGPT.
 
@@ -111,7 +111,7 @@ We do not sell personal data or use it for advertising. We share it only with se
 | Typesense | Site search index | Text of published pages |
 | PostHog | Product analytics, error tracking, logs | Usage events, account ID, username, email |
 | Stripe | Payments | Billing details |
-| Resend | Sending email | Your email address and the message |
+| Resend | Sending email, including our newsletter | Your email address, name and the message |
 | GitHub, Google | Sign-in; GitHub repository sync | Sign-in data; repository contents you choose to sync |
 
 We may also disclose data if the law requires it, to protect people or the service from harm, or to a buyer or successor if the business is sold or reorganised.
