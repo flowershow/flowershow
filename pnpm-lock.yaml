@@ -48,7 +48,7 @@ patchedDependencies:
     hash: 67fccefe72c4c3c68b76771072ab5c477f5f7f55f139552492d0eed3fb8f1912
     path: patches/@githubocto__flat-ui.patch
   gray-matter@4.0.3:
-    hash: f99747fffebc5f7699100bb5c1d087b565fe92daccc48287872c6f4c9d9ac819
+    hash: db5403788eb51929fb28b2b6de40fd2bc769704ec02cf65dcb0275e540bd4b84
     path: apps/flowershow/patches/gray-matter@4.0.3.patch
 
 importers:
@@ -90,7 +90,7 @@ importers:
         version: 0.8.3
       gray-matter:
         specifier: ^4.0.3
-        version: 4.0.3(patch_hash=f99747fffebc5f7699100bb5c1d087b565fe92daccc48287872c6f4c9d9ac819)
+        version: 4.0.3(patch_hash=db5403788eb51929fb28b2b6de40fd2bc769704ec02cf65dcb0275e540bd4b84)
       hast-util-to-html:
         specifier: ^9.0.7
         version: 9.0.7
@@ -533,7 +533,7 @@ importers:
         version: 10.2.0(eslint@9.39.5(jiti@1.21.7))(storybook@10.6.2(@types/react@19.2.2)(prettier@3.9.6)(react@19.2.1))(typescript@5.9.3)
       gray-matter:
         specifier: ^4.0.3
-        version: 4.0.3(patch_hash=f99747fffebc5f7699100bb5c1d087b565fe92daccc48287872c6f4c9d9ac819)
+        version: 4.0.3(patch_hash=db5403788eb51929fb28b2b6de40fd2bc769704ec02cf65dcb0275e540bd4b84)
       image-size:
         specifier: ^2.0.3
         version: 2.0.3
@@ -18836,7 +18836,7 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  gray-matter@4.0.3(patch_hash=f99747fffebc5f7699100bb5c1d087b565fe92daccc48287872c6f4c9d9ac819):
+  gray-matter@4.0.3(patch_hash=db5403788eb51929fb28b2b6de40fd2bc769704ec02cf65dcb0275e540bd4b84):
     dependencies:
       js-yaml: 5.5.0
       kind-of: 6.0.3

@@ -1,15 +1,44 @@
 diff --git a/lib/engines.js b/lib/engines.js
-index 5a92481..8b3c5a0 100644
+index 38f993db06cf364191ac635a6590c2d29303297d..476b6076351f1e5cd525d8b01ed3dc04ec4a6e83 100644
 --- a/lib/engines.js
 +++ b/lib/engines.js
 @@ -13,8 +13,8 @@ const engines = exports = module.exports;
   */
-
+ 
  engines.yaml = {
 -  parse: yaml.safeLoad.bind(yaml),
 -  stringify: yaml.safeDump.bind(yaml)
 +  parse: (yaml.load || yaml.safeLoad).bind(yaml),
 +  stringify: (yaml.dump || yaml.safeDump).bind(yaml)
  };
-
+ 
  /**
+@@ -30,23 +30,14 @@ engines.json = {
+ };
+ 
+ /**
+- * JavaScript
++ * JavaScript: never evaluated. The document picks its engine (`---js`), and
++ * page sources are untrusted, so the upstream eval() is removed here, for
++ * every caller.
+  */
+ 
+ engines.javascript = {
+-  parse: function parse(str, options, wrap) {
+-    /* eslint no-eval: 0 */
+-    try {
+-      if (wrap !== false) {
+-        str = '(function() {\nreturn ' + str.trim() + ';\n}());';
+-      }
+-      return eval(str) || {};
+-    } catch (err) {
+-      if (wrap !== false && /(unexpected|identifier)/i.test(err.message)) {
+-        return parse(str, options, false);
+-      }
+-      throw new SyntaxError(err);
+-    }
++  parse: function() {
++    throw new Error('JavaScript frontmatter is not supported');
+   },
+   stringify: function() {
+     throw new Error('stringifying JavaScript is not supported');

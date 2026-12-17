@@ -879,6 +879,19 @@ test.each([
   },
 );
 
+test('parseMarkdown publishes a page with JavaScript frontmatter without it', async () => {
+  const { metadata, body, shouldPublish, frontmatterError } =
+    await parseMarkdown({
+      markdown: "---js\n{ title: 'From JS' }\n---\n# Hello\n\nBody text.",
+      path: 'readme.md',
+    });
+
+  expect(shouldPublish).toBe(true);
+  expect(metadata.title).toBe('Hello');
+  expect(body).toBe('# Hello\n\nBody text.');
+  expect(frontmatterError).toMatch(/JavaScript frontmatter is not supported$/);
+});
+
 test('parseMarkdown with invalid frontmatter still honours publish: false and draft: true', async () => {
   const hidden = await parseMarkdown({
     markdown: '---\npublish: false\ntitle: foo: bar\n---\n# Secret',
