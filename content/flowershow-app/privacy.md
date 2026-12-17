@@ -2,7 +2,7 @@
 title: Privacy Policy
 ---
 
-Last updated: 2026-11-11
+Last updated: 2026-12-17
 
 This policy explains what personal data Flowershow collects, why, who we share it with, how long we keep it, and what you can do about it. It covers flowershow.app, the Flowershow dashboard (cloud.flowershow.app), sites published on Flowershow, the `fl` command line tool, and the Flowershow connector (MCP server) used from AI tools such as Claude and ChatGPT.
 
@@ -14,6 +14,7 @@ Flowershow is run by **Viderum Inc., trading as Datopian**, 303 Twin Dolphin Dri
 - What you publish is public unless you password-protect the site. We store it so we can serve it.
 - You can publish without an account. Those sites expire after 7 days unless you claim them.
 - We use PostHog for product analytics and Stripe for payments. Analytics cookies are set only if you accept them on flowershow.app or the dashboard, never on published sites. We do not sell your data and we do not use it for advertising.
+- We email you about your account and, now and then, about Flowershow itself: new features and changes to plans and prices. You can unsubscribe from those with one click.
 - You can delete your sites and your account from the dashboard at any time.
 
 ## What we collect and why
@@ -25,6 +26,12 @@ When you sign in we receive from GitHub or Google your name, email address, user
 We use this to create and run your account, show your name and picture in the dashboard, link sign-ins from different providers to the same account when the provider has verified the email address, and send you service emails (sign-in links, billing and renewal notices, account and site notices).
 
 Your browser keeps a signed session cookie for up to 30 days.
+
+### Emails about Flowershow
+
+When you create an account we add your email address and name to our mailing list, which we keep in **Brevo**. We use it to email you now and then about Flowershow: new features, and changes to plans and prices. Every one of these emails has an unsubscribe link, and you can also ask us at support@flowershow.app. Brevo records whether an email was delivered and opened, and which links were clicked.
+
+Unsubscribing does not stop service emails (sign-in links, billing and renewal notices, account and site notices), which we need to send to run your account.
 
 ### Content you publish
 
@@ -110,13 +117,14 @@ We do not sell personal data or use it for advertising. We share it only with se
 | Cloudflare (R2, Workers) | File storage and background publishing jobs | Published files |
 | Typesense | Site search index | Text of published pages |
 | PostHog | Product analytics, error tracking, logs | Usage events, account ID, username, email |
+| Brevo | Mailing list and emails about Flowershow | Your email address and name; opens and clicks |
 | Stripe | Payments | Billing details |
 | Resend | Sending email | Your email address and the message |
 | GitHub, Google | Sign-in; GitHub repository sync | Sign-in data; repository contents you choose to sync |
 
 We may also disclose data if the law requires it, to protect people or the service from harm, or to a buyer or successor if the business is sold or reorganised.
 
-Our providers process data in several places: PostHog in the EU, Typesense in Paris, published files in Cloudflare R2 in Eastern Europe, our database (Neon) in the United States, and Vercel and Cloudflare Workers on their global networks. Transfers outside the UK and EU rely on the providers' standard contractual clauses.
+Our providers process data in several places: PostHog and Brevo in the EU, Typesense in Paris, published files in Cloudflare R2 in Eastern Europe, our database (Neon) in the United States, and Vercel and Cloudflare Workers on their global networks. Transfers outside the UK and EU rely on the providers' standard contractual clauses.
 
 ## How long we keep data
 
@@ -124,6 +132,7 @@ Our providers process data in several places: PostHog in the EU, Typesense in Pa
 - **Published content:** until you delete the site or your account.
 - **Anonymous sites:** 7 days unless claimed, then deleted automatically.
 - **OAuth codes and pending sign-in requests:** deleted after they expire (minutes). Expired tokens are removed by a regular cleanup job.
+- **Mailing list:** until you unsubscribe or ask us to remove you. Deleting your account does not remove you from it automatically. After you unsubscribe, Brevo keeps your address on a do-not-email list so we don't write to you again.
 - **Billing records:** our copy is deleted with the site or account. Stripe keeps payment and invoice records under its own policy and the tax rules that apply to us.
 - **Analytics:** PostHog events for 2 years. PostHog logs for 14 days. Server logs for up to 30 days.
 - **Backups:** deleted data remains in our database backups for up to 30 days.
@@ -134,11 +143,12 @@ Our providers process data in several places: PostHog in the EU, Typesense in Pa
 - **Delete your account** from Dashboard → Settings. Cancel any active paid subscription first.
 - **Disconnect an AI tool** by revoking it in the dashboard, and **revoke CLI tokens** the same way.
 - **Remove the GitHub App** from your GitHub settings.
+- **Unsubscribe** from emails about Flowershow with the link at the bottom of any of them.
 - **Ask us** at support@flowershow.app to access, correct, export or delete your personal data, or to object to or restrict how we use it. We answer within one month.
 
 If you are in the UK or the EU you can also complain to your data protection authority (in the UK, the ICO).
 
-**Legal bases (UK/EU GDPR):** running your account, publishing and billing is necessary to provide the service you asked for (contract). Analytics cookies rely on your consent, which you can withdraw at any time in [cookie settings](#cookie-settings). Cookieless analytics, server-side analytics, security, abuse prevention and service emails rely on our legitimate interest in running a reliable, safe service.
+**Legal bases (UK/EU GDPR):** running your account, publishing and billing is necessary to provide the service you asked for (contract). Analytics cookies rely on your consent, which you can withdraw at any time in [cookie settings](#cookie-settings). Cookieless analytics, server-side analytics, security, abuse prevention and service emails rely on our legitimate interest in running a reliable, safe service. Emails about Flowershow rely on our legitimate interest in keeping the people who use it informed; you can object at any time by unsubscribing.
 
 ## Security
 
