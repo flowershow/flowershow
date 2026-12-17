@@ -561,7 +561,7 @@ describe('GET owner/authorize (cloud)', () => {
       expect(inviteDb.invites).toHaveLength(1);
     });
 
-    it('the confirm page names the pending invite (escaped) only when one would be accepted', async () => {
+    it('the confirm page names the pending invite (escaped) only when there is one for this account', async () => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
         projectName: 'Notes <b>&</b>',
@@ -679,6 +679,127 @@ describe('GET owner/authorize (cloud)', () => {
       );
       expect(findFirst()).not.toHaveBeenCalled();
       expect(inviteDb.members).toEqual([]);
+    });
+
+    it('the confirm page offers to accept a pending EDITOR or ADMIN invite', async () => {
+      for (const [role, label] of [
+        ['EDITOR', 'an editor'],
+        ['ADMIN', 'an admin'],
+      ]) {
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        const html = await expectConfirmPage(
+          await authorize(get(CLOUD, path), params()),
+          SITE_HOST,
+        );
+        expect(html).toMatch(new RegExp(`ll join notes as ${label}\\.`));
+        expect(html).toContain('>Accept and continue</button>');
+        expect(html).toContain(
+          `<input type="hidden" name="accept" value="${role}">`,
+        );
+        // GET never accepts, even with accept in the query.
+        const withAccept = await authorize(
+          get(CLOUD, `${path}&accept=${role}`),
+          params(),
+        );
+        expect(withAccept.status).toBe(200);
+        expect(inviteDb.members).toEqual([]);
+      }
+      // A reader invite keeps the plain Continue and no accept field.
+      inviteDb.invites = [readerInvite()];
+      const html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).toContain('>Continue</button>');
+      expect(html).not.toContain('name="accept"');
+    });
+
+    it('Accept and continue joins as the invited EDITOR or ADMIN, before the code is issued', async () => {
+      for (const role of ['EDITOR', 'ADMIN']) {
+        inviteDb.members = [];
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        createCode.mockClear();
+        const res = await confirm(
+          postConfirm({
+            return: '/notes/draft',
+            state: STATE,
+            host: SITE_HOST,
+            accept: role,
+          }),
+          params(),
+        );
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+        expect(inviteDb.members).toEqual([
+          { siteId: 'site-1', userId: 'ada-1', role, invitedBy: 'owner-1' },
+        ]);
+        expect(inviteDb.invites).toEqual([]);
+        const create = prisma.siteMember.create as ReturnType<typeof vi.fn>;
+        expect(create.mock.invocationCallOrder.at(-1)).toBeLessThan(
+          createCode.mock.invocationCallOrder[0]!,
+        );
+      }
+    });
+
+    it('Accept and continue accepts only the role the page showed', async () => {
+      // The page said editor; the owner re-invited as admin since.
+      inviteDb.invites = [readerInvite({ role: 'ADMIN' })];
+      signInAda();
+      const res = await confirm(
+        postConfirm({
+          return: '/notes/draft',
+          state: STATE,
+          host: SITE_HOST,
+          accept: 'EDITOR',
+        }),
+        params(),
+      );
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      // A made-up value accepts nothing beyond a plain Continue.
+      inviteDb.invites = [readerInvite({ role: 'EDITOR' })];
+      await confirm(
+        postConfirm({
+          return: '/notes/draft',
+          state: STATE,
+          host: SITE_HOST,
+          accept: 'OWNER',
+        }),
+        params(),
+      );
+      expect(inviteDb.members).toEqual([]);
+    });
+
+    it('Accept and continue still refuses another email or an unverified one', async () => {
+      const acceptOn = () =>
+        confirm(
+          postConfirm({
+            return: '/notes/draft',
+            state: STATE,
+            host: SITE_HOST,
+            accept: 'EDITOR',
+          }),
+          params(),
+        );
+      inviteDb.invites = [
+        readerInvite({ role: 'EDITOR', email: 'eve@example.com' }),
+      ];
+      signInAda();
+      let res = await acceptOn();
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      inviteDb.invites = [readerInvite({ role: 'EDITOR' })];
+      signInAda(false);
+      res = await acceptOn();
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
     });
 
     it('an invitee signing in on the custom domain confirms, then joins', async () => {
