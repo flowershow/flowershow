@@ -44,7 +44,7 @@ If the site is on a custom domain, Flowershow then asks "Continue to your-site.e
 
 You should see the person in the members list on the **Members** tab.
 
-Readers can also skip the email: they go to the site, click **Sign in**, sign in with the invited address and click **Continue**. That accepts the invite.
+Readers can also skip the email: they go to the site, click **Sign in**, sign in with the invited address and click **Continue**. That accepts the invite. Someone you invited as an editor or admin clicks **Accept and continue** instead.
 
 ## What readers see in Flowershow
 

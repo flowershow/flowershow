@@ -27,7 +27,7 @@ A site can have up to 50 members and 20 pending invites.
 
 Open the link in the email and sign in with the address the invite was sent to. An email sign-in link works, so you don't need a GitHub account. Then click **Accept**. Editors and admins land in the dashboard; viewers and commenters land on the site, where they click **Sign in**.
 
-Viewers and commenters can also skip the link: go to the site, click **Sign in**, sign in with the invited address and click **Continue**. That accepts the invite.
+You can also skip the link: go to the site, click **Sign in** and sign in with the invited address. Viewers and commenters click **Continue**, which accepts the invite. Editors and admins see "You'll join … as an editor" and click **Accept and continue**.
 
 Your account's email must match the invite and be verified. If you're signed in as someone else, or your address isn't verified yet, the page shows a **Sign in with** button for the invited address, which emails you a sign-in link. You can't accept as a different account, so a forwarded invite gives nobody else access. If you already use Flowershow with a different email, ask the owner to invite that email instead. Signing in with an address that has no account creates a new, separate account, and the site is shared with that one.
 

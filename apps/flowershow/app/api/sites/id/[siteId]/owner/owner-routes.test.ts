@@ -681,6 +681,89 @@ describe('GET owner/authorize (cloud)', () => {
       expect(inviteDb.members).toEqual([]);
     });
 
+    it('the confirm page offers to accept a pending EDITOR or ADMIN invite', async () => {
+      for (const [role, label] of [
+        ['EDITOR', 'an editor'],
+        ['ADMIN', 'an admin'],
+      ]) {
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        const html = await expectConfirmPage(
+          await authorize(get(CLOUD, path), params()),
+          SITE_HOST,
+        );
+        expect(html).toMatch(new RegExp(`ll join notes as ${label}\\.`));
+        expect(html).toContain('>Accept and continue</button>');
+        expect(html).toContain('<input type="hidden" name="accept" value="1">');
+        // GET never accepts.
+        expect(inviteDb.members).toEqual([]);
+      }
+      // A reader invite keeps the plain Continue and no accept field.
+      inviteDb.invites = [readerInvite()];
+      const html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).toContain('>Continue</button>');
+      expect(html).not.toContain('name="accept"');
+    });
+
+    it('Accept and continue joins as the invited EDITOR or ADMIN, before the code is issued', async () => {
+      for (const role of ['EDITOR', 'ADMIN']) {
+        inviteDb.members = [];
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        createCode.mockClear();
+        const res = await confirm(
+          postConfirm({
+            return: '/notes/draft',
+            state: STATE,
+            host: SITE_HOST,
+            accept: '1',
+          }),
+          params(),
+        );
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+        expect(inviteDb.members).toEqual([
+          { siteId: 'site-1', userId: 'ada-1', role, invitedBy: 'owner-1' },
+        ]);
+        expect(inviteDb.invites).toEqual([]);
+        const create = prisma.siteMember.create as ReturnType<typeof vi.fn>;
+        expect(create.mock.invocationCallOrder.at(-1)).toBeLessThan(
+          createCode.mock.invocationCallOrder[0]!,
+        );
+      }
+    });
+
+    it('Accept and continue still refuses another email or an unverified one', async () => {
+      const acceptOn = () =>
+        confirm(
+          postConfirm({
+            return: '/notes/draft',
+            state: STATE,
+            host: SITE_HOST,
+            accept: '1',
+          }),
+          params(),
+        );
+      inviteDb.invites = [
+        readerInvite({ role: 'EDITOR', email: 'eve@example.com' }),
+      ];
+      signInAda();
+      let res = await acceptOn();
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      inviteDb.invites = [readerInvite({ role: 'EDITOR' })];
+      signInAda(false);
+      res = await acceptOn();
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
     it('an invitee signing in on the custom domain confirms, then joins', async () => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
