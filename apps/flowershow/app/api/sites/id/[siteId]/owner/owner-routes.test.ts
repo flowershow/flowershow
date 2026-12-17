@@ -561,7 +561,7 @@ describe('GET owner/authorize (cloud)', () => {
       expect(inviteDb.invites).toHaveLength(1);
     });
 
-    it('the confirm page names the pending invite (escaped) only when one would be accepted', async () => {
+    it('the confirm page names the pending invite (escaped) only when there is one for this account', async () => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
         projectName: 'Notes <b>&</b>',
@@ -694,8 +694,15 @@ describe('GET owner/authorize (cloud)', () => {
         );
         expect(html).toMatch(new RegExp(`ll join notes as ${label}\\.`));
         expect(html).toContain('>Accept and continue</button>');
-        expect(html).toContain('<input type="hidden" name="accept" value="1">');
-        // GET never accepts.
+        expect(html).toContain(
+          `<input type="hidden" name="accept" value="${role}">`,
+        );
+        // GET never accepts, even with accept in the query.
+        const withAccept = await authorize(
+          get(CLOUD, `${path}&accept=${role}`),
+          params(),
+        );
+        expect(withAccept.status).toBe(200);
         expect(inviteDb.members).toEqual([]);
       }
       // A reader invite keeps the plain Continue and no accept field.
@@ -719,7 +726,7 @@ describe('GET owner/authorize (cloud)', () => {
             return: '/notes/draft',
             state: STATE,
             host: SITE_HOST,
-            accept: '1',
+            accept: role,
           }),
           params(),
         );
@@ -736,6 +743,37 @@ describe('GET owner/authorize (cloud)', () => {
       }
     });
 
+    it('Accept and continue accepts only the role the page showed', async () => {
+      // The page said editor; the owner re-invited as admin since.
+      inviteDb.invites = [readerInvite({ role: 'ADMIN' })];
+      signInAda();
+      const res = await confirm(
+        postConfirm({
+          return: '/notes/draft',
+          state: STATE,
+          host: SITE_HOST,
+          accept: 'EDITOR',
+        }),
+        params(),
+      );
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      // A made-up value accepts nothing beyond a plain Continue.
+      inviteDb.invites = [readerInvite({ role: 'EDITOR' })];
+      await confirm(
+        postConfirm({
+          return: '/notes/draft',
+          state: STATE,
+          host: SITE_HOST,
+          accept: 'OWNER',
+        }),
+        params(),
+      );
+      expect(inviteDb.members).toEqual([]);
+    });
+
     it('Accept and continue still refuses another email or an unverified one', async () => {
       const acceptOn = () =>
         confirm(
@@ -743,7 +781,7 @@ describe('GET owner/authorize (cloud)', () => {
             return: '/notes/draft',
             state: STATE,
             host: SITE_HOST,
-            accept: '1',
+            accept: 'EDITOR',
           }),
           params(),
         );

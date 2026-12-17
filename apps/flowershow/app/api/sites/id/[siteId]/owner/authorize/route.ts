@@ -92,13 +92,15 @@ function confirmPage(args: {
   const join = args.joining
     ? ` You'll join ${escapeHtml(args.joining.projectName)} as ${ROLE_LABELS[args.joining.role] ?? 'a viewer'}.`
     : '';
-  // An editor or admin invite is accepted only when the button says so.
-  const publisher = !!args.joining && !isReaderRole(args.joining.role);
-  const button = publisher ? 'Accept and continue' : 'Continue';
+  // An editor or admin invite is accepted only when the button says so, and
+  // only for the role named here.
+  const publisherRole =
+    args.joining && !isReaderRole(args.joining.role) ? args.joining.role : null;
+  const button = publisherRole ? 'Accept and continue' : 'Continue';
   const action = `/api/sites/id/${encodeURIComponent(args.siteId)}/owner/authorize`;
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Continue to ${host}? · Flowershow</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#18181b;background:#fff}@media(prefers-color-scheme:dark){body{color:#f4f4f5;background:#09090b}a{color:#a5b4fc}}h1{font-size:1.25rem;overflow-wrap:anywhere}p{overflow-wrap:anywhere}button{font:inherit;padding:.5rem 1rem;margin-right:1rem;cursor:pointer}</style></head><body><h1>Continue to ${host}?</h1><p>You're signed in to Flowershow${who}. ${host} will know it's you.${join}</p><form method="POST" action="${escapeHtml(action)}">${hidden('return', args.returnPath)}${hidden('state', args.state)}${hidden('host', args.startHost)}${publisher ? hidden('accept', '1') : ''}<button type="submit">${button}</button><a href="/">Cancel</a></form></body></html>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Continue to ${host}? · Flowershow</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#18181b;background:#fff}@media(prefers-color-scheme:dark){body{color:#f4f4f5;background:#09090b}a{color:#a5b4fc}}h1{font-size:1.25rem;overflow-wrap:anywhere}p{overflow-wrap:anywhere}button{font:inherit;padding:.5rem 1rem;margin-right:1rem;cursor:pointer}</style></head><body><h1>Continue to ${host}?</h1><p>You're signed in to Flowershow${who}. ${host} will know it's you.${join}</p><form method="POST" action="${escapeHtml(action)}">${hidden('return', args.returnPath)}${hidden('state', args.state)}${hidden('host', args.startHost)}${publisherRole ? hidden('accept', publisherRole) : ''}<button type="submit">${button}</button><a href="/">Cancel</a></form></body></html>`;
   return new Response(html, {
     status: 200,
     headers: {
@@ -226,13 +228,16 @@ async function handshake(
     // Confirmed: accept a pending invite to this site for the account's
     // email, so an invitee is let straight in. A plain Continue accepts only
     // a viewer or commenter invite; an editor or admin one only when the page
-    // said "Accept and continue" (`accept=1`). Any refusal just means no
-    // accept.
+    // said "Accept and continue" (`accept=<role>`), and only for the role the
+    // page named, so a stale page never accepts a re-sent invite for another
+    // role. Any refusal just means no accept.
+    const shown = params.get('accept');
+    const accepted = INVITABLE_ROLES.find((r) => r === shown);
     await acceptPendingInvite(
       prisma,
       userId,
       site.id,
-      params.get('accept') === '1' ? INVITABLE_ROLES : undefined,
+      accepted && !isReaderRole(accepted) ? [accepted] : undefined,
     );
   }
 
@@ -282,7 +287,7 @@ export async function GET(
  *
  * The confirm page's **Continue** (or **Accept and continue**). Runs the same
  * checks as GET, accepts a pending viewer or commenter invite for the
- * account's email (with `accept=1`, an editor or admin one too), then issues the
+ * account's email (with `accept=<role>`, an editor or admin invite of that role), then issues the
  * code and answers 303 to the callback. Only from a page on the cloud host:
  * the session cookie is SameSite=Lax, which stops cross-site POSTs, but sibling
  * `*.flowershow.app` hosts are same-site and would carry it. The Origin check
