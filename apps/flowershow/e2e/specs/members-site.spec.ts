@@ -196,6 +196,27 @@ test.describe('uninvited, signed in', () => {
 });
 
 test.describe('viewer', () => {
+  test('a sign-in link opened late or in another browser still ends on the site', async ({
+    page,
+    context,
+  }) => {
+    // Start signed out, as someone waiting for the email link would.
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const login = new URL(page.url());
+    expect(login.pathname).toBe('/login');
+    const next = login.searchParams.get('callbackUrl')!;
+
+    // The link signs them in, in a browser without the site's state cookie.
+    await context.clearCookies({ name: /fs_site_state$/ });
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(new URL(next, CLOUD).href);
+
+    const url = new URL(page.url());
+    expect(url.host).toBe(SITE_HOST);
+    expect(url.pathname).toBe('/basic-syntax.md');
+    expect((await page.request.get(RAW)).status()).toBe(200);
+  });
+
   test('reads pages, raw files and privately cached images', async ({
     page,
     context,

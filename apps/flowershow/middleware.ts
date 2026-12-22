@@ -1,4 +1,3 @@
-import { isRestricted } from './lib/privacy-mode';
 import { CONTENT_TYPE_EXTENSIONS } from '@flowershow/core';
 import { jwtVerify } from 'jose';
 import { type NextRequest, NextResponse } from 'next/server';
@@ -10,6 +9,7 @@ import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
 import type { InternalSite } from './lib/db/internal';
 import { getSiteUrl } from './lib/get-site-url';
 import { oauthEnabled } from './lib/oauth/config';
+import { isRestricted } from './lib/privacy-mode';
 import { resolveSiteAlias } from './lib/resolve-site-alias';
 import PostHogClient from './lib/server-posthog';
 import { roleAllows, type SiteRole } from './lib/site-authz';
@@ -18,8 +18,9 @@ import { normalizeHost } from './lib/site-host';
 import {
   OWNER_PATHS,
   ownerCookieName,
-  safeReturnPath,
+  RETRY_STATE_PREFIX,
   SITE_PATHS,
+  safeReturnPath,
   stateCookieAttributes,
   stateCookieName,
 } from './lib/site-owner-session';
@@ -498,7 +499,9 @@ export function siteOwnerRouteIfNeeded(
         env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
         env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
       const cloud = `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
-      const state = newSignInState();
+      const state =
+        (searchParams.get('retry') === '1' ? RETRY_STATE_PREFIX : '') +
+        newSignInState();
       const res = NextResponse.redirect(
         `${cloud}${api}/authorize?return=${encodeURIComponent(returnPath)}` +
           `&state=${state}&host=${encodeURIComponent(normalizeHost(hostname))}`,

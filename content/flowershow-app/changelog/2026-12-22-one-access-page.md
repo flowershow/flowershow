@@ -14,4 +14,8 @@ Your site has a new **Access** tab. It shows the people you've invited and, belo
 - **A clearer sign-in page.** Visitors to a password-protected site see two separate ways in: **I have the password** and **I've been invited**. Invited people who are new to Flowershow can sign up from there.
 - **Warnings before surprises.** Flowershow tells you when closing a site cuts off people using the password, and when someone you remove could still get in with it.
 
+**Fixes**
+
+- Opening an email sign-in link late, or in a different browser from the one you started in, now takes you on to the site instead of stopping at a "link has expired" page.
+
 See [[password-protection|Password protection]] and [[collaborators|Invite people to a site]].

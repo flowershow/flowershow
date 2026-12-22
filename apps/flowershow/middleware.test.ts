@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { CONTENT_TYPE_EXTENSIONS } from '@flowershow/core';
-import { NextRequest, NextResponse } from 'next/server';
 import { SignJWT } from 'jose';
+import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
 import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
-import { siteKeyBytes } from './lib/site-hmac-key';
-import { ownerCookieName } from './lib/site-owner-session';
 import type { SiteRole } from './lib/site-authz';
+import { siteKeyBytes } from './lib/site-hmac-key';
+import { ownerCookieName, STATE_PATTERN } from './lib/site-owner-session';
 import {
   ensureSiteAccess,
   fetchSite,
@@ -277,6 +277,16 @@ describe('siteOwnerRouteIfNeeded — owner sign-in handshake (1pr.15)', () => {
       go('/_flowershow/site/signin')!.headers.get('location')!,
     ).searchParams.get('state');
     expect(again).not.toBe(state);
+  });
+
+  it('marks the state of a restarted sign-in, so a second failure stops', () => {
+    const res = go('/_flowershow/site/signin?return=%2Fdocs&retry=1')!;
+    const state = new URL(res.headers.get('location')!).searchParams.get(
+      'state',
+    )!;
+    expect(state).toMatch(/^retry-[A-Za-z0-9_-]{22}$/);
+    expect(state).toMatch(STATE_PATTERN);
+    expect(res.headers.get('set-cookie')).toContain(`fs_site_state=${state};`);
   });
 
   it('the /_flowershow/site/* aliases route like the owner paths', () => {
