@@ -67,7 +67,7 @@ const buttonClass =
   'rounded-md border border-stone-300 px-3 py-1 text-sm hover:bg-stone-50 disabled:opacity-50 dark:border-zinc-600 dark:hover:bg-zinc-900';
 
 const selectClass =
-  'rounded-md border border-stone-300 px-2 py-1 text-sm disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-950';
+  'rounded-md border border-stone-300 py-1 pl-2 pr-8 text-sm disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-950';
 
 const listClass =
   'divide-y divide-stone-100 rounded-md border border-stone-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-950';

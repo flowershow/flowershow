@@ -51,6 +51,7 @@ test('access-everyone-else', async ({ page, context }) => {
   await expect(
     section.getByRole('radio', { name: 'Can’t read' }),
   ).toBeChecked();
+  await declineCookies(page);
   await section.scrollIntoViewIfNeeded();
   await page.waitForLoadState('networkidle');
   const box = (await section.boundingBox())!;
