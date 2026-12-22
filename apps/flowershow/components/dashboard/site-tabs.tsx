@@ -6,7 +6,7 @@ import { roleAllows, type SiteAccess } from '@/lib/site-authz';
 
 interface SiteTabsProps {
   siteId: string;
-  /** The caller's access; Settings, Analytics and Members are admin-only. */
+  /** The caller's access; Settings, Analytics and Access are admin-only. */
   access: SiteAccess;
   /** Open annotations, shown as a count on the Annotations tab. */
   openAnnotations?: number;
@@ -37,7 +37,7 @@ export default function SiteTabs({
           ? `Annotations (${openAnnotations})`
           : 'Annotations',
     },
-    ...(isAdmin ? [{ href: `${base}/members`, label: 'Members' }] : []),
+    ...(isAdmin ? [{ href: `${base}/access`, label: 'Access' }] : []),
   ];
   const activeHref =
     tabs.find((tab) => tab.href !== fallback && pathname.startsWith(tab.href))

@@ -79,7 +79,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('/_login on a MEMBERS site', () => {
-  it('signed out: "This site is private" with one Sign in link back to the page', async () => {
+  it('signed out: "This site is private" with one sign-in link back to the page', async () => {
     vi.mocked(getSite).mockResolvedValue(site('MEMBERS') as never);
     const page = await renderPage();
 
@@ -87,7 +87,7 @@ describe('/_login on a MEMBERS site', () => {
     expect(page.textContent).toContain('notes');
     const links = page.querySelectorAll('a');
     expect(links).toHaveLength(1);
-    expect(links[0]?.textContent).toBe('Sign in');
+    expect(links[0]?.textContent).toBe('Sign in or sign up');
     expect(links[0]?.getAttribute('href')).toBe(
       '/_flowershow/site/signin?return=%2Fsecret',
     );
@@ -174,13 +174,21 @@ describe('/_login on a PASSWORD site', () => {
     await expect(renderPage()).rejects.toThrow('NEXT_REDIRECT /secret');
   });
 
-  it('signed out: the password form and a Sign in link', async () => {
+  it('signed out: the password and the invite as two separate ways in', async () => {
     vi.mocked(getSite).mockResolvedValue(site('PASSWORD') as never);
     const page = await renderPage();
 
-    expect(page.querySelector('input[type="password"]')).not.toBeNull();
-    expect(page.querySelector('a')?.getAttribute('href')).toBe(
+    const password = page.querySelector('[aria-labelledby="with-password"]');
+    const invited = page.querySelector('[aria-labelledby="with-invite"]');
+    expect(password?.querySelector('input[type="password"]')).not.toBeNull();
+    expect(password?.querySelector('a')).toBeNull();
+    const link = invited?.querySelector('a');
+    expect(link?.textContent).toBe('Sign in or sign up');
+    expect(link?.getAttribute('href')).toBe(
       '/_flowershow/site/signin?return=%2Fsecret',
+    );
+    expect(invited?.textContent).toContain(
+      'Use the email address you were invited with.',
     );
   });
 });

@@ -128,7 +128,9 @@ test.describe('Password-protected site', () => {
       // CI although the label is rendered (association after hydration to be
       // checked separately, flowershow-dbg.20). The test is about returnTo.
       await page.locator('input[name="password"]').fill(PASSWORD_SITE_PASSWORD);
-      await page.getByRole('button', { name: 'Login' }).click();
+      await page
+        .getByRole('button', { name: 'Continue with password' })
+        .click();
       await expect(page).not.toHaveURL(/\/_login/);
       expect(new URL(page.url()).host).toBe(
         new URL(PASSWORD_SITE_BASE_URL).host,
@@ -202,7 +204,7 @@ test.describe('Password-protected site', () => {
       await signInAs(context, ROLES_EDITOR);
       await page.goto('/_login');
       const href = await page
-        .getByRole('link', { name: 'Sign in', exact: true })
+        .getByRole('link', { name: 'Sign in or sign up', exact: true })
         .getAttribute('href');
       expect(href).toMatch(/^\/_flowershow\/site\/signin\?return=/);
       // The whole handshake: subdomain -> cloud authorize -> callback here.

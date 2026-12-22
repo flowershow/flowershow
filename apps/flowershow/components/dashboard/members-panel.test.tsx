@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MembersPanel from './members-panel';
 
@@ -68,6 +74,7 @@ const invites = [
 function renderPanel(
   role: 'owner' | 'admin',
   defaultInviteRole: 'VIEWER' | 'EDITOR' = 'EDITOR',
+  hasPassword = false,
 ) {
   return render(
     <MembersPanel
@@ -77,6 +84,7 @@ function renderPanel(
       members={members}
       invites={invites}
       isPremium
+      hasPassword={hasPassword}
       actions={actions}
     />,
   );
@@ -137,6 +145,30 @@ describe('MembersPanel', () => {
   it.each(['owner', 'admin'] as const)('%s sees member emails', (role) => {
     renderPanel(role);
     expect(within(row('eve')).getByText('eve@example.com')).toBeTruthy();
+  });
+
+  it('on a password site, removing someone first says the password still works', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const remove = () =>
+      fireEvent.click(
+        within(row('vic')).getByRole('button', { name: 'Remove' }),
+      );
+    actions.remove.mockClear();
+
+    renderPanel('owner', 'EDITOR', true);
+    remove();
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/if they know the password/);
+    expect(actions.remove).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    remove();
+    expect(actions.remove).toHaveBeenCalledWith('u-viewer');
+    cleanup();
+
+    confirm.mockClear();
+    renderPanel('owner');
+    remove();
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it('invite role picker lists Viewer, Commenter, Editor, Admin with the given default', () => {

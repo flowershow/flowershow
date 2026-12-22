@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import SiteTabsLayout from '../site-tabs-layout';
 
-export default function SiteMembersLayout(props: {
+export default function SiteAccessLayout(props: {
   params: Promise<{ id: string }>;
   children: ReactNode;
 }) {

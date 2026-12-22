@@ -39,6 +39,8 @@ interface MembersPanelProps {
   isPremium: boolean;
   /** The invite form's starting role: Viewer on a members-only site, else Editor. */
   defaultInviteRole: InvitableRole;
+  /** The site opens with a password, which a removed member may still know. */
+  hasPassword: boolean;
   actions: {
     invite: (email: string, role: InvitableRole) => Promise<MemberActionResult>;
     setRole: (
@@ -86,12 +88,14 @@ export default function MembersPanel({
   invites,
   isPremium,
   defaultInviteRole,
+  hasPassword,
   actions,
 }: MembersPanelProps) {
   const router = useRouter();
   const [email, setEmail] = useState('');
-  const [inviteRole, setInviteRole] =
-    useState<InvitableRole>(defaultInviteRole);
+  // Null until picked, so the default follows a change to Everyone else below.
+  const [pickedRole, setPickedRole] = useState<InvitableRole | null>(null);
+  const inviteRole = pickedRole ?? defaultInviteRole;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -138,7 +142,7 @@ export default function MembersPanel({
           </p>
         )}
         <form
-          className="flex gap-2"
+          className="flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             run(
@@ -147,7 +151,7 @@ export default function MembersPanel({
               'Invite sent',
               () => {
                 setEmail('');
-                setInviteRole(defaultInviteRole);
+                setPickedRole(null);
                 router.refresh();
               },
             );
@@ -166,7 +170,7 @@ export default function MembersPanel({
             aria-label="Role"
             value={inviteRole}
             onChange={(e) => {
-              if (isInvitable(e.target.value)) setInviteRole(e.target.value);
+              if (isInvitable(e.target.value)) setPickedRole(e.target.value);
             }}
             disabled={!isPremium}
             className={selectClass}
@@ -195,10 +199,10 @@ export default function MembersPanel({
 
       <section className="flex flex-col space-y-2">
         <h3 className="text-sm font-semibold text-stone-800 dark:text-zinc-100">
-          People with access
+          Members
         </h3>
         <ul className={listClass}>
-          <li className="flex items-center justify-between px-4 py-3 text-sm">
+          <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
             <span>{owner.username}</span>
             <span className={mutedClass}>Owner</span>
           </li>
@@ -210,7 +214,7 @@ export default function MembersPanel({
             return (
               <li
                 key={m.userId}
-                className="flex items-center justify-between px-4 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
               >
                 <span>
                   {m.username}
@@ -250,13 +254,20 @@ export default function MembersPanel({
                       type="button"
                       className={buttonClass}
                       disabled={busy === `remove:${m.userId}`}
-                      onClick={() =>
+                      onClick={() => {
+                        if (
+                          hasPassword &&
+                          !window.confirm(
+                            `Remove ${m.username}? They can still open the site if they know the password. To keep them out, change the password too.`,
+                          )
+                        )
+                          return;
                         run(
                           `remove:${m.userId}`,
                           () => actions.remove(m.userId),
                           'Member removed',
-                        )
-                      }
+                        );
+                      }}
                     >
                       Remove
                     </button>
@@ -277,7 +288,7 @@ export default function MembersPanel({
             {invites.map((i) => (
               <li
                 key={i.id}
-                className="flex items-center justify-between px-4 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
               >
                 <span>
                   {i.email}

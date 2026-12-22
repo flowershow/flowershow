@@ -63,11 +63,9 @@ export function SiteLoginForm({ siteId }: Props) {
       <button
         type="submit"
         disabled={isSubmitting}
-        className="group my-2 flex h-10 w-full items-center justify-center space-x-2 rounded-md border border-stone-200 bg-white transition-colors duration-75 hover:bg-stone-50 focus:outline-none active:bg-stone-100 disabled:opacity-50"
+        className="mt-2 flex h-10 w-full items-center justify-center rounded-md border border-black bg-black text-sm font-medium text-white transition-colors duration-75 hover:bg-stone-800 active:bg-stone-700 disabled:opacity-50"
       >
-        <span className="text-sm font-medium text-stone-600">
-          {isSubmitting ? 'Logging in...' : 'Login'}
-        </span>
+        {isSubmitting ? 'Checking...' : 'Continue with password'}
       </button>
     </form>
   );

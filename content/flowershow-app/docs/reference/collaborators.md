@@ -14,10 +14,10 @@ Share a site with other people, each using their own account, so nobody has to s
 ## Invite someone
 
 1. Go to your [Flowershow dashboard](https://cloud.flowershow.app) and open your site
-2. Open the **Members** tab
+2. Open the **Access** tab
 3. Enter the person's email address, choose a role (**Viewer**, **Commenter**, **Editor** or **Admin**) and click **Invite**
 
-![The Members tab: an email field, a role picker listing Viewer, Commenter, Editor and Admin, and the Invite button](/assets/members-role-picker.webp)
+![The Access tab: an email field, a role picker listing Viewer, Commenter, Editor and Admin, and the Invite button](/assets/members-role-picker.webp)
 
 They get an email that says what the role lets them do, such as "Ada invited you to view notes, a Flowershow site", with a link to accept. The link lasts 14 days. To send a new one, click **Revoke** next to the pending invite and invite the same address again.
 
@@ -25,9 +25,9 @@ A site can have up to 50 members and 20 pending invites.
 
 ## Accept an invite
 
-Open the link in the email and sign in with the address the invite was sent to. An email sign-in link works, so you don't need a GitHub account. Then click **Accept**. Editors and admins land in the dashboard; viewers and commenters land on the site, where they click **Sign in**.
+Open the link in the email and sign in with the address the invite was sent to. An email sign-in link works, so you don't need a GitHub account. Then click **Accept**. Editors and admins land in the dashboard; viewers and commenters land on the site, where they click **Sign in or sign up**.
 
-You can also skip the link: go to the site, click **Sign in** and sign in with the invited address. Viewers and commenters click **Continue**, which accepts the invite. Editors and admins see "You'll join … as an editor" and click **Accept and continue**.
+You can also skip the link: go to the site, click **Sign in or sign up** and sign in with the invited address. Viewers and commenters click **Continue**, which accepts the invite. Editors and admins see "You'll join … as an editor" and click **Accept and continue**.
 
 Your account's email must match the invite and be verified. If you're signed in as someone else, or your address isn't verified yet, the page shows a **Sign in with** button for the invited address, which emails you a sign-in link. You can't accept as a different account, so a forwarded invite gives nobody else access. If you already use Flowershow with a different email, ask the owner to invite that email instead. Signing in with an address that has no account creates a new, separate account, and the site is shared with that one.
 
@@ -43,7 +43,7 @@ If your account already has that address, verified, the invite also appears on y
 | See publish history | Yes | Yes | Yes | No | No |
 | Moderate annotations | Yes | Yes | Yes | No | No |
 | Change dashboard settings (search, comments, branding) | Yes | Yes | No | No | No |
-| Change **Who can read** (password, invited people) | Yes | Yes | No | No | No |
+| Change what **Everyone else** can do (open, password, closed) | Yes | Yes | No | No | No |
 | See analytics | Yes | Yes | No | No | No |
 | See members and their emails | Yes | Yes | No | No | No |
 | Invite people in any role | Yes | Yes | No | No | No |
@@ -65,18 +65,18 @@ Editors can't change settings in the dashboard or with `fl settings`, but editor
 
 ## Choose a role
 
-Pick the role when you invite someone. To change it later, use the role dropdown next to their name on the **Members** tab. Admins can invite in any role, including other admins, and change the role of anyone below admin. Only the owner can change or remove an admin.
+Pick the role when you invite someone. To change it later, use the role dropdown next to their name on the **Access** tab. Admins can invite in any role, including other admins, and change the role of anyone below admin. Only the owner can change or remove an admin.
 
 - **Viewer**: reads the site.
 - **Commenter**: reads the site and leaves notes with [[annotations|annotations]], under their account name.
 - **Editor**: publishes to the site and moderates annotations.
-- **Admin**: helps run the site: settings, **Who can read**, people and analytics.
+- **Admin**: helps run the site: settings, access, people and analytics.
 
 On a [[private-sites|private site]] the invite form starts at **Viewer**; otherwise at **Editor**.
 
 ## Existing editors
 
-Editors invited before 6 December 2026 are now admins, so nobody lost access. To limit someone to publishing, change their role to **Editor** on the **Members** tab.
+Editors invited before 6 December 2026 are now admins, so nobody lost access. To limit someone to publishing, change their role to **Editor** on the **Access** tab.
 
 ## Publish as an admin or editor
 
@@ -115,10 +115,10 @@ Agree on one source for the site, such as a folder you all sync. The site's **Hi
 
 ## Leave a site or remove someone
 
-- **To leave:** as an editor, click **Leave site** on the site's **History** tab. As an admin, click it on the **Members** tab. Viewers and commenters have no dashboard page for the site, so they ask the owner or an admin to remove them.
-- **To remove someone:** open the **Members** tab and click **Remove**. Admins can remove viewers, commenters and editors, and only the owner can remove an admin.
+- **To leave:** as an editor, click **Leave site** on the site's **History** tab. As an admin, click it on the **Access** tab. Viewers and commenters have no dashboard page for the site, so they ask the owner or an admin to remove them.
+- **To remove someone:** open the **Access** tab and click **Remove**. Admins can remove viewers, commenters and editors, and only the owner can remove an admin.
 
-Either way, the person loses access at once, though a publish already running can finish, and a tab a reader already has open keeps what it loaded.
+On a password-protected site, someone you remove can still get in if they know the password, so change it too. Otherwise the person loses access at once, though a publish already running can finish, and a tab a reader already has open keeps what it loaded.
 
 ## If Premium lapses
 
@@ -140,7 +140,7 @@ A site has one owner, and you can't transfer ownership yourself yet. Write to [s
 - **"That address already has a pending invite"** → Click **Revoke** next to it, then invite again.
 - **`fl` says a site "is shared with you" and publishes nothing** → The folder isn't linked to that site. Check that you mean to replace its content, then add `--overwrite`.
 - **A shared site is missing from `fl list`** → [Update `fl`](/docs/reference/cli#upgrade). If it's still missing, the site's Premium may have lapsed: ask the owner. Sites shared with you as a viewer or commenter never appear there; open them from your dashboard.
-- **"This site already has 50 members"** → Remove someone on the **Members** tab before inviting more.
+- **"This site already has 50 members"** → Remove someone on the **Access** tab before inviting more.
 
 ## Next steps
 

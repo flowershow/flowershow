@@ -107,7 +107,7 @@ test.describe('anonymous', () => {
       page.getByRole('heading', { name: 'This site is private' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Sign in', exact: true }),
+      page.getByRole('link', { name: 'Sign in or sign up', exact: true }),
     ).toHaveAttribute('href', /^\/_flowershow\/site\/signin\?return=%2F$/);
     // No password form: there is no password on a members-only site.
     await expect(page.locator('input[name="password"]')).toHaveCount(0);
@@ -176,7 +176,7 @@ test.describe('uninvited, signed in', () => {
       page.getByRole('button', { name: 'Use a different account' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Sign in', exact: true }),
+      page.getByRole('link', { name: 'Sign in or sign up', exact: true }),
     ).toHaveCount(0);
 
     expect((await page.request.get(RAW)).status()).toBe(401);

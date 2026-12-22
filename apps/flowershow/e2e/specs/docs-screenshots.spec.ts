@@ -1,5 +1,5 @@
 // Opt-in real-UI screenshots for the docs and changelog (private sites and
-// roles): the dashboard Who can read control, the Members tab and the sign-in
+// roles): the dashboard Everyone else control, the Access tab and the sign-in
 // page of a members-only site. Skipped unless DOCS_SCREENSHOTS is set; CI runs
 // it only from a manual workflow_dispatch with docs_screenshots: true.
 import type { Page } from '@playwright/test';
@@ -43,12 +43,12 @@ async function declineCookies(page: Page) {
 
 test('who-can-read', async ({ page, context }) => {
   await signInAs(context, TEST_USER);
-  await page.goto(`${SITE_PATH}/settings`);
+  await page.goto(`${SITE_PATH}/access`);
   const section = page.locator('form').filter({
-    has: page.getByText('Who can read', { exact: true }),
+    has: page.getByText('Everyone else', { exact: true }),
   });
   await expect(
-    section.getByRole('radio', { name: 'Only invited people' }),
+    section.getByRole('radio', { name: 'Can’t read' }),
   ).toBeChecked();
   await section.scrollIntoViewIfNeeded();
   await page.waitForLoadState('networkidle');
@@ -69,7 +69,7 @@ test('who-can-read', async ({ page, context }) => {
 
 test('members-role-picker', async ({ page, context }) => {
   await signInAs(context, TEST_USER);
-  await page.goto(`${SITE_PATH}/members`);
+  await page.goto(`${SITE_PATH}/access`);
   await expect(page.getByText('Invite someone')).toBeVisible();
   await expect(
     page.getByRole('combobox', { name: /^Role for / }).first(),
