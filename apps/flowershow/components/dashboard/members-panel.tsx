@@ -139,6 +139,8 @@ export default function MembersPanel({
           <p className="text-sm text-stone-500 dark:text-zinc-400">
             Inviting people needs Premium. You can still remove members and
             revoke invites.
+            {members.length > 0 &&
+              ' Members can’t sign in to read or edit this site until Premium is renewed.'}
           </p>
         )}
         <form
@@ -258,7 +260,7 @@ export default function MembersPanel({
                         if (
                           hasPassword &&
                           !window.confirm(
-                            `Remove ${m.username}? They can still open the site if they know the password. To keep them out, change the password too.`,
+                            `Remove ${m.username}? They can still open the site if they know the password.${isPremium ? ' To keep them out, change the password too.' : ''}`,
                           )
                         )
                           return;

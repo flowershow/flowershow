@@ -51,7 +51,6 @@ export function SiteLoginForm({ siteId }: Props) {
   return (
     <form onSubmit={handleSubmit}>
       <PasswordInput
-        id="password"
         name="password"
         label="Visitor password"
         required

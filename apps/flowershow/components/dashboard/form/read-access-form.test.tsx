@@ -130,6 +130,7 @@ describe('ReadAccessForm', () => {
     render(<ReadAccessForm siteId="site-1" features={UNPAID} />);
     expect(radio('Can’t read').checked).toBe(true);
     fireEvent.click(radio('Can read'));
+    expect(screen.getByText('This makes the whole site public.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     expect(mutate).toHaveBeenCalledWith({
       id: 'site-1',

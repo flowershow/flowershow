@@ -19,7 +19,9 @@ People you haven't invited then see a page with two ways in: **I have the passwo
 
 ## Members sign in instead
 
-People you've invited to the site in any role (viewer, commenter, editor or admin; see [[collaborators|Invite people to a site]]) don't need the password. Under **I've been invited**, they click **Sign in or sign up** and use the address they were invited with. Nobody needs both: the password or an invite is enough. On a custom domain, Flowershow first asks them to confirm with **Continue**.
+People you've invited to the site in any role (viewer, commenter, editor or admin; see [[collaborators|Invite people to a site]]) don't need the password. Under **I've been invited**, they click **Sign in or sign up** and use the address they were invited with. Nobody needs both: the password or an invite is enough. The first time, and on a custom domain, Flowershow asks them to confirm with **Continue** (or **Accept and continue** for editors and admins).
+
+![The sign-in page of a password-protected site, with two ways in side by side: I have the password, and I've been invited](/assets/sign-in-two-ways.webp)
 
 ## What is protected
 

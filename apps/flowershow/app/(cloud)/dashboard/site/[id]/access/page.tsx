@@ -52,8 +52,8 @@ export default async function SiteAccessPage(props: {
           People with access
         </h2>
         <p className="mt-1 text-sm text-stone-500 dark:text-zinc-400">
-          They sign in with their own account and never need a password. Admins
-          manage settings and members and can invite people. Editors publish and
+          They sign in with their own account, no password needed. Admins manage
+          settings and members and can invite people. Editors publish and
           moderate annotations. Commenters read and leave notes; viewers read.
           Only the owner can change an admin, billing, the domain or delete the
           site.

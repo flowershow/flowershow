@@ -72,3 +72,7 @@ The "Why presigned URLs for images" section and the first consequence above desc
 - **Sign-in page.** `/_login` on a `MEMBERS` site shows the site name and a **Sign in** link only; a signed-in account that cannot read sees a no-access message and **Use a different account**, never its email (the page is on the site's origin). On a `PASSWORD` site the password form stays, with the same **Sign in** link under it.
 - **Giscus is off on `MEMBERS`** (it cannot check who may read); annotations remain, limited to commenters and above (ADR 0016 amendment).
 - **Setting the mode.** `site.setReadAccess` (owner or admin) replaces `setPasswordProtection`. `PASSWORD` and `MEMBERS` need a paid plan; `PUBLIC` never does, so a lapsed site can always be opened up. The bucket marker (ADR 0018) is written for both restricted modes.
+
+## Amended 2026-12-22: the sign-in page shows two ways in
+
+The gate is unchanged. On a `PASSWORD` site, `/_login` now shows the password and the invite as two equal panels, "I have the password" and "I've been invited", because either one is enough and nobody needs both. The link on both restricted modes reads **Sign in or sign up**: account login creates an account for a new address, which only gets in if that address was invited.

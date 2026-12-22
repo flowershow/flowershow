@@ -13,7 +13,7 @@ Make a site private so only the people you invite can open it. Each reader signs
 
 ## What you'll get
 
-![The Everyone else setting on the Access tab, with three options: Can read, Can read with a password, and Can't read](/assets/who-can-read.webp)
+![The Everyone else setting on the Access tab, with three options: Can read, Can read with a password, and Can't read](/assets/access-everyone-else.webp)
 
 Visitors who aren't signed in see "This site is private" and a **Sign in or sign up** button. The people you invite sign in and read the site as usual. You'll make the site private, invite readers, and tell them how to get in.
 

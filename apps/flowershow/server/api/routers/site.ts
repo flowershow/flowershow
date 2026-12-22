@@ -610,7 +610,7 @@ export const siteRouter = createTRPCRouter({
           throw new TRPCError({
             code: 'FORBIDDEN',
             message: members
-              ? 'Only invited people needs a Premium plan'
+              ? 'Closing your site to everyone else needs a Premium plan'
               : 'Password protection requires a Premium plan',
           });
         }
@@ -620,7 +620,7 @@ export const siteRouter = createTRPCRouter({
       if (input.password && !usesPassword) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: 'A password only applies to Anyone with the password',
+          message: 'A password only applies to Can read with a password',
         });
       }
       // The stored hash is kept only while the site stays on the password;

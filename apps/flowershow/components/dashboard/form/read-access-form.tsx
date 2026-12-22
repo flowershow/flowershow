@@ -6,7 +6,7 @@ import { signOut } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import LoadingDots from '@/components/icons/loading-dots';
-import { isMembersOnly } from '@/lib/privacy-mode';
+import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
 import { api } from '@/trpc/react';
 import { PasswordInput } from '../password-input';
 
@@ -162,6 +162,18 @@ export default function ReadAccessForm({
                   />
                 </div>
               )}
+
+              {option.value === mode &&
+                mode === 'PUBLIC' &&
+                !!dbMode &&
+                isRestricted(dbMode) && (
+                  <p
+                    role="status"
+                    className="pl-7 text-sm text-amber-700 dark:text-amber-400"
+                  >
+                    This makes the whole site public.
+                  </p>
+                )}
 
               {option.value === mode && isMembersOnly(mode) && (
                 <p className="pl-7 text-sm text-stone-500 dark:text-zinc-400">

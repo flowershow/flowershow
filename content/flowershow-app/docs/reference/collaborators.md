@@ -17,7 +17,7 @@ Share a site with other people, each using their own account, so nobody has to s
 2. Open the **Access** tab
 3. Enter the person's email address, choose a role (**Viewer**, **Commenter**, **Editor** or **Admin**) and click **Invite**
 
-![The Access tab: an email field, a role picker listing Viewer, Commenter, Editor and Admin, and the Invite button](/assets/members-role-picker.webp)
+![The Access tab: an email field, a role picker listing Viewer, Commenter, Editor and Admin, and the Invite button](/assets/access-people.webp)
 
 They get an email that says what the role lets them do, such as "Ada invited you to view notes, a Flowershow site", with a link to accept. The link lasts 14 days. To send a new one, click **Revoke** next to the pending invite and invite the same address again.
 

@@ -75,6 +75,7 @@ function renderPanel(
   role: 'owner' | 'admin',
   defaultInviteRole: 'VIEWER' | 'EDITOR' = 'EDITOR',
   hasPassword = false,
+  isPremium = true,
 ) {
   return render(
     <MembersPanel
@@ -83,7 +84,7 @@ function renderPanel(
       owner={{ username: 'olly' }}
       members={members}
       invites={invites}
-      isPremium
+      isPremium={isPremium}
       hasPassword={hasPassword}
       actions={actions}
     />,
@@ -168,6 +169,17 @@ describe('MembersPanel', () => {
     renderPanel('owner');
     remove();
     expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it('without Premium, says members have no access and leaves out changing the password', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPanel('owner', 'EDITOR', true, false);
+    expect(
+      screen.getByText(/Members can’t sign in .* until Premium is renewed/),
+    ).toBeTruthy();
+    fireEvent.click(within(row('vic')).getByRole('button', { name: 'Remove' }));
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/if they know the password\.$/);
     confirm.mockRestore();
   });
 

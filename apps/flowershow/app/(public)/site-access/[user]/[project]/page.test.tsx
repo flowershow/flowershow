@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const EMAIL = 'reader@example.com';
@@ -182,6 +182,10 @@ describe('/_login on a PASSWORD site', () => {
     const invited = page.querySelector('[aria-labelledby="with-invite"]');
     expect(password?.querySelector('input[type="password"]')).not.toBeNull();
     expect(password?.querySelector('a')).toBeNull();
+    // The label is tied to the field, for clicks and screen readers.
+    expect(screen.getByLabelText('Visitor password')).toBe(
+      password?.querySelector('input'),
+    );
     const link = invited?.querySelector('a');
     expect(link?.textContent).toBe('Sign in or sign up');
     expect(link?.getAttribute('href')).toBe(

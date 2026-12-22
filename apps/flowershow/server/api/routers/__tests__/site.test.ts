@@ -3014,7 +3014,7 @@ describe('site.setReadAccess', () => {
       c.site.setReadAccess({ id: 'site-1', mode: 'MEMBERS' }),
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'Only invited people needs a Premium plan',
+      message: 'Closing your site to everyone else needs a Premium plan',
     });
     await expect(
       c.site.setReadAccess({

@@ -5,6 +5,7 @@ description: A new Access tab puts the people you've invited and what everyone e
 authors:
   - rufuspollock
 showToc: false
+image: "[[assets/sign-in-two-ways.webp]]"
 ---
 
 Your site has a new **Access** tab. It shows the people you've invited and, below them, what everyone else can do. Invites and the password work together: people you invite sign in with their own account, and the password is for everyone else. Nobody needs both.
