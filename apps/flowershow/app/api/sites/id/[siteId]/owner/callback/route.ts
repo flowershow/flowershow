@@ -56,7 +56,7 @@ function failed(returnPath: string, opts: { clearState?: boolean } = {}) {
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign-in didn't finish</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#18181b;background:#fff}h1{font-size:1.25rem}a{display:inline-block;padding:.5rem 1rem;border-radius:.375rem;color:#fff;background:#18181b;text-decoration:none}@media(prefers-color-scheme:dark){body{color:#f4f4f5;background:#09090b}a{color:#18181b;background:#f4f4f5}}</style></head><body>` +
       `<h1>Sign-in didn't finish</h1>` +
-      `<p>Try once more. If you end up here again, your browser may be blocking cookies for this site: allow them, or use another browser.</p>` +
+      `<p>This can happen if you took more than 10 minutes, or if your browser blocks cookies for this site. Sign in again. If you end up back here, allow cookies or try another browser.</p>` +
       `<p><a href="${escapeHtml(signinPath(returnPath))}">Sign in</a></p></body></html>`,
     { status: 400, headers },
   );
