@@ -1,6 +1,6 @@
-import { roleAllows, siteRole, type SiteAuthzFields } from '@/lib/site-authz';
 import { jwtVerify, SignJWT } from 'jose';
 import { env } from '@/env.mjs';
+import { roleAllows, type SiteAuthzFields, siteRole } from '@/lib/site-authz';
 import { normalizeHost } from '@/lib/site-host';
 
 /**
@@ -39,6 +39,15 @@ export const OWNER_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
  */
 export const STATE_COOKIE_MAX_AGE = 600; // 10 minutes
 export const STATE_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * Starts the state of a flow that `callback` itself restarted (`signin?retry=1`)
+ * because the first had no matching state cookie, e.g. an email sign-in link
+ * opened late or in another browser. It survives the trip through the cloud
+ * host, so a second failure (cookies blocked) stops instead of looping. Not a
+ * secret and not trusted: it only picks between a restart and an error page.
+ */
+export const RETRY_STATE_PREFIX = 'retry-';
 
 function isSecureEnv() {
   return (

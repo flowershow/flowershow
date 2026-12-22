@@ -195,7 +195,76 @@ test.describe('uninvited, signed in', () => {
   });
 });
 
+test.describe('invited, not yet a member', () => {
+  const invite = { siteId: MEMBERS_SITE.id, email: ROLES_EDITOR.email };
+  const cleanUp = async () => {
+    await getPrisma().siteInvite.deleteMany({ where: invite });
+    await getPrisma().siteMember.deleteMany({
+      where: { siteId: MEMBERS_SITE.id, userId: ROLES_EDITOR.id },
+    });
+    await getPrisma().user.update({
+      where: { id: ROLES_EDITOR.id },
+      data: { emailVerified: null },
+    });
+  };
+  test.beforeEach(cleanUp);
+  test.afterEach(cleanUp);
+
+  test('opening the sign-in link in another browser accepts the invite and lands on the page', async ({
+    page,
+    context,
+  }) => {
+    await getPrisma().siteInvite.create({
+      data: {
+        ...invite,
+        role: 'VIEWER',
+        tokenHash: 'e2e-late-sign-in-link',
+        invitedBy: TEST_USER.id,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const next = new URL(page.url()).searchParams.get('callbackUrl')!;
+
+    await context.clearCookies({ name: /fs_site_state$/ });
+    // As the email link does: verifies the address, then signs in.
+    await getPrisma().user.update({
+      where: { id: ROLES_EDITOR.id },
+      data: { emailVerified: new Date() },
+    });
+    await signInAs(context, ROLES_EDITOR);
+    await page.goto(new URL(next, CLOUD).href);
+    // Asked once: the restart after it goes straight through as a member.
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.waitForURL(
+      (url) => url.host === SITE_HOST && url.pathname === '/basic-syntax.md',
+    );
+    expect((await page.request.get(RAW)).status()).toBe(200);
+  });
+});
+
 test.describe('viewer', () => {
+  test('a sign-in link opened late or in another browser still ends on the site', async ({
+    page,
+    context,
+  }) => {
+    // Start signed out, as someone waiting for the email link would.
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const login = new URL(page.url());
+    expect(login.pathname).toBe('/login');
+    const next = login.searchParams.get('callbackUrl')!;
+
+    // The link signs them in, in a browser without the site's state cookie.
+    await context.clearCookies({ name: /fs_site_state$/ });
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(new URL(next, CLOUD).href);
+
+    const url = new URL(page.url());
+    expect(url.host).toBe(SITE_HOST);
+    expect(url.pathname).toBe('/basic-syntax.md');
+    expect((await page.request.get(RAW)).status()).toBe(200);
+  });
+
   test('reads pages, raw files and privately cached images', async ({
     page,
     context,

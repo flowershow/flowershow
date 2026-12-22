@@ -84,6 +84,7 @@ import { getServerSession } from 'next-auth';
 import { consumeOwnerCode, createOwnerCode } from '@/lib/site-owner-code';
 import {
   ownerCookieName,
+  RETRY_STATE_PREFIX,
   signOwnerToken,
   stateCookieName,
 } from '@/lib/site-owner-session';
@@ -282,7 +283,9 @@ describe('GET owner/authorize (cloud)', () => {
     // Replayed on the subdomain with a matching state cookie: refused.
     const replay = `/_flowershow/site/callback?code=${encodeURIComponent(code)}&state=${STATE}&return=%2F`;
     const res = await callback(get(SITE_HOST, replay, STATE_COOKIE), params());
-    expect(res.status).toBe(400);
+    expect(res.headers.get('location')).toBe(
+      '/_flowershow/site/signin?return=%2F&retry=1',
+    );
     expect(
       res.headers.getSetCookie().filter((c) => c.startsWith(ownerCookieName())),
     ).toEqual([]);
@@ -435,9 +438,18 @@ describe('GET owner/authorize (cloud)', () => {
       );
       // Bound to that host: redeems there and nowhere else.
       const replay = `/_flowershow/site/callback?code=${encodeURIComponent(to.searchParams.get('code')!)}&state=${STATE}&return=%2F`;
+      const elsewhere = await callback(
+        get(SITE_HOST, replay, STATE_COOKIE),
+        params(),
+      );
+      expect(elsewhere.headers.get('location')).toBe(
+        '/_flowershow/site/signin?return=%2F&retry=1',
+      );
       expect(
-        (await callback(get(SITE_HOST, replay, STATE_COOKIE), params())).status,
-      ).toBe(400);
+        elsewhere.headers
+          .getSetCookie()
+          .filter((c) => c.startsWith(ownerCookieName())),
+      ).toEqual([]);
       expect(
         (
           await callback(
@@ -867,6 +879,7 @@ describe('GET owner/authorize (cloud)', () => {
 
 describe('GET owner/callback (site host)', () => {
   const path = `/_flowershow/site/callback?code=the-code&state=${STATE}&return=%2Fnotes`;
+  const RESTART = '/_flowershow/site/signin?return=%2Fnotes&retry=1';
 
   it('callback sets the site cookie for any account and clears the state cookie', async () => {
     for (const userId of ['owner-1', 'ed-1', 'stranger']) {
@@ -900,7 +913,8 @@ describe('GET owner/callback (site host)', () => {
     ];
     for (const [p, cookie] of cases) {
       const res = await callback(get(SITE_HOST, p, cookie), params());
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(RESTART);
       expect(res.headers.getSetCookie()).toEqual([]);
     }
     // The presented code is spent anyway (see the next test).
@@ -918,11 +932,13 @@ describe('GET owner/callback (site host)', () => {
       get(SITE_HOST, p, `${stateCookieName()}=other-state-0123456789`),
       params(),
     );
-    expect(mismatched.status).toBe(400);
+    expect(mismatched.headers.getSetCookie()).toEqual([]);
 
     // ... and replays it with a matching state cookie: nothing.
     const retry = await callback(get(SITE_HOST, p, STATE_COOKIE), params());
-    expect(retry.status).toBe(400);
+    expect(retry.headers.get('location')).toBe(
+      '/_flowershow/site/signin?return=%2F&retry=1',
+    );
     expect(
       retry.headers
         .getSetCookie()
@@ -933,7 +949,7 @@ describe('GET owner/callback (site host)', () => {
   it('rejects an expired, used or wrong-site code, and still spends the matched state', async () => {
     consumeCode.mockResolvedValue(null);
     const res = await callback(get(SITE_HOST, path, STATE_COOKIE), params());
-    expect(res.status).toBe(400);
+    expect(res.headers.get('location')).toBe(RESTART);
     const cookies = res.headers.getSetCookie();
     expect(cookies).toHaveLength(1);
     expect(cookies[0]).toMatch(new RegExp(`^${stateCookieName()}=;`));
@@ -966,10 +982,53 @@ describe('GET owner/callback (site host)', () => {
     expect(consumeCode).not.toHaveBeenCalled();
   });
 
-  it('offers a retry that starts sign-in again', async () => {
-    const res = await callback(get(SITE_HOST, path), params());
-    expect(await res.text()).toContain(
-      'href="/_flowershow/site/signin?return=%2Fnotes"',
+  it('restarts sign-in once, then shows a page with a Sign in button', async () => {
+    const first = await callback(get(SITE_HOST, path), params());
+    expect(first.status).toBe(303);
+    expect(first.headers.get('location')).toBe(RESTART);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+
+    // The restarted flow's state says so: with cookies blocked it stops here
+    // rather than looping between the hosts.
+    const second = await callback(
+      get(SITE_HOST, path.replace(STATE, `${RETRY_STATE_PREFIX}${STATE}`)),
+      params(),
+    );
+    expect(second.status).toBe(400);
+    expect(second.headers.get('location')).toBeNull();
+    expect(second.headers.getSetCookie()).toEqual([]);
+    const html = await second.text();
+    expect(html).toContain('href="/_flowershow/site/signin?return=%2Fnotes"');
+    expect(html).toContain('>Sign in</a>');
+  });
+
+  it('a restarted flow that matches signs in as usual', async () => {
+    consumeCode.mockResolvedValue('ed-1');
+    const state = `${RETRY_STATE_PREFIX}${STATE}`;
+    const res = await callback(
+      get(
+        SITE_HOST,
+        path.replace(STATE, state),
+        `${stateCookieName()}=${state}`,
+      ),
+      params(),
+    );
+    expect(res.headers.get('location')).toBe('/notes');
+    expect(res.headers.getSetCookie()[0]).toMatch(
+      new RegExp(`^${ownerCookieName()}=`),
+    );
+  });
+
+  it('never restarts to another host, whatever `return` says', async () => {
+    const res = await callback(
+      get(
+        SITE_HOST,
+        `/_flowershow/site/callback?code=c&state=${STATE}&return=%2F%2Fevil.com`,
+      ),
+      params(),
+    );
+    expect(res.headers.get('location')).toBe(
+      '/_flowershow/site/signin?return=%2F&retry=1',
     );
   });
 
