@@ -1,4 +1,4 @@
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 import Image from 'next/image';
 import { Suspense } from 'react';
 import { getConfig } from '@/lib/app-config';
@@ -44,12 +44,16 @@ export default function LoginPage() {
               }
             />
           </Suspense>
+          <p className="mt-4 text-center text-sm">
+            New here? Any of these creates your account.
+          </p>
           <p className="mt-2 text-center text-xs">
             By registering, you agree to our
             <a
               className="font-medium hover:text-primary-subtle"
               href={config.termsOfService}
               target="_blank"
+              rel="noopener"
             >
               {' '}
               Terms of Service.

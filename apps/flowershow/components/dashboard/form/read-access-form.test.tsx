@@ -6,6 +6,9 @@ const { mutate, site } = vi.hoisted(() => ({
   site: { current: { id: 'site-1', privacyMode: 'PUBLIC' } },
 }));
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock('next-auth/react', () => ({ signOut: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/trpc/react', () => ({
@@ -30,8 +33,8 @@ import ReadAccessForm from './read-access-form';
 const PAID = { password: true, invited: true };
 const UNPAID = { password: false, invited: false };
 const MEMBERS_NOTE =
-  'Only people you invite on the Members tab can read. Giscus comments are off on a private site.';
-const PREMIUM_NOTE = 'Invited readers and the password need Premium';
+  'Only the people above can open the site. Giscus comments are off on a private site.';
+const PREMIUM_NOTE = 'Closing your site or adding a password needs Premium.';
 
 function radio(name: string) {
   return screen.getByRole('radio', { name }) as HTMLInputElement;
@@ -44,22 +47,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('ReadAccessForm', () => {
-  it('shows Who can read with three options and the password field under the second', () => {
+  it('shows Everyone else with three options and the password field under the second', () => {
     render(<ReadAccessForm siteId="site-1" features={PAID} />);
-    expect(screen.getByRole('group', { name: 'Who can read' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Everyone else' })).toBeTruthy();
     expect(
       screen.getAllByRole('radio').map((r) => r.closest('label')?.textContent),
-    ).toEqual(['Anyone', 'Anyone with the password', 'Only invited people']);
-    expect(radio('Anyone').checked).toBe(true);
+    ).toEqual(['Can read', 'Can read with a password', 'Can’t read']);
+    expect(radio('Can read').checked).toBe(true);
     expect(screen.queryByLabelText('New password')).toBeNull();
     expect(screen.queryByText(PREMIUM_NOTE)).toBeNull();
 
-    fireEvent.click(radio('Anyone with the password'));
+    fireEvent.click(radio('Can read with a password'));
     const pw = screen.getByLabelText('New password') as HTMLInputElement;
     expect(pw.required).toBe(true);
     expect(screen.queryByText(MEMBERS_NOTE)).toBeNull();
 
-    fireEvent.click(radio('Only invited people'));
+    fireEvent.click(radio('Can’t read'));
     expect(screen.queryByLabelText('New password')).toBeNull();
     expect(screen.getByText(MEMBERS_NOTE)).toBeTruthy();
 
@@ -71,9 +74,9 @@ describe('ReadAccessForm', () => {
     });
   });
 
-  it('sends the password only with Anyone with the password', () => {
+  it('sends the password only with Can read with a password', () => {
     render(<ReadAccessForm siteId="site-1" features={PAID} />);
-    fireEvent.click(radio('Anyone with the password'));
+    fireEvent.click(radio('Can read with a password'));
     fireEvent.change(screen.getByLabelText('New password'), {
       target: { value: 'correct horse' },
     });
@@ -93,11 +96,25 @@ describe('ReadAccessForm', () => {
     ).toBe(false);
   });
 
+  it('warns that switching from the password to invited people cuts off password users', () => {
+    const warning = /Everyone using the password will lose access/;
+    render(<ReadAccessForm siteId="site-1" features={PAID} />);
+    fireEvent.click(radio('Can’t read'));
+    expect(screen.queryByText(warning)).toBeNull();
+    cleanup();
+
+    site.current = { id: 'site-1', privacyMode: 'PASSWORD' };
+    render(<ReadAccessForm siteId="site-1" features={PAID} />);
+    expect(screen.queryByText(warning)).toBeNull();
+    fireEvent.click(radio('Can’t read'));
+    expect(screen.getByText(warning)).toBeTruthy();
+  });
+
   it('without Premium, the restricted options are disabled and say why', () => {
     render(<ReadAccessForm siteId="site-1" features={UNPAID} />);
-    expect(radio('Anyone').disabled).toBe(false);
-    expect(radio('Anyone with the password').disabled).toBe(true);
-    expect(radio('Only invited people').disabled).toBe(true);
+    expect(radio('Can read').disabled).toBe(false);
+    expect(radio('Can read with a password').disabled).toBe(true);
+    expect(radio('Can’t read').disabled).toBe(true);
     expect(screen.getByText(PREMIUM_NOTE)).toBeTruthy();
     expect(
       (
@@ -108,11 +125,12 @@ describe('ReadAccessForm', () => {
     ).toBe(true);
   });
 
-  it('a lapsed restricted site may still choose Anyone', () => {
+  it('a lapsed restricted site may still be opened to everyone', () => {
     site.current = { id: 'site-1', privacyMode: 'MEMBERS' };
     render(<ReadAccessForm siteId="site-1" features={UNPAID} />);
-    expect(radio('Only invited people').checked).toBe(true);
-    fireEvent.click(radio('Anyone'));
+    expect(radio('Can’t read').checked).toBe(true);
+    fireEvent.click(radio('Can read'));
+    expect(screen.getByText('This makes the whole site public.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     expect(mutate).toHaveBeenCalledWith({
       id: 'site-1',

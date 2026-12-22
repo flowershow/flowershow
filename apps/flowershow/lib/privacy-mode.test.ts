@@ -54,7 +54,8 @@ function sourceFiles(roots: string[]): string[] {
 const PASSWORD_LITERAL_ALLOWED: Record<string, number> = {
   'app/api/sites/id/[siteId]/login/route.ts': 1,
   'server/api/routers/site.ts': 2, // setReadAccess: hash required, hash kept only on PASSWORD
-  'components/dashboard/form/read-access-form.tsx': 2, // password field shown, required
+  'components/dashboard/form/read-access-form.tsx': 3, // password field shown, required; warning when leaving PASSWORD
+  'app/(cloud)/dashboard/site/[id]/access/page.tsx': 1, // display only: warn that a removed member may know the password
   'lib/site-access.ts': 1,
   'lib/privacy-mode.ts': 0,
   'middleware.ts': 1, // visitor cookie only admits on PASSWORD

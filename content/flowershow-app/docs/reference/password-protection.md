@@ -8,18 +8,20 @@ description: Restrict access to your site with a password.
 
 Password protection lets you restrict access to your entire site with a single password. Visitors must enter the password before viewing any page. To give each reader their own sign-in instead of one shared password, see [[private-sites|Share a site with only the people you invite]].
 
-## Who can read
+## Set a password
 
 1. Go to your [Flowershow dashboard](https://cloud.flowershow.app) and open your site
-2. Go to **Settings** and find **Who can read**
-3. Choose **Anyone with the password** and set a password
+2. Open the **Access** tab and find **Everyone else**
+3. Choose **Can read with a password** and set a password
 4. Click **Save Changes**
 
-Visitors then see a password prompt, and after entering the password they can browse freely. To change the password, enter a new one and click **Save Changes**; everyone has to enter the new one. To make the site public again, choose **Anyone**. You can always do this, even if Premium has lapsed.
+People you haven't invited then see a page with two ways in: **I have the password** and **I've been invited**. After entering the password they can browse freely. To change the password, enter a new one and click **Save Changes**; everyone has to enter the new one. To make the site public again, choose **Can read**. You can always do this, even if Premium has lapsed.
 
 ## Members sign in instead
 
-People you've invited to the site in any role (viewer, commenter, editor or admin; see [[collaborators|Invite people to a site]]) don't need the password. Under the password prompt, they click **Sign in** and sign in with their Flowershow account. On a custom domain, Flowershow first asks them to confirm with **Continue**.
+People you've invited to the site in any role (viewer, commenter, editor or admin; see [[collaborators|Invite people to a site]]) don't need the password. Under **I've been invited**, they click **Sign in or sign up** and use the address they were invited with. Nobody needs both: the password or an invite is enough. The first time, and on a custom domain, Flowershow asks them to confirm with **Continue** (or **Accept and continue** for editors and admins).
+
+![The sign-in page of a password-protected site, with two ways in side by side: I have the password, and I've been invited](/assets/sign-in-two-ways.webp)
 
 ## What is protected
 
@@ -56,4 +58,5 @@ If you know who your readers are, [[private-sites|invite them]] instead: no pass
 
 - Share passwords through secure channels
 - Change passwords periodically, especially if shared widely
+- Removing a member doesn't keep them out if they know the password. Change the password too
 - This is access control, not encryption — not suitable for highly sensitive data

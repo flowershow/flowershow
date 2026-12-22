@@ -1,11 +1,11 @@
 import { ExternalLinkIcon } from 'lucide-react';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Billing from '@/components/dashboard/billing';
 import Form from '@/components/dashboard/form';
 import DeleteSiteForm from '@/components/dashboard/form/delete-site-form';
 import GitHubConnectionForm from '@/components/dashboard/form/github-connection-form';
 import ImageUploadForm from '@/components/dashboard/form/image-upload-form';
-import ReadAccessForm from '@/components/dashboard/form/read-access-form';
 import RepoAccessLostForm from '@/components/dashboard/form/repo-access-lost-form';
 import JsonForm from '@/components/dashboard/json-form';
 import SettingsNav from '@/components/dashboard/settings-nav';
@@ -1297,13 +1297,13 @@ export default async function SiteSettingsPage(props: {
               handleSubmit={updateSite}
             />
           )}
-          <ReadAccessForm
-            siteId={site.id}
-            features={{
-              password: isFeatureEnabled(Feature.PasswordProtection, site),
-              invited: isFeatureEnabled(Feature.InvitedReaders, site),
-            }}
-          />
+          <p className="text-sm text-stone-600 dark:text-zinc-300">
+            Who can read your site, the password and invited people are on the{' '}
+            <Link className="underline" href={`/site/${site.id}/access`}>
+              Access tab
+            </Link>
+            .
+          </p>
         </section>
 
         {showOwnerSections.billing && (
