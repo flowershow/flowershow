@@ -35,7 +35,8 @@ export const OWNER_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
  * Sign-in state: `signin` sets a random value in this cookie on the starting
  * host and sends it through authorize; `callback` only accepts a code whose
  * `state` matches the cookie, so a callback link opened in a browser that did
- * not start the flow (login CSRF, session fixation) sets nothing.
+ * not start the flow (login CSRF, session fixation) sets nothing: it only starts
+ * sign-in again (see RETRY_STATE_PREFIX).
  */
 export const STATE_COOKIE_MAX_AGE = 600; // 10 minutes
 export const STATE_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
