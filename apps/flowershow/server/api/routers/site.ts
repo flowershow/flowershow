@@ -127,6 +127,30 @@ type SiteLookupRow = Prisma.SiteGetPayload<{
   select: typeof fullSiteSelectWithTokenVersion;
 }>;
 
+/**
+ * Every blob path of a site (no leading slash), cached per site for 60 s.
+ * getAllBlobPaths and getBlob share this one entry, so a page that misses
+ * getBlob's per-page cache doesn't re-read the site's whole file list from the
+ * database. Callers check site access first.
+ */
+function cachedSiteBlobPaths(
+  db: PrismaClient,
+  siteId: string,
+): Promise<string[]> {
+  return unstable_cache(
+    async (sid: string) =>
+      (
+        await db.blob.findMany({
+          where: { siteId: sid },
+          select: { path: true },
+          orderBy: { path: 'asc' },
+        })
+      ).map((b) => b.path),
+    ['site-blob-paths'],
+    { revalidate: 60, tags: [siteId, `${siteId}-blob-paths`] },
+  )(siteId);
+}
+
 async function narrowSiteForCaller(
   site: SiteLookupRow | null,
   ctx: { session: { user?: { id: string } } | null; headers: Headers },
@@ -1667,12 +1691,7 @@ export const siteRouter = createTRPCRouter({
 
           let siteFilePaths: string[] | undefined;
           const getSiteFilePaths = async () =>
-            (siteFilePaths ??= (
-              await ctx.db.blob.findMany({
-                where: { siteId: input.siteId },
-                select: { path: true },
-              })
-            ).map((b) => b.path));
+            (siteFilePaths ??= await cachedSiteBlobPaths(ctx.db, input.siteId));
 
           // Changelog URLs: a `changelog/` folder with entries owns its URL, even
           // without a README (the page route renders its index), and otherwise
@@ -2149,28 +2168,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
-          const blobs = await ctx.db.blob.findMany({
-            where: {
-              siteId: input.siteId,
-            },
-            select: {
-              path: true,
-            },
-            orderBy: {
-              path: 'asc',
-            },
-          });
-
-          return blobs.map((blob) => '/' + blob.path); // TODO prepend paths in the db with leading slash
-        },
-        undefined,
-        {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-blob-paths`],
-        },
-      )(input);
+      const paths = await cachedSiteBlobPaths(ctx.db, input.siteId);
+      return paths.map((p) => '/' + p); // TODO prepend paths in the db with leading slash
     }),
   getImageDimensionsMap: publicProcedure
     .input(
