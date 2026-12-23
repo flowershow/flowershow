@@ -127,30 +127,6 @@ type SiteLookupRow = Prisma.SiteGetPayload<{
   select: typeof fullSiteSelectWithTokenVersion;
 }>;
 
-/**
- * Every blob path of a site (no leading slash), cached per site for 60 s.
- * getAllBlobPaths and getBlob share this one entry, so a page that misses
- * getBlob's per-page cache doesn't re-read the site's whole file list from the
- * database. Callers check site access first.
- */
-function cachedSiteBlobPaths(
-  db: PrismaClient,
-  siteId: string,
-): Promise<string[]> {
-  return unstable_cache(
-    async (sid: string) =>
-      (
-        await db.blob.findMany({
-          where: { siteId: sid },
-          select: { path: true },
-          orderBy: { path: 'asc' },
-        })
-      ).map((b) => b.path),
-    ['site-blob-paths'],
-    { revalidate: 60, tags: [siteId, `${siteId}-blob-paths`] },
-  )(siteId);
-}
-
 async function narrowSiteForCaller(
   site: SiteLookupRow | null,
   ctx: { session: { user?: { id: string } } | null; headers: Headers },
@@ -1689,9 +1665,19 @@ export const siteRouter = createTRPCRouter({
             blob = pickBlobForSlug(candidates) ?? null;
           }
 
+          // The whole site's paths are read only when a lookup needs them
+          // (changelog and file-page URLs, wiki links in frontmatter). Reading
+          // them on every miss cost ~1 row per site file per uncached page.
+          // This runs inside unstable_cache, where a nested unstable_cache
+          // never reads its cache, so a shared cached list would not help.
           let siteFilePaths: string[] | undefined;
           const getSiteFilePaths = async () =>
-            (siteFilePaths ??= await cachedSiteBlobPaths(ctx.db, input.siteId));
+            (siteFilePaths ??= (
+              await ctx.db.blob.findMany({
+                where: { siteId: input.siteId },
+                select: { path: true },
+              })
+            ).map((b) => b.path));
 
           // Changelog URLs: a `changelog/` folder with entries owns its URL, even
           // without a README (the page route renders its index), and otherwise
@@ -1783,39 +1769,26 @@ export const siteRouter = createTRPCRouter({
             `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
           const metadata = blob.metadata as PageMetadata | null;
-          const siteFiles = (await getSiteFilePaths()).map((p) => ({
-            path: p,
-          }));
-
-          ['image', 'avatar'].forEach((key) => {
-            if (metadata?.[key]) {
-              let value = metadata[key];
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-
-              metadata[key] = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
+          const resolveFrontmatterLink = async (target: string) => {
+            const wikiTarget = extractWikiLinkTarget(target);
+            if (wikiTarget !== null) {
+              const siteFiles = (await getSiteFilePaths()).map((p) => ({
+                path: p,
+              }));
+              target =
+                matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
             }
-          });
+            return resolveContentLink({ target, siteHostname });
+          };
 
-          if (metadata?.cta) {
-            metadata?.cta.forEach((c) => {
-              let value = c.href;
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-              c.href = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
-            });
+          for (const key of ['image', 'avatar']) {
+            if (metadata?.[key]) {
+              metadata[key] = await resolveFrontmatterLink(metadata[key]);
+            }
+          }
+
+          for (const c of metadata?.cta ?? []) {
+            c.href = await resolveFrontmatterLink(c.href);
           }
 
           if (
@@ -1824,32 +1797,15 @@ export const siteRouter = createTRPCRouter({
             !Array.isArray(metadata.hero)
           ) {
             if (typeof metadata.hero.image === 'string') {
-              let value = metadata.hero.image;
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-
-              metadata.hero.image = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
+              metadata.hero.image = await resolveFrontmatterLink(
+                metadata.hero.image,
+              );
             }
 
             if (Array.isArray(metadata.hero.cta)) {
-              metadata.hero.cta.forEach((c) => {
-                let value = c.href;
-                const wikiTarget = extractWikiLinkTarget(value);
-                if (wikiTarget !== null) {
-                  value =
-                    matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-                }
-                c.href = resolveContentLink({
-                  target: value,
-                  siteHostname,
-                });
-              });
+              for (const c of metadata.hero.cta) {
+                c.href = await resolveFrontmatterLink(c.href);
+              }
             }
           }
 
@@ -2168,8 +2124,28 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      const paths = await cachedSiteBlobPaths(ctx.db, input.siteId);
-      return paths.map((p) => '/' + p); // TODO prepend paths in the db with leading slash
+      return await unstable_cache(
+        async (input) => {
+          const blobs = await ctx.db.blob.findMany({
+            where: {
+              siteId: input.siteId,
+            },
+            select: {
+              path: true,
+            },
+            orderBy: {
+              path: 'asc',
+            },
+          });
+
+          return blobs.map((blob) => '/' + blob.path); // TODO prepend paths in the db with leading slash
+        },
+        undefined,
+        {
+          revalidate: 60, // 1 minute
+          tags: [`${input.siteId}`, `${input.siteId}-blob-paths`],
+        },
+      )(input);
     }),
   getImageDimensionsMap: publicProcedure
     .input(
