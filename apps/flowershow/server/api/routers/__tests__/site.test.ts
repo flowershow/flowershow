@@ -850,6 +850,66 @@ describe('site.getBlob', () => {
       ).rejects.toThrow('Page not found');
     });
   });
+
+  describe('frontmatter links', () => {
+    const readsAllPaths = (db: ReturnType<typeof createMockDb>) =>
+      vi
+        .mocked(db.blob.findMany)
+        .mock.calls.some(([args]: any[]) => args?.select?.path === true);
+
+    it('resolves a wiki-link image and cta to the matched site file', async () => {
+      const blobs = [
+        makeBlob({
+          id: 'page',
+          path: 'about.md',
+          appPath: 'about',
+          metadata: {
+            title: 'About',
+            image: '[[shot.png]]',
+            cta: [{ href: '[[docs/intro]]', label: 'Start' }],
+          },
+        }),
+        makeBlob({
+          id: 'img',
+          path: 'assets/shot.png',
+          appPath: null,
+          extension: 'png',
+          metadata: null,
+        }),
+        makeBlob({ id: 'intro', path: 'docs/intro.md', appPath: 'docs/intro' }),
+      ];
+      const db = createMockDb({ blobs });
+      const result = await createCaller(db).site.getBlob({
+        siteId: 'site-1',
+        slug: 'about',
+      });
+
+      const metadata = result.metadata as any;
+      expect(metadata.image).toContain('assets/shot.png');
+      expect(metadata.image).not.toContain('[[');
+      expect(metadata.cta[0].href).toContain('docs/intro');
+      expect(metadata.cta[0].href).not.toContain('[[');
+    });
+
+    it("does not read the site's whole path list without wiki links", async () => {
+      const blobs = [
+        makeBlob({
+          id: 'page',
+          path: 'about.md',
+          appPath: 'about',
+          metadata: { title: 'About', image: '/assets/shot.png' },
+        }),
+      ];
+      const db = createMockDb({ blobs });
+      const result = await createCaller(db).site.getBlob({
+        siteId: 'site-1',
+        slug: 'about',
+      });
+
+      expect((result.metadata as any).image).toContain('/assets/shot.png');
+      expect(readsAllPaths(db)).toBe(false);
+    });
+  });
 });
 
 describe('site.getListComponentItems', () => {

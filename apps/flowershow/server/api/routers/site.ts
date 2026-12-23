@@ -1665,6 +1665,11 @@ export const siteRouter = createTRPCRouter({
             blob = pickBlobForSlug(candidates) ?? null;
           }
 
+          // The whole site's paths are read only when a lookup needs them
+          // (changelog and file-page URLs, wiki links in frontmatter). Reading
+          // them on every miss cost ~1 row per site file per uncached page.
+          // This runs inside unstable_cache, where a nested unstable_cache
+          // never reads its cache, so a shared cached list would not help.
           let siteFilePaths: string[] | undefined;
           const getSiteFilePaths = async () =>
             (siteFilePaths ??= (
@@ -1764,39 +1769,26 @@ export const siteRouter = createTRPCRouter({
             `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
           const metadata = blob.metadata as PageMetadata | null;
-          const siteFiles = (await getSiteFilePaths()).map((p) => ({
-            path: p,
-          }));
-
-          ['image', 'avatar'].forEach((key) => {
-            if (metadata?.[key]) {
-              let value = metadata[key];
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-
-              metadata[key] = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
+          const resolveFrontmatterLink = async (target: string) => {
+            const wikiTarget = extractWikiLinkTarget(target);
+            if (wikiTarget !== null) {
+              const siteFiles = (await getSiteFilePaths()).map((p) => ({
+                path: p,
+              }));
+              target =
+                matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
             }
-          });
+            return resolveContentLink({ target, siteHostname });
+          };
 
-          if (metadata?.cta) {
-            metadata?.cta.forEach((c) => {
-              let value = c.href;
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-              c.href = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
-            });
+          for (const key of ['image', 'avatar']) {
+            if (metadata?.[key]) {
+              metadata[key] = await resolveFrontmatterLink(metadata[key]);
+            }
+          }
+
+          for (const c of metadata?.cta ?? []) {
+            c.href = await resolveFrontmatterLink(c.href);
           }
 
           if (
@@ -1805,32 +1797,15 @@ export const siteRouter = createTRPCRouter({
             !Array.isArray(metadata.hero)
           ) {
             if (typeof metadata.hero.image === 'string') {
-              let value = metadata.hero.image;
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-
-              metadata.hero.image = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
+              metadata.hero.image = await resolveFrontmatterLink(
+                metadata.hero.image,
+              );
             }
 
             if (Array.isArray(metadata.hero.cta)) {
-              metadata.hero.cta.forEach((c) => {
-                let value = c.href;
-                const wikiTarget = extractWikiLinkTarget(value);
-                if (wikiTarget !== null) {
-                  value =
-                    matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-                }
-                c.href = resolveContentLink({
-                  target: value,
-                  siteHostname,
-                });
-              });
+              for (const c of metadata.hero.cta) {
+                c.href = await resolveFrontmatterLink(c.href);
+              }
             }
           }
 
