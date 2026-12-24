@@ -71,6 +71,7 @@
     "jose": "^6.2.8",
     "jsep": "^1.4.0",
     "jsonwebtoken": "^9.0.3",
+    "linkify-it": "3.0.3",
     "lottie-react": "^2.4.1",
     "lucide-react": "^0.546.0",
     "mdast-util-mdx-jsx": "^3.2.0",
