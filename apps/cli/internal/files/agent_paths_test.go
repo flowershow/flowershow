@@ -30,7 +30,7 @@ func TestAgentPaths(t *testing.T) {
 		{".claude/skills/a.md", `[".claude/skills/"]`, false},
 		{".claude/settings.json", `["/", "/.claude/skills"]`, true},
 		{".claude/skills-old/a.md", `["/index.md", "/.claude/skills"]`, true},
-		{"app/.claude/a.md", `["/app"]`, true},
+		{"app/.claude/a.md", `["/app", "/index.md"]`, true},
 	}
 	for _, c := range cases {
 		dir := t.TempDir()
