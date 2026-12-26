@@ -64,8 +64,9 @@ BEGIN
 END $$;
 
 -- A username change holds no file rows, so it can wait for a delete to finish.
+-- SECURITY DEFINER, because locking a site's row takes the right to update it.
 CREATE OR REPLACE FUNCTION site_owner_changed() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   owned TEXT[];
 BEGIN
