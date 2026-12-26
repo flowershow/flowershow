@@ -13,6 +13,7 @@ import {
   assertCurrentPreview,
   assertPreviewSize,
   assertSyncMatchesSite,
+  getSyncSite,
   isSupersededPreview,
   openLiveCopy,
   settleFailedPreview,
@@ -73,11 +74,10 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
 
       // Verify site exists, and is of the kind this sync is for
       const site = await step.do('fetch-site', async () => {
-        const rows =
-          await sql`SELECT id, preview_pr_number, preview_of_id FROM "Site" WHERE id = ${siteId}`;
-        if (rows.length === 0) throw new Error(`Site ${siteId} not found.`);
-        assertSyncMatchesSite(rows[0], previewPublishId);
-        return rows[0];
+        const row = await getSyncSite(sql, siteId);
+        if (!row) throw new Error(`Site ${siteId} not found.`);
+        assertSyncMatchesSite(row, previewPublishId);
+        return row;
       });
 
       // Create the Publish record

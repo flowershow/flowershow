@@ -8,7 +8,7 @@ import { DocConversionWorkflow } from './doc-conversion-workflow.js';
 import { GitHubSyncWorkflow } from './github-sync-workflow.js';
 import { PublishFinalizerWorkflow } from './publish-finalizer-workflow.js';
 import { handleMessage } from './queue-consumer.js';
-import { assertSyncMatchesSite } from './pr-preview.js';
+import { assertSyncMatchesSite, getSyncSite } from './pr-preview.js';
 import { reportToApp } from './report-to-app.js';
 import { deleteStoragePrefix } from './storage.js';
 import { captureError, generateId } from './utils.js';
@@ -61,9 +61,7 @@ export default {
           publishId = previewPublishId ?? generateId();
 
           // Before touching anything: a preview build never runs on a live site.
-          const [site] = await sql`
-            SELECT preview_pr_number, preview_publish_id FROM "Site" WHERE id = ${siteId}
-          `;
+          const site = await getSyncSite(sql, siteId);
           if (!site) return new Response('Site not found', { status: 404 });
           try {
             assertSyncMatchesSite(site, previewPublishId);

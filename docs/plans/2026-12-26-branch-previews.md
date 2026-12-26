@@ -153,7 +153,7 @@ GitHub does not resend an event we accepted but failed to process. So the nightl
 ## Rollout
 
 1. Ola updates the app's permission.
-2. Deploy the app, then the worker straight after. The app's deploy adds the columns the new worker reads, so **the worker must not go first**: every live sync would fail. The switch is off everywhere, so nothing changes for users. Before undoing it, end every preview: the PR says how, and what would be lost.
+2. Merge. The app and the worker both deploy by themselves, in either order: until the app's deploy has added the columns, the worker treats every site as a live one, so live sync carries on. The switch is off everywhere, so nothing changes for users. Before undoing it, end every preview: the PR says how, and what would be lost.
 3. Turn it on for one of our own sites, approve the permission there, and run the real test.
 4. Announce it: remove `publish: false` from the changelog entry.
 

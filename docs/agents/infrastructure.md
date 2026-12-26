@@ -11,3 +11,4 @@
 ## Vercel
 
 - The app (`apps/flowershow`) is deployed on Vercel. Agents have no Vercel access, so a new production env var needs Rufus or Ola. Prefer designs that need no new env vars (config lives in code).
+- **PR preview builds share one preview database, separate from production** (seen on 2026-11-09, PR #1534). Every preview build runs `prisma migrate deploy` on it, so a migration is applied there as soon as its PR is pushed. After that, don't rename or edit its `migration.sql`: every preview build, on every PR, would then fail with P3009. Add a new migration instead.

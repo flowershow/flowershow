@@ -4,12 +4,16 @@ vi.mock('cloudflare:workers', () => ({ WorkflowEntrypoint: class {} }));
 
 const queries = [];
 let site;
+let migrated = true;
 vi.mock('../../src/clients.js', () => ({
   getPostgresClient: () =>
     Object.assign(
       async (strings) => {
         const text = strings.join('?');
         queries.push(text);
+        if (!migrated && text.includes('preview_')) {
+          throw Object.assign(new Error('no such column'), { code: '42703' });
+        }
         if (text.includes('FROM "Site"')) return site ? [site] : [];
         if (text.includes('FROM "Publish"')) return [{ id: 'running' }];
         return [];
@@ -56,6 +60,19 @@ it('starts a live sync as before', async () => {
   expect(response.ok).toBe(true);
   expect(terminate).toHaveBeenCalled();
   expect(create.mock.calls[0][0].params).not.toHaveProperty('previewPublishId');
+});
+
+it('starts a live sync, but no preview, before the migration has run', async () => {
+  migrated = false;
+  try {
+    const live = await sync({ id: 'site' });
+    expect(live.create).toHaveBeenCalledOnce();
+    const preview = await sync({ id: 'site' }, 'pub1');
+    expect(preview.response.status).toBe(409);
+    expect(preview.create).not.toHaveBeenCalled();
+  } finally {
+    migrated = true;
+  }
 });
 
 it('starts the current build of a preview under the id the app chose', async () => {

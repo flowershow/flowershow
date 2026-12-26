@@ -22,6 +22,25 @@ export const isSupersededPreview = (err) =>
   Boolean(err?.message?.includes(SUPERSEDED));
 
 /**
+ * The site's row as the guards below need it, or undefined. Merging to main
+ * deploys this worker and the app separately, so the preview columns may not
+ * exist yet: every site is a live one then, and live syncs must carry on.
+ */
+export async function getSyncSite(sql, siteId) {
+  try {
+    const [site] = await sql`
+      SELECT id, preview_pr_number, preview_of_id, preview_publish_id
+      FROM "Site" WHERE id = ${siteId}
+    `;
+    return site;
+  } catch (err) {
+    if (err?.code !== '42703') throw err; // Postgres: undefined column
+    const [site] = await sql`SELECT id FROM "Site" WHERE id = ${siteId}`;
+    return site;
+  }
+}
+
+/**
  * Refuse a sync whose kind does not match its site, so a mistake in the caller
  * can never put a pull request on a live site. `site` has `preview_pr_number`.
  */
