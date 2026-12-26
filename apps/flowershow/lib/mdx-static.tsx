@@ -36,12 +36,12 @@ const TAGS = new Set(
 
 const VOID = new Set(['br', 'col', 'hr', 'img', 'input', 'wbr']);
 
-/** React names. Not `ref`, `key`, `dangerouslySetInnerHTML` or `on…` handlers. */
+/** React's names, and the HTML parser's where they differ. Not `ref`, `key`, `dangerouslySetInnerHTML` or `on…` handlers. */
 const ATTRIBUTES = new Set(
   (
     'align alt checked cite className colSpan dateTime dir disabled headers height href id lang open rel reversed role ' +
     'rowSpan scope span src start target title type value width ' +
-    'viewBox d fill stroke strokeWidth strokeLinecap strokeLinejoin preserveAspectRatio points x y x1 x2 y1 y2 ' +
+    'viewBox d fill stroke strokeWidth strokeLinecap strokeLinejoin strokeLineCap strokeLineJoin preserveAspectRatio points x y x1 x2 y1 y2 ' +
     'cx cy r rx ry transform xmlns display encoding mathvariant stretchy fence separator'
   ).split(' '),
 );
@@ -145,13 +145,6 @@ function copy(node: Node, budget: Budget): any[] {
         )
           return [];
         if (value !== undefined) attributes.push([key, value]);
-      }
-      if (name === 'img') {
-        // `internal` sends it to next/image, which throws on an unknown host
-        for (const attribute of attributes) {
-          if (/^class(Name)?$/.test(attribute[0]))
-            attribute[1] = String(attribute[1]).replace(/\binternal\b/g, '');
-        }
       }
       return element(name, attributes, node, budget);
     }

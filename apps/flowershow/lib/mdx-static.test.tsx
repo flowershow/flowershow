@@ -120,12 +120,12 @@ it('gives up when the HTML parser multiplies elements', async () => {
   expect(() => renderStaticMdx(tree)).toThrow('Too large');
 });
 
-it('renders content in elements that can have none, and odd images', async () => {
+it('renders elements that can have no content', async () => {
   const html = await staticHtml(
-    'Kept\n\n<svg><input disabled>x</input></svg>\n\n<img className="internal" src="https://example.com/a.png" />',
+    'Kept\n\n<svg><input disabled>x</input></svg>\n\n<svg viewBox="0 0 9 9"><path strokeLinecap="round" d="M0 0" /></svg>',
   );
   expect(html).toContain('Kept');
-  expect(html).toContain('src="https://example.com/a.png"');
+  expect(html).toContain('<svg viewBox="0 0 9 9"><path stroke-linecap="round"');
 });
 
 it('makes HTML that a browser leaves as it is', async () => {

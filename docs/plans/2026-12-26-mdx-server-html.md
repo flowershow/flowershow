@@ -103,4 +103,6 @@ A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap desi
 
 **Differences from the design above:** frames, video, `<style>` and buttons are left out until the browser renders the page. Pictures and code blocks use the same components as `.md` pages.
 
+**Before listing a site with a lot of maths:** a formula is many nested elements, so a page with more than about 70 may get no static version.
+
 **What a reader of a listed site can notice:** text appears at once instead of after loading. Charts and custom styles then appear and can move the text. A text selection made before that moment is lost.
