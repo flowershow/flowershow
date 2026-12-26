@@ -172,6 +172,12 @@ async function narrowSiteForCaller(
   return anonymous;
 }
 
+/** `.env` files and folders (and templates): never a fallback home page. */
+const ENV_FILE_WHERE = [
+  { path: { startsWith: '.env', mode: 'insensitive' as const } },
+  { path: { contains: '/.env', mode: 'insensitive' as const } },
+];
+
 export const siteRouter = createTRPCRouter({
   get: publicProcedure
     .input(
@@ -1678,6 +1684,7 @@ export const siteRouter = createTRPCRouter({
             // over changelog.md); any md/mdx page beats a Word document.
             blob = pickBlobForSlug(candidates) ?? null;
           }
+          if (blob && isEnvFile(blob.path)) blob = null;
 
           // The whole site's paths are read only when a lookup needs them
           // (changelog and file-page URLs, wiki links in frontmatter). Reading
@@ -1742,6 +1749,7 @@ export const siteRouter = createTRPCRouter({
                 appPath: { not: null },
                 // the 404 page is never the home page
                 path: { notIn: [...NOT_FOUND_PAGE_FILES] },
+                NOT: ENV_FILE_WHERE,
               },
               orderBy: [
                 { appPath: { sort: 'asc', nulls: 'last' } },
@@ -1759,6 +1767,7 @@ export const siteRouter = createTRPCRouter({
                 siteId: input.siteId,
                 extension: 'html',
                 path: { notIn: [...SITE_CHROME_FILES] },
+                NOT: ENV_FILE_WHERE,
               },
               orderBy: { path: 'asc' },
             });
@@ -1853,7 +1862,7 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      // Outside the cache, so a copy cached earlier isn't returned.
+      // Checked outside the cache.
       if (isEnvFile(input.path)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Blob not found' });
       }
@@ -1903,7 +1912,7 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      // Outside the cache, so a copy cached earlier isn't returned.
+      // Checked outside the cache.
       if (!blobForTags || isEnvFile(blobForTags.path)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
@@ -2208,7 +2217,11 @@ export const siteRouter = createTRPCRouter({
 
           const map: Record<string, { width: number; height: number }> = {};
           for (const blob of blobs) {
-            if (blob.width != null && blob.height != null) {
+            if (
+              blob.width != null &&
+              blob.height != null &&
+              !isEnvFile(blob.path)
+            ) {
               map[`/${blob.path}`] = {
                 width: blob.width,
                 height: blob.height,

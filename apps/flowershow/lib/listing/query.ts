@@ -117,7 +117,7 @@ export async function queryListingIndex(
       });
       return buildIndex(selectListingRows(rows, s, today), s);
     },
-    ['listing-index'],
+    ['listing-index-2'],
     { revalidate: 60, tags: [siteId] },
   )(siteId, key);
 }

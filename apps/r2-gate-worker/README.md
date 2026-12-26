@@ -1,6 +1,6 @@
 # r2-gate-worker
 
-**Deploy with `wrangler` against the Datopian Cloudflare account** (account id in `wrangler.toml`); agents can do this, see `docs/agents/infrastructure.md` on `main`. Nothing here has been deployed yet. Changing Cloudflare dashboard settings (bucket CORS, `r2.dev`, Transform Rules) still needs a human.
+**Deploy with `wrangler` against the Datopian Cloudflare account** (account id in `wrangler.toml`); agents can do this, see `docs/agents/infrastructure.md` on `main`. The first version went live on 6 December 2026. Changing Cloudflare dashboard settings (bucket CORS, `r2.dev`, Transform Rules) still needs a human.
 
 A Cloudflare Worker that fronts `r2.flowershow.app` (bucket `flowershow-cloud`). Before it, every uploaded file was public at `https://r2.flowershow.app/<siteId>/main/raw/<path>`, including files of password-protected sites, and `siteId` is public. The Worker:
 

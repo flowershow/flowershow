@@ -1,3 +1,4 @@
+import { isEnvFile } from '@flowershow/core';
 import type { AnnotationSettings } from '@flowershow/api-contract';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { unstable_cache } from 'next/cache';
@@ -131,7 +132,7 @@ export async function openPage(
     where: { siteId_path: { siteId: site.id, path } },
     select: { metadata: true, sha: true, appPath: true },
   });
-  if (!blob) return null;
+  if (!blob || isEnvFile(path)) return null;
   const siteConfig = await loadResolvedSiteConfig(site);
   const enabled = isAnnotationsEnabled({
     site,

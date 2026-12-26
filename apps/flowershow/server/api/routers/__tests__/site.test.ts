@@ -1631,6 +1631,8 @@ describe('site read-path authorization on a MEMBERS site', () => {
           blobs: membersBlobs().map((blob) => ({
             ...blob,
             path,
+            width: 1,
+            height: 1,
             permalink: '/env-page',
             site: { ...blob.site, privacyMode: 'PUBLIC' },
           })),
@@ -1649,12 +1651,25 @@ describe('site read-path authorization on a MEMBERS site', () => {
         'getPermalinks',
         'getPermalinksMapping',
         'getSiteTree',
+        'getImageDimensionsMap',
         'getGraphData',
         'getChangelogEntries',
       ]) {
         const listed = JSON.stringify(await READS[name]!(c));
         expect(listed, name).not.toMatch(/env|roadmap/);
       }
+    }
+    // An `.env` page is never the home page.
+    const db = createMockDb({ blobs: [], site: makeSite() }) as any;
+    await outcome(
+      createCaller(db).site.getBlob({ siteId: 'site-1', slug: '/' }),
+    );
+    const fallbacks = db.blob.findFirst.mock.calls.filter(
+      ([args]: any) => args.where.extension,
+    );
+    expect(fallbacks.length).toBeGreaterThan(1);
+    for (const [args] of fallbacks) {
+      expect(JSON.stringify(args.where.NOT)).toContain('.env');
     }
     expect(await READS.getAllBlobPaths!(read('.env.example'))).toEqual([
       '/.env.example',

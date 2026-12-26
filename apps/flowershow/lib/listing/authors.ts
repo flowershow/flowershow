@@ -1,4 +1,4 @@
-import { matchLinkTarget } from '@flowershow/core';
+import { isEnvFile, matchLinkTarget } from '@flowershow/core';
 import { unstable_cache } from 'next/cache';
 import { resolveContentLink } from '@/lib/resolve-link';
 import prisma from '@/server/db';
@@ -88,7 +88,8 @@ async function fetchAuthorRows(
       metadata: true,
     },
   })) as AuthorBlob[];
-  return blobs.map((b) => {
+  const listed = blobs.filter((b) => !isEnvFile(b.path));
+  return listed.map((b) => {
     const m = b.metadata ?? {};
     return {
       id: b.id,
