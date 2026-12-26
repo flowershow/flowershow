@@ -236,6 +236,9 @@ type HTTPError struct {
 	StatusCode int
 	Code       string
 	Message    string
+	// Links holds the response's *Url fields: pages where a person has to act,
+	// such as installUrl or upgradeUrl.
+	Links map[string]string
 }
 
 // GitHubSyncConflict is the `error` of the 409 the server returns for a
@@ -315,9 +318,24 @@ func apiError(resp *http.Response) error {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(body, &errResp) == nil && errResp.Message != "" {
-		return &HTTPError{StatusCode: resp.StatusCode, Code: errResp.Error, Message: errResp.Message}
+		return &HTTPError{StatusCode: resp.StatusCode, Code: errResp.Error, Message: errResp.Message, Links: errorLinks(body)}
 	}
 	return &HTTPError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("HTTP %s", resp.Status)}
+}
+
+// errorLinks picks the *Url string fields out of an error body.
+func errorLinks(body []byte) map[string]string {
+	var fields map[string]interface{}
+	if json.Unmarshal(body, &fields) != nil {
+		return nil
+	}
+	links := map[string]string{}
+	for k, v := range fields {
+		if s, ok := v.(string); ok && strings.HasSuffix(k, "Url") {
+			links[k] = s
+		}
+	}
+	return links
 }
 
 // AnonCreateSiteResponse is returned by POST /api/sites/anon.

@@ -3,6 +3,7 @@ import {
   DomainConfigResponse,
   DomainResponse,
   DomainVerificationResponse,
+  DomainVerificationStatusProps,
 } from '@/lib/types';
 
 const assertValidDomain = (domain: string) => {
@@ -134,6 +135,38 @@ export const verifyDomain = async (
       },
     },
   ).then((res) => res.json());
+};
+
+/**
+ * Ask Vercel how a domain is doing now. Tries to verify it first when its
+ * ownership is still unproven, so calling this again is how a new TXT record
+ * gets picked up.
+ */
+export const checkDomain = async (domain: string) => {
+  const [domainJson, configJson] = await Promise.all([
+    getDomainResponse(domain),
+    getConfigResponse(domain),
+  ]);
+
+  let status: DomainVerificationStatusProps;
+  let verified = false;
+  if (domainJson?.error?.code === 'not_found') {
+    // domain not found on Vercel project
+    status = 'Domain Not Found';
+  } else if (domainJson.error) {
+    status = 'Unknown Error';
+  } else if (!domainJson.verified) {
+    // if domain is not verified, we try to verify now
+    const verificationJson = await verifyDomain(domain);
+    verified = Boolean(verificationJson?.verified);
+    status = verified ? 'Valid Configuration' : 'Pending Verification';
+  } else {
+    verified = true;
+    status = configJson.misconfigured
+      ? 'Invalid Configuration'
+      : 'Valid Configuration';
+  }
+  return { status, verified, domainJson, configJson };
 };
 
 export const getSubdomain = (name: string, apexName: string) => {

@@ -24,8 +24,8 @@ vi.mock('@/lib/storage-limits', () => ({
   getSiteStorageBytes: vi.fn(),
 }));
 
-vi.mock('@/lib/domains', () => ({
-  removeDomainAndVariantFromVercelProject: vi.fn().mockResolvedValue(undefined),
+vi.mock('@/lib/custom-domain', () => ({
+  releaseCustomDomain: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/lib/otel-logger', () => ({
@@ -33,7 +33,7 @@ vi.mock('@/lib/otel-logger', () => ({
   SeverityNumber: { INFO: 9, WARN: 13, ERROR: 17 },
 }));
 
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import { releaseCustomDomain } from '@/lib/custom-domain';
 import { log } from '@/lib/otel-logger';
 import { getSiteStorageBytes } from '@/lib/storage-limits';
 import prisma from '@/server/db';
@@ -265,11 +265,9 @@ describe('reconcileUserSitePlans', () => {
       order.push('write');
       return { count: 1 };
     }) as any);
-    vi.mocked(removeDomainAndVariantFromVercelProject).mockImplementation(
-      (async () => {
-        order.push('vercel');
-      }) as any,
-    );
+    vi.mocked(releaseCustomDomain).mockImplementation((async () => {
+      order.push('vercel');
+    }) as any);
 
     await reconcileUserSitePlans('user-1');
 
@@ -319,7 +317,7 @@ describe('reconcileUserSitePlans', () => {
     const { changed } = await reconcileUserSitePlans('user-1');
 
     expect(prisma.site.updateMany).toHaveBeenCalledTimes(1);
-    expect(removeDomainAndVariantFromVercelProject).not.toHaveBeenCalled();
+    expect(releaseCustomDomain).not.toHaveBeenCalled();
     expect(prisma.site.update).not.toHaveBeenCalled();
     expect(changed).toEqual([]);
   });
@@ -431,16 +429,11 @@ describe('downgradeSiteToFree', () => {
     expect(args.data).not.toHaveProperty('accessPasswordHash');
     expect(args.data).not.toHaveProperty('tokenVersion');
     expect(args.data).not.toHaveProperty('storageAllowanceBytes');
-    expect(removeDomainAndVariantFromVercelProject).toHaveBeenCalledWith(
-      'example.com',
-    );
+    expect(releaseCustomDomain).toHaveBeenCalledWith('example.com');
     // The domain leaves Vercel only after the DB write.
     expect(
       vi.mocked(prisma.site.updateMany).mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      vi.mocked(removeDomainAndVariantFromVercelProject).mock
-        .invocationCallOrder[0]!,
-    );
+    ).toBeLessThan(vi.mocked(releaseCustomDomain).mock.invocationCallOrder[0]!);
   });
 
   it('sets a storage allowance of ceil(total * 1.1) when over the Free cap', async () => {
@@ -473,11 +466,11 @@ describe('downgradeSiteToFree', () => {
     );
 
     expect(changed).toBe(false);
-    expect(removeDomainAndVariantFromVercelProject).not.toHaveBeenCalled();
+    expect(releaseCustomDomain).not.toHaveBeenCalled();
   });
 
   it('Vercel failure is logged at ERROR, not rethrown; the DB write stands', async () => {
-    vi.mocked(removeDomainAndVariantFromVercelProject).mockRejectedValueOnce(
+    vi.mocked(releaseCustomDomain).mockRejectedValueOnce(
       new Error('vercel down'),
     );
 

@@ -1,7 +1,7 @@
 import type { PostHog } from 'posthog-node';
 import { env } from '@/env.mjs';
 import { deleteProject } from '@/lib/content-store';
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import { releaseCustomDomain } from '@/lib/custom-domain';
 import { deleteSiteCollection } from '@/lib/typesense';
 
 /**
@@ -26,7 +26,7 @@ export async function finishSiteDeletion(
   const results = await Promise.allSettled([
     deleteSiteContent(id),
     customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production'
-      ? removeDomainAndVariantFromVercelProject(customDomain)
+      ? releaseCustomDomain(customDomain)
       : null,
   ]);
   for (const result of results) {

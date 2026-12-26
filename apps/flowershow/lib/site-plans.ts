@@ -6,7 +6,7 @@ import type {
   SubscriptionStatus,
 } from '@prisma/client';
 import { env } from '@/env.mjs';
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import { releaseCustomDomain } from '@/lib/custom-domain';
 import { PLAN_LIMITS } from '@/lib/entitlements';
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import { getSiteStorageBytes } from '@/lib/storage-limits';
@@ -127,7 +127,7 @@ async function removeDowngradedDomain(
 ): Promise<void> {
   if (env.NEXT_PUBLIC_VERCEL_ENV !== 'production') return;
   try {
-    await removeDomainAndVariantFromVercelProject(domain);
+    await releaseCustomDomain(domain);
   } catch (error) {
     log('Vercel domain removal on downgrade failed', SeverityNumber.ERROR, {
       siteId,

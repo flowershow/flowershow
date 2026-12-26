@@ -11,6 +11,7 @@ import {
   registerCliAuthRoutes,
   registerGitHubAppRoutes,
   registerSearchRoutes,
+  registerSiteDomainRoutes,
   registerSiteOwnerRoutes,
   registerSitesRoutes,
   registerUserRoutes,
@@ -60,7 +61,7 @@ const TAGS = [
     description: 'GitHub App installation management and OAuth callbacks',
   },
   { name: 'Webhooks', description: 'Inbound webhooks from GitHub and Stripe' },
-  { name: 'Domain', description: 'Custom domain verification' },
+  { name: 'Domain', description: 'Custom domains: set, check and remove' },
   { name: 'SEO', description: 'Sitemap and robots.txt generation' },
 ] as const;
 
@@ -116,6 +117,7 @@ export function generateOpenApiDocument(): OpenAPIObject {
   registerAnnotationsRoutes(registry);
   registerAnonymousRoutes(registry);
   registerSearchRoutes(registry);
+  registerSiteDomainRoutes(registry);
   registerSiteOwnerRoutes(registry);
   registerGitHubAppRoutes(registry);
   registerWebhooksRoutes(registry);

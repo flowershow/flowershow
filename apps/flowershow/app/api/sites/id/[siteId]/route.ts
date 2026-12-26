@@ -18,6 +18,7 @@ import {
   finishSiteDeletion,
 } from '@/lib/delete-site-content';
 import PostHogClient from '@/lib/server-posthog';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
 
 /**
@@ -53,6 +54,7 @@ export async function GET(
         ghRepository: true,
         ghBranch: true,
         customDomain: true,
+        customDomainLiveAt: true,
         subdomain: true,
         rootDir: true,
         privacyMode: true,
@@ -93,9 +95,7 @@ export async function GET(
     const totalSize = site.blobs.reduce((sum, blob) => sum + blob.size, 0);
 
     // Determine site URL
-    const siteUrl = site.customDomain
-      ? `https://${site.customDomain}`
-      : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
+    const siteUrl = siteApiUrl(site);
 
     const siteConfigJson = (site.configJson ?? {}) as unknown as SiteConfig &
       typeof SITE_CONFIG_DEFAULTS;

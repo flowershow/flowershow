@@ -2511,6 +2511,13 @@ describe('site.create rate limit', () => {
   });
 });
 
+/** Saving a domain locks the pair and checks that no other site holds it. */
+function allowDomainClaim(db: any) {
+  db.$executeRaw = vi.fn();
+  db.site.findFirst = vi.fn(async () => null);
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+}
+
 describe('site.update key classification', () => {
   it('classifies every SiteUpdateKey', () => {
     expect(SITE_UPDATE_KEY_ROLE).toEqual({
@@ -2556,6 +2563,7 @@ describe('site.update key classification', () => {
 
   it('owner may still change customDomain', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    allowDomainClaim(db);
     (db.site as any).update = vi.fn(async () => makeSite());
     await createAuthenticatedCaller(db).site.update({
       id: 'site-1',
@@ -2578,6 +2586,7 @@ describe('site.update key classification', () => {
         customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
       });
       const db = createMockDb({ site: live });
+      allowDomainClaim(db);
       (db.site as any).update = vi.fn(async () => live);
       await createAuthenticatedCaller(db).site.update({
         id: 'site-1',
@@ -2590,6 +2599,37 @@ describe('site.update key classification', () => {
       });
     },
   );
+});
+
+describe('site.update customDomain errors', () => {
+  it('says a domain is taken when another site holds it', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    allowDomainClaim(db);
+    (db.site as any).findFirst = vi.fn(async () => ({ id: 'other' }));
+    (db.site as any).update = vi.fn();
+    await expect(
+      createAuthenticatedCaller(db).site.update({
+        id: 'site-1',
+        key: SiteUpdateKey.customDomain,
+        value: 'example.com',
+      }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('already used by another'),
+    });
+    expect((db.site as any).update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a domain on a Free site', async () => {
+    const db = createMockDb({ site: makeSite() });
+    await expect(
+      createAuthenticatedCaller(db).site.update({
+        id: 'site-1',
+        key: SiteUpdateKey.customDomain,
+        value: 'example.com',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
 });
 
 describe('site router: publish vs admin', () => {
