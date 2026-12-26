@@ -977,33 +977,127 @@ test.each([
 test.each([
   ['indented block', '---\n  title: a: b\n  publish: False\n---\n# Hi'],
   ['wrong indentation', '---\n  title: a\npublish: false\n---\n# Hi'],
-  ['line after it wrongly indented', '---\npublish: false\n\tdesc: y\n---\n# Hi'],
-  ['stray line under it', '---\npublish: false\n  stray\ntitle: a: b\n---\n# Hi'],
+  [
+    'line after it wrongly indented',
+    '---\npublish: false\n\tdesc: y\n---\n# Hi',
+  ],
+  [
+    'stray line under it',
+    '---\npublish: false\n  stray\ntitle: a: b\n---\n# Hi',
+  ],
   ['given twice', '---\npublish: false\npublish: false\n---\n# Hi'],
   ['long closing line', '---\ntitle: a: b\npublish: False\n----\n# Hi'],
   ['never closed', '---\ntitle: My page\npublish: false\n\n# Hi\n\nText.'],
-  ['never closed, after a list', '---\ntags:\n- a\npublish: False\n# Hi\n\nText.'],
-])('parseMarkdown honours publish in a broken block (%s)', async (_, markdown) => {
-  expect(await flagsOf(markdown)).toEqual({
-    publish: false,
-    draft: false,
-    broken: true,
-  });
-});
+  [
+    'never closed, after a list',
+    '---\ntags:\n- a\npublish: False\n# Hi\n\nText.',
+  ],
+])(
+  'parseMarkdown honours publish in a broken block (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: false,
+      draft: false,
+      broken: true,
+    });
+  },
+);
 
-const BODY = 'Set this:\n\ndraft: true\npublish: false\n\n```yaml\ndraft: true\npublish: false\n```\n';
+const BODY =
+  'Set this:\n\ndraft: true\npublish: false\n\n```yaml\ndraft: true\npublish: false\n```\n';
 test.each([
   ['broken block', `---\n${BROKEN}\n---\n# Hi\n\n${BODY}`],
   ['never closed', `---\n${BROKEN}\n\n# Hi\n\n${BODY}`],
-  ['never closed, no blank line', `---\n${BROKEN}\n# Hi\ndraft: true\npublish: false\n`],
-  ['never closed, text first', '---\nSome text\ndraft: true\npublish: false\n\n# Hi: a: b'],
+  [
+    'never closed, no blank line',
+    `---\n${BROKEN}\n# Hi\ndraft: true\npublish: false\n`,
+  ],
+  [
+    'never closed, text first',
+    '---\nSome text\ndraft: true\npublish: false\n\n# Hi: a: b',
+  ],
   ['starts with a line across the page', `---\n\n${BODY}`],
-])('parseMarkdown ignores publish and draft in the body (%s)', async (_, markdown) => {
-  expect(await flagsOf(markdown)).toEqual({
-    publish: true,
-    draft: false,
-    broken: true,
-  });
+])(
+  'parseMarkdown ignores publish and draft in the body (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: true,
+      draft: false,
+      broken: true,
+    });
+  },
+);
+
+// Accepted in a broken block before each entry was read as YAML; still are.
+test.each([
+  [
+    'no space after the colon',
+    '---\ntitle: a: b\npublish:false\ndraft:true\n---\n# Hi',
+  ],
+  [
+    'a line of dashes above',
+    '---\ntitle: a: b\n----------\npublish: false\ndraft: true\n---\n# Hi',
+  ],
+  [
+    'old line breaks',
+    '---\ntitle: a: b\rpublish: false\rdraft: true\r\n---\n# Hi',
+  ],
+  [
+    'text under it',
+    '---\ntitle: a: b\npublish: false\n  more\ndraft: true\n  more\n---\n# Hi',
+  ],
+])(
+  'parseMarkdown keeps reading publish and draft (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: false,
+      draft: true,
+      broken: true,
+    });
+  },
+);
+
+const FENCE = '```yaml\npublish: False\ndraft: True\n```';
+test.each([
+  ['table below', `---\n${BROKEN}\n\n# Hi\n\n${FENCE}\n\na|b\n---|---\n1|2\n`],
+  ['long rule below', `---\n${BROKEN}\n\n# Hi\n\n${FENCE}\n\n-----\n\nEnd`],
+  ['rule below', `---\n${BROKEN}\n\n# Hi\n\n${FENCE}\n\n---\n\nEnd`],
+  [
+    'indented code',
+    '---\n\n    publish: False\n    draft: True\n\nText: a: b\n\n---\n\nEnd',
+  ],
+  [
+    'nested key',
+    '---\n  title: a: b\nmeta:\n  publish: False\n  draft: True\n---\n# Hi',
+  ],
+  [
+    'longer value',
+    `---\n${BROKEN}\npublish: False\n  alarm\ndraft: True\n  story\n---\n# Hi`,
+  ],
+])(
+  'parseMarkdown ignores what is not a publish or draft entry (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: true,
+      draft: false,
+      broken: true,
+    });
+  },
+);
+
+test.each(['título: x', 'og.title: x'])(
+  'parseMarkdown reads a block that is never closed past %j',
+  async (line) => {
+    const markdown = `---\n${line}\npublish: False\n\n# Hi\n\nText.`;
+    expect((await flagsOf(markdown)).publish).toBe(false);
+  },
+);
+
+test('parseMarkdown reads a long broken block quickly', async () => {
+  const markdown = `---\n${BROKEN}\n${'draft: true\n'.repeat(20000)}---\n# Hi`;
+  const start = performance.now();
+  expect((await flagsOf(markdown)).draft).toBe(true);
+  expect(performance.now() - start).toBeLessThan(500);
 });
 
 test('parseMarkdown with valid frontmatter has no frontmatterError', async () => {

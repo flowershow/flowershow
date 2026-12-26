@@ -584,26 +584,37 @@ const FRONTMATTER_BLOCK =
   /^\uFEFF?---[^\n]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 
 /**
- * The lines of a frontmatter block YAML can't parse: up to the closing `---`,
- * as gray-matter reads it. A block that is never closed runs into the body, so
- * only the unbroken run of `key:` lines right under the opening `---` counts.
+ * The top-level entries of a frontmatter block YAML can't parse, each with the
+ * lines under it. Without a closing `---` the block runs into the body, so only
+ * the unbroken run of `key:` lines right under the opening `---` counts.
  */
-function brokenBlockLines(markdown) {
-  const lines = markdown.replace(/^\uFEFF/, '').split(/\r?\n/).slice(1);
-  const close = lines.findIndex((line) => line.startsWith('---'));
-  if (close !== -1) return lines.slice(0, close);
-  const body = lines.findIndex(
-    (line) => !/^(?:\s+\S|- |["']?[\w-]+["']?\s*:(?:\s|$))/.test(line),
+function brokenBlockEntries(markdown, block) {
+  const lines = (block || markdown).split(/\r?\n/).slice(1);
+  const end = lines.findIndex((line) =>
+    block
+      ? /^(?:---[ \t]*$|```|~~~)/.test(line)
+      : !/^(?:\s+\S|- |["']?[\p{L}\p{N}_.-]+["']?\s*:(?:\s|$))/u.test(line),
   );
-  return body === -1 ? lines : lines.slice(0, body);
+  const own = end === -1 ? lines : lines.slice(0, end);
+  const indentOf = (line) => line.search(/[^\s#]/);
+  const topIndent = own.reduce((min, line) => {
+    const indent = /^\s*(?:#|$)/.test(line) ? min : indentOf(line);
+    return Math.min(min, indent);
+  }, Number.POSITIVE_INFINITY);
+
+  const entries = [];
+  for (const line of own) {
+    if (indentOf(line) === topIndent) entries.push([line]);
+    else entries.at(-1)?.push(line);
+  }
+  return entries;
 }
 
 /**
- * `publish` and `draft` from a frontmatter block YAML can't parse. Each
- * top-level entry is parsed on its own, so its value means exactly what it
- * would if the rest of the block were valid.
+ * `publish` and `draft` from a frontmatter block YAML can't parse. Each entry
+ * is parsed on its own, so its value means what it would in a valid block.
  */
-function readFlags(markdown) {
+function readFlags(markdown, block) {
   const parse = (yaml) => {
     try {
       return matter(`---\n${yaml}\n---`, {}).data;
@@ -611,24 +622,18 @@ function readFlags(markdown) {
       return null;
     }
   };
-  const lines = brokenBlockLines(markdown);
-  const indentOf = (line) => line.match(/^\s*/)[0];
-  const first = lines.find((line) => /^\s*[^\s#]/.test(line)) ?? '';
-  const isTopLevel = (line) =>
-    /^\S/.test(line) || (line.trim() && indentOf(line) === indentOf(first));
-
   const flags = {};
-  for (const [i, line] of lines.entries()) {
-    if (!isTopLevel(line)) continue;
-    if (!/^\s*(["']?)(?:publish|draft)\1\s*:/.test(line)) continue;
-    const next = lines.findIndex((l, j) => j > i && isTopLevel(l));
-    const entry = lines.slice(i, next === -1 ? undefined : next).join('\n');
-    // The value can be on the next line, or the mistake can be there: then
-    // the line itself counts.
-    for (const data of [parse(entry), parse(line)]) {
-      if (data?.publish === false) flags.publish = false;
-      if (isDraft(data)) flags.draft = true;
-    }
+  // Plain spellings count anywhere in the block, also where YAML wouldn't
+  // accept them (`publish:false`).
+  if (/^publish[ \t]*:[ \t]*false[ \t]*$/m.test(block)) flags.publish = false;
+  if (/^draft[ \t]*:[ \t]*true[ \t]*$/m.test(block)) flags.draft = true;
+
+  for (const entry of brokenBlockEntries(markdown, block)) {
+    if (!/^\s*(["']?)(?:publish|draft)\1\s*:/.test(entry[0])) continue;
+    // The mistake can be in the lines under it: then the first line counts.
+    const data = parse(entry.join('\n')) ?? parse(entry[0]);
+    if (data?.publish === false) flags.publish = false;
+    if (isDraft(data)) flags.draft = true;
   }
   return flags;
 }
@@ -648,7 +653,7 @@ export function splitFrontmatter(markdown) {
     const reason = String(error?.message ?? error).split('\n')[0];
     const block = markdown.match(FRONTMATTER_BLOCK)?.[0] ?? '';
     return {
-      frontmatter: readFlags(markdown),
+      frontmatter: readFlags(markdown, block),
       body: markdown.slice(block.length),
       frontmatterError: `Invalid YAML frontmatter, so the page was published without it: ${reason}`,
     };
