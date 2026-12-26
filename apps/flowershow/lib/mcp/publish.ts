@@ -99,7 +99,12 @@ export interface PublishDeps {
     contentType: string,
     publishId?: string,
   ): Promise<void>;
-  status(siteId: string, credential: PublishCredential): Promise<StatusResult>;
+  /** Status of this publish, not of the site's latest one. */
+  status(
+    siteId: string,
+    credential: PublishCredential,
+    publishId: string,
+  ): Promise<StatusResult>;
   /** Public URL of an existing site (called only after sync succeeds). */
   siteUrl(siteId: string): Promise<string>;
   sleep(ms: number): Promise<void>;
@@ -401,6 +406,7 @@ export async function publish(
   let step = 'sync';
   let deleted: string[] = [];
   let deleteFailed: string[] = [];
+  let publishId: string | undefined;
   try {
     const manifest = files.map((f) => ({
       path: f.path,
@@ -427,6 +433,7 @@ export async function publish(
     });
     deleted = plan.deleted;
     deleteFailed = plan.deleteFailed ?? [];
+    publishId = plan.publishId;
     // Only look the URL up once sync has authorised the caller for this site.
     if (!target.liveUrl) target.liveUrl = await deps.siteUrl(target.siteId);
 
@@ -451,11 +458,12 @@ export async function publish(
   }
 
   // Uploads are done; processing errors here shouldn't fail the publish.
-  let last: StatusResult | null = null;
+  // Without a publishId nothing changed, so there is nothing to wait for.
+  let last: StatusResult | null = publishId ? null : { status: 'complete' };
   const deadline = now() + pollDeadlineMs;
-  for (;;) {
+  while (publishId) {
     try {
-      last = await deps.status(target.siteId, credential);
+      last = await deps.status(target.siteId, credential, publishId);
     } catch {
       last = null;
     }
@@ -554,6 +562,12 @@ function summarise(
       .map((b) => `${b.path}: ${b.error ?? 'unknown error'}`);
     parts.push(
       `Some files failed to process${failed.length ? `:\n${failed.join('\n')}` : '.'}`,
+    );
+  }
+  const overtaken = (last?.blobs ?? []).filter((b) => b.status === 'canceled');
+  if (overtaken.length) {
+    parts.push(
+      `Not confirmed, because another publish of this site ran at the same time and may have replaced or removed these files (check the site before publishing them again, so that you don't put an older version back): ${overtaken.map((b) => b.path).join(', ')}`,
     );
   }
   if (target.claimUrl) {
