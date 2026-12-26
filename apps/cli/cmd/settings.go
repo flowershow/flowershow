@@ -77,14 +77,14 @@ func runSettings(nameFlag string) error {
 	fmt.Printf("  %s %s\n", ui.Gray("Comments:     "), boolLabel(s.ShowComments))
 	fmt.Printf("  %s %s\n", ui.Gray("Search:       "), boolLabel(s.EnableSearch))
 	if s.AnnotationsEnabled {
-		fmt.Printf("  %s\n", ui.Yellow(annotationsOnLine))
+		fmt.Printf("  %s\n", ui.Yellow(annotationsOnLine(s.PrivacyMode)))
 	} else {
 		fmt.Printf("  %s %s\n", ui.Gray("Annotations:  "), "disabled")
 	}
 	fmt.Printf("  %s %s\n", ui.Gray("GitHub:       "), ghRepo)
 	fmt.Printf("  %s %s\n", ui.Gray("Custom domain:"), customDomain)
 	fmt.Printf("  %s %d files (%.1f KB)\n", ui.Gray("Size:         "), s.FileCount, float64(s.TotalSize)/1024)
-	printAnnotationStatus(false, s.OpenAnnotations, nil)
+	printAnnotationStatus(false, s.PrivacyMode, s.OpenAnnotations, nil)
 	fmt.Println()
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{

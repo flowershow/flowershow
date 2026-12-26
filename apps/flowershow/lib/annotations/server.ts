@@ -88,7 +88,7 @@ export async function annotationSettingsFor(
   db: Pick<PrismaClient, 'annotation'>,
   site: { id: string; configJson: Prisma.JsonValue | null },
   opts: { fresh?: boolean } = {},
-): Promise<AnnotationSettings> {
+): Promise<Omit<AnnotationSettings, 'privacyMode'>> {
   const [config, openAnnotations] = await Promise.all([
     loadResolvedSiteConfig(site, opts),
     db.annotation.count({ where: { siteId: site.id, status: 'open' } }),
