@@ -80,3 +80,16 @@ func TestPublish_Overtaken_IsNotConfirmed(t *testing.T) {
 		t.Errorf("should say what to do, got:\n%s", out)
 	}
 }
+
+func TestPublishJSON_Overtaken_IsNotOK(t *testing.T) {
+	fastWait(t)
+	f := setupFakeAPI(t, false)
+	dir := makeFolder(t, "notes", "")
+	serveNewerPublish(f, blob("page.md", "canceled"))
+
+	res, _, err := runJSON(t, []string{dir}, true)
+
+	if err == nil || res.OK || !strings.Contains(res.Error, "another publish") || res.ClaimURL != anonClaimURL {
+		t.Fatalf("want ok false with the reason and the claim link, got err=%v %+v", err, res)
+	}
+}

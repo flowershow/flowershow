@@ -455,7 +455,7 @@ The folder's `config.json` has a mistake (invalid JSON, not plain UTF-8, or `con
 
 Files are processed after they are uploaded, and one that fails is retried for about 2.5 minutes. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. They are uploaded and may still appear: check your site in a few minutes, and publish again if a page is missing. Stopping `fl` while it waits doesn't stop the publish.
 
-`fl` reports the publish it started, even if another one of the same site starts meanwhile (another `fl`, the Obsidian plugin, a chat or the dashboard). Files that the other publish sent or removed before yours were processed are listed as overtaken, and `fl` exits non-zero: check your site before you publish again, so that you don't put an older version back. In CI, run one publish per site at a time.
+`fl` reports the publish it started, even if another one of the same site starts meanwhile (another `fl`, the Obsidian plugin, a chat or the dashboard). Files that the other publish replaced before yours were processed are listed as overtaken, and `fl` exits non-zero: check your site before you publish again, so that you don't put an older version back. In CI, run one publish per site at a time.
 
 ## Architecture
 

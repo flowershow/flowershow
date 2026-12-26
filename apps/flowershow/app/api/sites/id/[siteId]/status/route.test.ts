@@ -136,6 +136,21 @@ describe('GET /api/sites/id/:siteId/status — claim token', () => {
     expect(validateAccessToken).not.toHaveBeenCalled();
   });
 
+  it('reports the publish given in publishId (fl --anon)', async () => {
+    findUnique.mockResolvedValue(anonSite);
+
+    const res = await GET(
+      makeReq(generateSiteClaimToken('site-1', ANON_OWNER), '?publishId=pub-0'),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(200);
+    expect(publishFindFirst.mock.calls[0]![0].where).toEqual({
+      siteId: 'site-1',
+      id: 'pub-0',
+    });
+  });
+
   it('returns 403 for a claim token issued for a different site', async () => {
     findUnique.mockResolvedValue(anonSite);
 
