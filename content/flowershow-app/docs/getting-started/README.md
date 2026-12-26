@@ -11,12 +11,6 @@ Pick the method that fits how you work.
 - [[from-cli|From the Terminal (CLI)]] — publish any folder of markdown, no repo required
 - [With your AI](/docs/agents) — ask Claude, ChatGPT, Codex or Cursor to publish for you
 
-The recommended way to set up Flowershow with an AI agent (Claude Code, Codex, Cursor) is the Flowershow skill: one file with the complete steps to install, publish, configure and connect a domain. The agent can read it and follow it straight away:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
-```
-
 ## What's next?
 
 Once your site is live:

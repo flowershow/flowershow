@@ -9,11 +9,13 @@ Flowershow is designed to work well with AI agents and coding assistants. Ask yo
 
 ## For AI agents
 
-The recommended way to set up Flowershow with an AI agent (Claude Code, Codex, Cursor) is the Flowershow skill: one file with the complete steps to install, publish, configure and connect a domain. The agent can read it and follow it straight away:
+Paste this to Claude Code, Codex, Cursor or any agent with a terminal:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```text
+Set up Flowershow here, following https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
 ```
+
+That file is the Flowershow skill: the complete steps to install, publish, configure and connect a domain. An agent can also read it and follow it without installing it.
 
 The short version, for an agent with a terminal:
 
@@ -30,7 +32,7 @@ fl login
 fl --yes ./my-folder
 ```
 
-Starting from an empty folder? Write a `README.md`, publish it with `fl --anon --yes .`, and you have a live link to share plus a claim link to keep the site. To look something up, use the [docs index](/docs/sitemap.md) and add `.md` to any docs URL.
+Starting from an empty folder? Write a `README.md`, publish it with `fl --anon --yes .`, and you have a live link to share plus a claim link to keep the site. To look something up, use the [docs index](/docs/sitemap.md) and add `.md` to a docs URL (for a section page such as `/docs/agents`, add `/README.md`).
 
 ## Get started
 

@@ -22,13 +22,13 @@ Just login in the website and you can publish in seconds by drag and drop, from 
 
 ### With an AI agent (recommended)
 
-The recommended way to set up Flowershow with an AI agent (Claude Code, Codex, Cursor) is the Flowershow skill: one file with the complete steps to install, publish, configure and connect a domain. The agent can read it and follow it straight away:
+Paste this to Claude Code, Codex, Cursor or any agent with a terminal:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```text
+Set up Flowershow here, following https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
 ```
 
-Installing the skill is optional: see https://flowershow.app/docs/agents. That page also covers Claude and ChatGPT chats.
+That file is the Flowershow skill: the complete steps to install, publish, configure and connect a domain. To install it, see https://flowershow.app/docs/agents. That page also covers Claude and ChatGPT chats.
 
 ### Command line
 

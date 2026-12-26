@@ -15,7 +15,7 @@ It prints a live URL that lasts 7 days and a claim link to keep the site. With a
 
 ## Docs
 
-- [Docs index](https://flowershow.app/docs/sitemap.md): every docs page with its description. Add `.md` to a docs URL for Markdown.
+- [Docs index](https://flowershow.app/docs/sitemap.md): every docs page with its description. Add `.md` to a docs URL for Markdown (`/README.md` for a section page).
 - [Getting started](https://flowershow.app/docs/getting-started/README.md): ways to publish
 - [CLI reference](https://flowershow.app/docs/reference/cli.md): every `fl` command and option
 - [config.json](https://flowershow.app/docs/reference/config-file.md): every site setting

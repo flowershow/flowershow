@@ -29,7 +29,7 @@ App repo, content only:
 3. Publish a short hand-written `llms.txt` that starts with the skill and the quick start and links to the docs index, in place of the generated list of about 200 pages with the blog and changelog first.
 4. Put a complete starter example at the top of the `config.json` page: agents made 2 to 4 extra calls to find the shape of `nav.links`.
 5. Redirect the guessed `/docs/custom-domains`. Add "before you start" steps to the custom domain page.
-6. Point to the skill from `install.sh`, which every agent reads before running, and say in the docs that there is no npm package.
+6. Point to the skill from `install.sh`, which most agents read before running it (15 of 18 dry runs), and say in the docs that there is no npm package.
 7. Put a stub `SKILL.md` back at `skills/flowershow/`, which sends old installs to the current skill.
 
 Skills repo: a quick start at the top of `SKILL.md`, a no-`sudo` install, custom domain steps, and the test itself.
@@ -52,4 +52,4 @@ Reviewed by an independent subagent (Fable), which led to these changes: the no-
 
 ## Result
 
-Full table: `evals/agent-discovery/RESULTS.md` in flowershow/skills. Cold agents are about as fast as before (57s to 53s, still usually two turns). With the skill already installed, agents try to publish at 17s, in one turn, reading no docs. So the docs changes fix a blank page and wrong turns, and getting the skill installed beforehand (flowershow-k8j) is what makes setup excellent.
+Full table: `evals/agent-discovery/RESULTS.md` in flowershow/skills. Cold agents are about as fast as before (57s to 53s, still usually two turns). With the new skill already installed, agents try to publish at 16s, in one turn in 9 of 9 runs, reading no docs; with the skill now on `main` it is 37s and 3 of 9. So the docs changes fix a blank page and wrong turns, and getting the skill installed beforehand (flowershow-k8j) is what makes setup excellent.
