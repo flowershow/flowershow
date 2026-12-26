@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
       return errorJson(
         400,
         'invalid_root_dir',
-        'Give the folder as a path inside the repository, e.g. docs/site.',
+        'Give the folder as a path inside the repository, e.g. docs/site. A folder inside a one-letter folder is not supported yet.',
       );
     }
     const wanted: Wanted = { branch: parsed.data.branch, rootDir };

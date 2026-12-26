@@ -62,6 +62,8 @@ describe('normalizeRootDir', () => {
     ['', null],
     ['/', null],
     ['.', null],
+    ['a/docs', undefined],
+    ['a', 'a'],
     ['a/../b', undefined],
     ['a\\b', undefined],
     ['a\nb', undefined],

@@ -27,5 +27,4 @@ You need `fl` 2.13.0 or later. More: [[publish-github-repo|Publishing a GitHub r
 - Switching between `www.example.com` and `example.com` no longer takes the site down.
 - A domain that another site already uses now gets a clear message, and its `www` version counts as in use too.
 - Changing which repositories the Flowershow GitHub App can read no longer stops your other sites from syncing.
-- Publishing a folder inside a one-letter folder, such as `a/docs`, now syncs that folder.
 - Domains typed with capital letters now work.

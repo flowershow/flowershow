@@ -48,6 +48,9 @@ export function normalizeRootDir(input: string): string | null | undefined {
     .filter((part) => part !== '' && part !== '.');
 
   if (parts.includes('..') || /[\\\u0000-\u001f]/.test(input)) return undefined;
+  // The sync worker drops a one-letter first folder and would publish `docs`
+  // for `a/docs`. Refuse until that is fixed there.
+  if (parts.length > 1 && parts[0]!.length === 1) return undefined;
   return parts.join('/') || null;
 }
 
