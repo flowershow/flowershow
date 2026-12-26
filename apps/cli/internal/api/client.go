@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/flowershow/publish/internal/auth"
@@ -262,6 +263,10 @@ func SetAllowGitHubSyncOverwrite(allow bool) {
 
 func (e *HTTPError) Error() string { return e.Message }
 
+// readClient is for GET requests. Without a timeout, a stalled connection would
+// hang fl forever while it waits for files to be processed.
+var readClient = &http.Client{Timeout: time.Minute}
+
 // Request makes an authenticated API request.
 func Request(method, endpoint string, body interface{}) (*http.Response, error) {
 	return doRequest(method, endpoint, body, true)
@@ -300,7 +305,11 @@ func doRequest(method, endpoint string, body interface{}, authenticated bool) (*
 		}
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	client := http.DefaultClient
+	if method == http.MethodGet {
+		client = readClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
