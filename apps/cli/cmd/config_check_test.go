@@ -55,7 +55,15 @@ func TestPublish_BrokenConfig_ChangesNothing(t *testing.T) {
 	})
 	t.Run("fl sync, empty path", func(t *testing.T) {
 		f := setupFakeAPI(t, true, "notes")
-		t.Chdir(broken(t, "notes"))
+		dir := broken(t, "notes")
+		wd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chdir(dir); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Chdir(wd) }()
 		out, err := captureOutput(t, func() error { return runSync("", "notes", false, false) })
 		check(t, f, out, err)
 	})
