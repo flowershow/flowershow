@@ -25,7 +25,12 @@ const cloudOrigin = `${isSecure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DO
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
-    return NextResponse.redirect(`${cloudOrigin}/login`);
+    // Bring them back here after signing in: the CLI and API hand this link to
+    // people who may not be signed in.
+    const back = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+    return NextResponse.redirect(
+      `${cloudOrigin}/login?callbackUrl=${encodeURIComponent(back)}`,
+    );
   }
 
   const parsed = GitHubAppInstallQuerySchema.safeParse({

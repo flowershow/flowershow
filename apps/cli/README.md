@@ -266,6 +266,23 @@ fl settings --name my-notes     # explicit site name
 
 If you have multiple sites and no `--name` is given, the command lists them and exits.
 
+#### `fl create --from-github <owner/repo>`
+
+Create a site that syncs from a GitHub repository. The first sync starts right away, and later pushes publish by themselves.
+
+```bash
+fl create --from-github octocat/notes
+fl create --from-github octocat/app --branch main --root-dir docs --name app-docs --json
+```
+
+- `--branch` defaults to the repository's default branch, `--root-dir` to the whole repository and `--name` to the repository name.
+- The Flowershow GitHub App must be able to read the repository. If it can't, `fl` fails with a link. A person opens it, signed in to the same Flowershow account, and grants access; then run the same command again.
+- A private repository needs `--publish-private`, because the new site is public.
+- Running it again with the same settings is safe: it syncs again, unless a sync is still running. Without `--branch` or `--root-dir` it keeps the site's current ones. If the name belongs to a site with another repository, branch or folder, it fails and changes nothing.
+- A folder literally named `create` must be published as `fl ./create`.
+
+With `--json` the output is one object: `ok`, `created` (`false` when the site already existed) and `site` (`id`, `projectName`, `url`, `plan`, `repository`, `branch`, `rootDir`). On failure (exit code 1) it has `ok: false`, `error` and `code`: `github_app_not_installed` or `github_repo_not_granted` (both with `installUrl`), `invalid_repository`, `invalid_root_dir`, `invalid_project_name`, `branch_not_found`, `root_dir_not_found`, `repository_is_private`, `site_exists`, `rate_limited`, `github_unavailable`, `sync_failed`, `not_authenticated` or `usage`.
+
 #### `fl domain set|status|remove`
 
 Manage a site's custom domain. The site must be on Premium, and only its owner can change the domain.
@@ -425,7 +442,7 @@ The site is live, but some pages may not be ready yet. The Cloudflare worker pro
 All CLI commands communicate with the Flowershow API:
 
 - **Authentication**: OAuth device flow endpoints
-- **Site Management**: Create, list, and delete sites; set, check and remove a custom domain
+- **Site Management**: Create, list, and delete sites; create a site from a GitHub repository; set, check and remove a custom domain
 - **File Upload**: Presigned URL generation and status polling
 - **User Info**: Retrieve authenticated user details
 

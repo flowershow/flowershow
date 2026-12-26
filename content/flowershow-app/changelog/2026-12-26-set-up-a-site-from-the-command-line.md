@@ -1,27 +1,30 @@
 ---
-title: Connect a custom domain from the command line
+title: Set up a site from the command line
 date: 2026-12-26
-description: Set a custom domain with fl or the API, get the exact DNS records to add, and check when it works.
+description: Create a site from a GitHub repository and connect a custom domain with fl or the API.
 authors:
   - rufuspollock
 showToc: false
 ---
 
-You, or an AI agent working for you, can now connect a domain to a Premium site without opening the dashboard:
+You, or an AI agent working for you, can now set up a site without opening the dashboard:
 
 ```bash
+fl create --from-github octocat/notes --name my-site
 fl domain set docs.example.com --name my-site
 ```
 
-- `fl domain set` saves the domain and prints the exact DNS records to add.
+- `fl create --from-github` makes a site that syncs from a repository. If the Flowershow GitHub App can't read the repository yet, you get a link to allow it.
+- `fl domain set` connects a domain to a Premium site and prints the exact DNS records to add.
 - `fl domain status` checks it on the spot and tells you what is still missing.
 - `fl domain remove` takes it off again.
 - Add `--json` for scripts and agents, or call the API directly.
 
-You need `fl` 2.13.0 or later. More: [[custom-domain|Custom domain]].
+You need `fl` 2.13.0 or later. More: [[publish-github-repo|Publishing a GitHub repo]] and [[custom-domain|Custom domain]].
 
 **Fixes**
 
 - Switching between `www.example.com` and `example.com` no longer takes the site down.
 - A domain that another site already uses now gets a clear message, and its `www` version counts as in use too.
+- Changing which repositories the Flowershow GitHub App can read no longer stops your other sites from syncing.
 - Domains typed with capital letters now work.
