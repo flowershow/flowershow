@@ -1,5 +1,13 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { useState } from 'react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublishBox } from './publish-box';
 
@@ -86,5 +94,35 @@ describe('PublishBox', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Maximum 5 files');
     expect(onPublishFiles).not.toHaveBeenCalled();
+  });
+
+  it('picks up text entered before the page hydrated', async () => {
+    const onPublishText = vi.fn();
+    function Box() {
+      const [text, setText] = useState('');
+      return (
+        <PublishBox
+          text={text}
+          onTextChange={setText}
+          onPublishText={() => onPublishText(text)}
+          onPublishFiles={vi.fn()}
+          onExample={vi.fn()}
+        />
+      );
+    }
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(<Box />);
+    document.body.append(container);
+    container.querySelector('textarea')!.value = '# Early';
+
+    const root = await act(async () => hydrateRoot(container, <Box />));
+    try {
+      expect(screen.getByLabelText('Text to publish')).toHaveValue('# Early');
+      fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+      expect(onPublishText).toHaveBeenCalledWith('# Early');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });
