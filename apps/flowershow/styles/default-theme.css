@@ -4659,7 +4659,9 @@
   .rendered-mdx:not(.is-plain) {
     @apply prose min-h-[55vh] max-w-6xl dark:prose-invert prose-headings:font-heading prose-headings:tracking-tight prose-a:break-words;
 
-    & h1:first-child {
+    /* The page header or hero shows it. data-own-heading: under a hero with
+       another title (lib/hero-heading.ts). */
+    &:where(:not([data-own-heading])) h1:first-child {
       display: none;
     }
   }
