@@ -60,7 +60,7 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
     operationId: 'publishAnonymous',
     summary: 'Publish anonymously',
     description:
-      'Create an anonymous site without authentication. Returns presigned upload URLs. Sites expire in 7 days if not claimed. A PDF on its own is accepted: it becomes a page of its own, and liveUrl then points at that PDF page.',
+      'Create an anonymous site without authentication. Returns presigned upload URLs. Sites expire in 7 days if not claimed. Creation is limited per network, sharing one count with POST /api/sites/anon. A PDF on its own is accepted: it becomes a page of its own, and liveUrl then points at that PDF page.',
     tags: ['Anonymous Publishing'],
     security: [],
     request: {
@@ -85,6 +85,12 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
       },
       '429': {
         description: 'Rate limit exceeded',
+        content: {
+          'application/json': { schema: z.object({ error: z.string() }) },
+        },
+      },
+      '503': {
+        description: 'Publishing without an account is temporarily disabled',
         content: {
           'application/json': { schema: z.object({ error: z.string() }) },
         },

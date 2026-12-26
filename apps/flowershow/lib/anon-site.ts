@@ -28,24 +28,30 @@ export type AnonCreateResult =
 
 /**
  * Create an empty temporary site owned by the anonymous user, plus its claim
- * token. Shared by POST /api/sites/anon (CLI, per-IP limit) and the MCP
- * publish tool (one global bucket, since chat apps call from their own IPs).
+ * token. Shared by POST /api/sites/anon (CLI, per-IP limit), POST
+ * /api/sites/publish-anon (paste or drop in the browser, same per-IP limit) and
+ * the MCP publish tool (one global bucket, since chat apps call from their own
+ * IPs).
  *
  * `bucket` is the hashed rate-limit key stored on the site (cleared on claim);
  * `limit` is how many sites that bucket may create per rolling hour.
+ * `anonymousUserId` is the browser's persistent ID, so its ownership token can
+ * claim every site it made; other callers get a fresh ID per site.
  */
 export async function createAnonSite({
   bucket,
   limit = ANON_CREATE_LIMIT_PER_HOUR,
   rateLimitedMessage,
+  anonymousUserId = randomUUID(),
 }: {
   bucket: string;
   limit?: number;
   rateLimitedMessage: string;
+  anonymousUserId?: string;
 }): Promise<AnonCreateResult> {
   // Kill switch: set ANON_PUBLISH_DISABLED=true (then redeploy; no code change
   // needed) to stop new anonymous sites, e.g. during abuse. Existing sites keep
-  // working. Drag-and-drop (/api/sites/publish-anon) is not covered.
+  // working.
   if (env.ANON_PUBLISH_DISABLED === 'true') {
     return {
       ok: false,
@@ -56,7 +62,6 @@ export async function createAnonSite({
     };
   }
   const projectName = Math.random().toString(36).substring(2, 10);
-  const anonymousUserId = randomUUID();
   const expiresAt = new Date(Date.now() + ANON_SITE_TTL_MS);
   // Count and insert under a per-bucket lock, so concurrent requests can't
   // all see the same count and overshoot the limit.

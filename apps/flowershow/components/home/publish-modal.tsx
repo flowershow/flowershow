@@ -4,6 +4,8 @@ interface PublishModalProps {
   state: 'uploading' | 'published' | 'error';
   liveUrl: string;
   error: string;
+  /** Set when the site was created but processing reported a problem. */
+  warning?: string;
   copied: boolean;
   onCopyUrl: () => void;
   onSaveSite: () => void;
@@ -16,6 +18,7 @@ export function PublishModal({
   state,
   liveUrl,
   error,
+  warning,
   copied,
   onCopyUrl,
   onSaveSite,
@@ -65,8 +68,13 @@ export function PublishModal({
       {/* Success header */}
       <div className="text-center mb-5">
         <h2 className="text-xl font-medium text-gray-700">
-          Your site is live! 🎉
+          {warning ? 'Published, with a problem' : 'Your site is live! 🎉'}
         </h2>
+        {warning && (
+          <p role="alert" className="mt-2 text-sm text-amber-700">
+            {warning} Open the link to check your page.
+          </p>
+        )}
       </div>
 
       {/* Live URL */}
@@ -113,7 +121,7 @@ export function PublishModal({
           onClick={onPublishAnother}
           className="text-xs text-gray-400 hover:text-gray-600"
         >
-          Publish another
+          {warning ? 'Edit and publish again' : 'Publish another'}
         </button>
       </div>
     </div>
