@@ -60,11 +60,15 @@ describe('GET /api/github-app/install', () => {
     expect(location.searchParams.get('suggested_target_id')).toBeNull();
   });
 
-  it('sends a signed-out user to login and sets no cookie', async () => {
+  it('sends a signed-out user to login and back, and sets no cookie', async () => {
     session.mockResolvedValue(null);
-    const res = await start();
-    expect(res.headers.get('location')).toBe(
+    const res = await start({ suggested_target_id: '42' });
+    const location = new URL(res.headers.get('location') ?? '');
+    expect(location.origin + location.pathname).toBe(
       'https://cloud.flowershow.app/login',
+    );
+    expect(location.searchParams.get('callbackUrl')).toBe(
+      '/api/github-app/install?suggested_target_id=42',
     );
     expect(res.cookies.get('__Host-fs_gh_install')).toBeUndefined();
   });

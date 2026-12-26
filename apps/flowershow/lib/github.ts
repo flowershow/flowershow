@@ -661,7 +661,7 @@ interface GitHubAPIOrganization {
   // ...
 }
 
-interface GitHubAPIRepository {
+export interface GitHubAPIRepository {
   id: number;
   node_id: string;
   name: string;
@@ -669,6 +669,7 @@ interface GitHubAPIRepository {
   private: boolean;
   html_url: string;
   description: string | null;
+  default_branch: string;
   owner: {
     login: string;
   };

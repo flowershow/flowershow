@@ -621,6 +621,91 @@ export const DomainVerificationSchema = z.object({
 export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
 
 // ---------------------------------------------------------------------------
+// Sites from GitHub repositories
+// POST /api/sites/github
+// GET /api/user/github-installations
+// ---------------------------------------------------------------------------
+export const CreateSiteFromGitHubRequestSchema = z.object({
+  repository: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe('`owner/repo`, as on GitHub'),
+  branch: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe("Branch to publish. Defaults to the repository's default branch"),
+  rootDir: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe('Folder to publish, e.g. `docs`. Defaults to the whole repository'),
+  name: z
+    .string()
+    .optional()
+    .describe('Site name. Defaults to the repository name'),
+  publishPrivate: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set to true to confirm that the files of a private repository may go on a public site',
+    ),
+});
+export type CreateSiteFromGitHubRequest = z.infer<
+  typeof CreateSiteFromGitHubRequestSchema
+>;
+
+export const CreateSiteFromGitHubResponseSchema = z.object({
+  site: z.object({
+    id: z.string(),
+    projectName: z.string(),
+    url: z.string(),
+    plan: z.enum(['FREE', 'PREMIUM']),
+    repository: z.string(),
+    branch: z.string(),
+    rootDir: z.string().nullable(),
+  }),
+  /** False when the site already existed with these settings; it is syncing again. */
+  created: z.boolean(),
+});
+export type CreateSiteFromGitHubResponse = z.infer<
+  typeof CreateSiteFromGitHubResponseSchema
+>;
+
+/** Body of the 409 returned when the GitHub App can't read the repository for this account. */
+export const GitHubAccessErrorSchema = ErrorSchema.extend({
+  error: z.enum(['github_app_not_installed', 'github_repo_not_granted']),
+  message: z.string(),
+  /** The page where a person installs the app or grants it the repository. */
+  installUrl: z.string(),
+});
+export type GitHubAccessError = z.infer<typeof GitHubAccessErrorSchema>;
+
+export const ListGitHubInstallationsResponseSchema = z.object({
+  installations: z.array(
+    z.object({
+      /** GitHub user or organization the app is installed on. */
+      account: z.string(),
+      accountType: z.string(),
+      suspended: z.boolean(),
+      repositories: z.array(
+        z.object({ fullName: z.string(), isPrivate: z.boolean() }),
+      ),
+    }),
+  ),
+  /** The page where a person installs the app, or grants it more repositories. */
+  installUrl: z.string(),
+});
+export type ListGitHubInstallationsResponse = z.infer<
+  typeof ListGitHubInstallationsResponseSchema
+>;
+
+// ---------------------------------------------------------------------------
 // Site custom domain
 // GET, PUT, DELETE /api/sites/id/:siteId/domain
 // ---------------------------------------------------------------------------

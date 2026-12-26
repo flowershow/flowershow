@@ -11,6 +11,7 @@ import {
   registerCliAuthRoutes,
   registerGitHubAppRoutes,
   registerSearchRoutes,
+  registerGitHubSitesRoutes,
   registerSiteDomainRoutes,
   registerSiteOwnerRoutes,
   registerSitesRoutes,
@@ -117,6 +118,7 @@ export function generateOpenApiDocument(): OpenAPIObject {
   registerAnnotationsRoutes(registry);
   registerAnonymousRoutes(registry);
   registerSearchRoutes(registry);
+  registerGitHubSitesRoutes(registry);
   registerSiteDomainRoutes(registry);
   registerSiteOwnerRoutes(registry);
   registerGitHubAppRoutes(registry);

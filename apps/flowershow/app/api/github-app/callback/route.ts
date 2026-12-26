@@ -12,6 +12,7 @@ import {
   installStateCookieName,
   verifyInstallState,
 } from '@/lib/github-install-state';
+import { syncInstallationRepositories } from '@/lib/installation-repositories';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
 import PostHogClient from '@/lib/server-posthog';
 import { authOptions } from '@/server/auth';
@@ -249,23 +250,7 @@ async function linkInstallation({
     await posthog.shutdown();
   }
 
-  // Replace the stored repositories for this link
-  await prisma.gitHubInstallationRepository.deleteMany({
-    where: { installationId: dbInstallation.id },
-  });
-  if (repositories.length > 0) {
-    await prisma.gitHubInstallationRepository.createMany({
-      data: repositories.map((repo) => ({
-        installationId: dbInstallation.id,
-        repositoryId: BigInt(repo.id),
-        repositoryName: repo.name,
-        repositoryFullName: repo.full_name,
-        isPrivate: repo.private,
-      })),
-      // The installation webhook syncs the same repos concurrently
-      skipDuplicates: true,
-    });
-  }
+  await syncInstallationRepositories(prisma, dbInstallation.id, repositories);
 
   log('GET /api/github-app/callback', SeverityNumber.INFO, {
     installation_id: installationId,

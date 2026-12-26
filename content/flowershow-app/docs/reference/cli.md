@@ -287,6 +287,17 @@ fl settings                  # uses the .flowershow file in the current folder
 fl settings --name <site-name>
 ```
 
+### Create a site from a GitHub repository
+
+Create a site that syncs from GitHub without opening the dashboard (requires `fl` 2.13.0 or later):
+
+```bash
+fl create --from-github octocat/notes
+fl create --from-github octocat/app --branch main --root-dir docs --name app-docs
+```
+
+If Flowershow can't read the repository yet, `fl` prints a link. Open it, give the Flowershow GitHub App access to the repository, and run the same command again. See [Publishing a GitHub repo](/docs/guides/publish-github-repo#from-the-command-line-or-api) for `--json` output and the API.
+
 ### Custom domain
 
 Connect your own domain without opening the dashboard (requires `fl` 2.13.0 or later and a Premium site):
