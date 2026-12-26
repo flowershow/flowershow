@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import posthog from 'posthog-js';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import PrPreviewsSwitch from '@/components/dashboard/form/pr-previews-switch';
 import GitHubConnectionCard from '@/components/dashboard/github-connection-card';
 import { GithubIcon } from '@/components/icons';
 import LoadingDots from '@/components/icons/loading-dots';
@@ -291,6 +292,8 @@ export default function GitHubConnectionForm({
               Leave empty to use the repository root.
             </span>
           </div>
+
+          <PrPreviewsSwitch siteId={siteId} />
         </div>
       </div>
 

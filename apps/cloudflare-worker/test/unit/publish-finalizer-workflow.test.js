@@ -6,7 +6,7 @@ vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
  * Run the finalizer. `uploading(i)` is the count of uploading rows at check i;
  * `syncStatus(i)` is the GitHub sync instance status at check i.
  */
-async function runFinalizer({ uploading, syncStatus }) {
+async function runFinalizer({ uploading, syncStatus, previewPublishId }) {
   vi.resetModules();
   const queries = [];
   let check = 0;
@@ -47,6 +47,7 @@ async function runFinalizer({ uploading, syncStatus }) {
         publishId: "pub1",
         siteId: "site1",
         syncInstanceId: "pub1-github",
+        previewPublishId,
       },
     },
     step,
@@ -80,5 +81,19 @@ describe("PublishFinalizerWorkflow", () => {
     expect(expired).toBe(true);
     expect(checks).toBe(100 + 360);
     expect(sleeps.filter((d) => d === "10 seconds")).toHaveLength(359);
+  });
+
+  it("reports previews only, and a failed report does not fail the publish", async () => {
+    const report = vi.fn().mockRejectedValue(new Error("app down"));
+    vi.doMock("../../src/report-to-app.js", () => ({ reportToApp: report }));
+    const done = { uploading: () => 0, syncStatus: () => "complete" };
+    await runFinalizer(done);
+    expect(report).not.toHaveBeenCalled();
+    await runFinalizer({ ...done, previewPublishId: "pub1" });
+    expect(report).toHaveBeenCalledWith(expect.anything(), {
+      siteId: "site1",
+      publishId: "pub1",
+    });
+    vi.doUnmock("../../src/report-to-app.js");
   });
 });

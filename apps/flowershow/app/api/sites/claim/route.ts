@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
 
     // Get user's site count for analytics
     const userSitesCount = await prisma.site.count({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, previewPrNumber: null },
     });
 
     // Transfer ownership to the authenticated user (single conditional write).

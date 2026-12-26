@@ -18,6 +18,7 @@ import {
   finishSiteDeletion,
 } from '@/lib/delete-site-content';
 import PostHogClient from '@/lib/server-posthog';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import prisma from '@/server/db';
 
 /**
@@ -195,6 +196,7 @@ export async function DELETE(
 
     // Before the row, so a failure (500 below) can be retried
     await deleteSiteContent(siteId);
+    await endPreviews({ previewOfId: siteId });
 
     // Delete from database (cascades to blobs)
     await prisma.site.delete({

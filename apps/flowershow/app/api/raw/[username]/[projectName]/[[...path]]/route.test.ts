@@ -360,6 +360,13 @@ describe('GET /api/raw — anonymous sites', () => {
     customDomain: null,
   };
 
+  it('marks a pull request preview noindex and keeps its address private', async () => {
+    findFirst.mockResolvedValue({ ...anonSite, userId: 'owner-1' });
+    const res = await GET(makeReq('page.md'), makeParams('page.md'));
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(res.headers.get('referrer-policy')).toBe('same-origin');
+  });
+
   it('marks the public-file redirect noindex for an anonymous site', async () => {
     findFirst.mockResolvedValue(anonSite);
     const res = await GET(makeReq('page.md'), makeParams('page.md'));
@@ -392,7 +399,11 @@ describe('GET /api/raw — anonymous sites', () => {
   });
 
   it('does not set x-robots-tag for a normal site (redirect and HTML)', async () => {
-    findFirst.mockResolvedValue({ ...anonSite, userId: 'owner-1' });
+    findFirst.mockResolvedValue({
+      ...anonSite,
+      userId: 'owner-1',
+      isTemporary: false,
+    });
     const res = await GET(makeReq('page.md'), makeParams('page.md'));
     expect(res.headers.get('x-robots-tag')).toBeNull();
 

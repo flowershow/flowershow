@@ -27,7 +27,7 @@ const refreshLocks = new Map<string, Promise<string>>();
 /**
  * Generate JWT for GitHub App authentication
  */
-async function generateGitHubAppJWT(): Promise<string> {
+export async function generateGitHubAppJWT(): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     iat: now,

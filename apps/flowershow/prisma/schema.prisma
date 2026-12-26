@@ -182,6 +182,21 @@ model Site {
   anonymousOwnerId        String?       @map("anonymous_owner_id")
   anonCreatorIpHash       String?       @map("anon_creator_ip_hash")
 
+  // Pull request previews (docs/plans/2026-12-26-branch-previews.md). A preview is a
+  // temporary site: isTemporary, expiresAt, the live site's owner, no anonymousOwnerId.
+  /// Live sites: build a preview of each pull request.
+  prPreviews       Boolean @default(false) @map("pr_previews")
+  /// Previews: the live site, null once that is deleted.
+  previewOf        Site?   @relation("SitePreviews", fields: [previewOfId], references: [id], onDelete: SetNull)
+  previewOfId      String? @map("preview_of_id")
+  previews         Site[]  @relation("SitePreviews")
+  /// Previews only (null on every other site): the pull request number.
+  previewPrNumber  Int?    @map("preview_pr_number")
+  /// Previews: the commit it should show.
+  previewHeadSha   String? @map("preview_head_sha")
+  /// Previews: the current build. The worker stops any other build of this preview.
+  previewPublishId String? @map("preview_publish_id")
+
   // Links to specific repo within the GitHub App installation
   installationRepositoryId String?                       @map("installation_repository_id")
   installationRepository   GitHubInstallationRepository? @relation(fields: [installationRepositoryId], references: [id])
@@ -189,6 +204,7 @@ model Site {
   version SiteVersion?
 
   @@unique([userId, projectName])
+  @@unique([previewOfId, previewPrNumber])
   @@index([userId])
   @@index([installationRepositoryId])
   @@index([expiresAt])

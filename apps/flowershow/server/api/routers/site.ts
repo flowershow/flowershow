@@ -96,6 +96,12 @@ import {
   SITE_NAME_MAX_LENGTH,
   validateSiteName,
 } from '@/lib/validate-site-name';
+import { getPreviewAccess } from '@/lib/pr-previews/github';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
+import {
+  prPreviewSettingsSelect,
+  prPreviewsBlocked,
+} from '@/lib/pr-previews/settings';
 import {
   assertSiteAccess,
   hasSiteAccess,
@@ -268,7 +274,10 @@ export const siteRouter = createTRPCRouter({
       if (ctx.session.user.role !== 'ADMIN') {
         throw new Error('Unauthorized');
       }
-      return await ctx.db.site.findMany({ select: fullSiteSelect });
+      return await ctx.db.site.findMany({
+        where: { previewPrNumber: null },
+        select: fullSiteSelect,
+      });
     }),
   create: protectedProcedure
     .input(
@@ -730,6 +739,9 @@ export const siteRouter = createTRPCRouter({
       revalidateTag(input.id);
       revalidateTag(`${input.id}-branding`);
 
+      // Previews are open to anyone with the link, so they go when a site closes.
+      if (closing) await endPreviews({ previewOfId: input.id });
+
       const fresh = await ctx.db.site.findUnique({
         where: { id: input.id },
         select: fullSiteSelect,
@@ -885,6 +897,7 @@ export const siteRouter = createTRPCRouter({
       }
 
       await deleteSiteContent(site.id);
+      await endPreviews({ previewOfId: site.id });
       await ctx.db.site.delete({
         where: { id: site.id },
       });
@@ -2250,6 +2263,7 @@ export const siteRouter = createTRPCRouter({
           ghBranch: null,
           rootDir: null,
           installationRepositoryId: null,
+          prPreviews: false,
           tree: Prisma.JsonNull,
           configJson: {
             ...existingConfig,
@@ -2258,6 +2272,8 @@ export const siteRouter = createTRPCRouter({
           } as Prisma.InputJsonValue,
         },
       });
+
+      await endPreviews({ previewOfId: input.siteId });
 
       // Analytics
       const posthog = PostHogClient();
@@ -2283,6 +2299,50 @@ export const siteRouter = createTRPCRouter({
       revalidateTag(`${site.id}`);
       revalidateTag(`${site.id}-config`);
       return fresh;
+    }),
+  /** The "Preview pull requests" switch. Owner only, like the GitHub connection. */
+  getPrPreviews: protectedProcedure
+    .input(z.object({ siteId: z.string().min(1) }))
+    .query(async ({ ctx, input }) => {
+      const site = await ctx.db.site.findUnique({
+        where: { id: input.siteId },
+        select: prPreviewSettingsSelect,
+      });
+      if (!site || !isSiteOwner(ctx.session.user.id, site)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
+      }
+      const installationId =
+        site.installationRepository?.installation.installationId.toString();
+      const access = installationId
+        ? await getPreviewAccess(installationId).catch(() => null)
+        : null;
+      return {
+        enabled: site.prPreviews,
+        blocked: prPreviewsBlocked(site),
+        // Set when the GitHub account still has to approve the permission.
+        approveUrl: access && !access.granted ? access.approveUrl : null,
+      };
+    }),
+  setPrPreviews: protectedProcedure
+    .input(z.object({ siteId: z.string().min(1), enabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const site = await ctx.db.site.findUnique({
+        where: { id: input.siteId },
+        select: prPreviewSettingsSelect,
+      });
+      if (!site || !isSiteOwner(ctx.session.user.id, site)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
+      }
+      const blocked = input.enabled ? prPreviewsBlocked(site) : null;
+      if (blocked) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: blocked });
+      }
+      await ctx.db.site.update({
+        where: { id: input.siteId },
+        data: { prPreviews: input.enabled },
+      });
+      if (!input.enabled) await endPreviews({ previewOfId: input.siteId });
+      return { enabled: input.enabled };
     }),
   reconnectSiteToGitHubApp: protectedProcedure
     .input(z.object({ siteId: z.string().min(1) }))

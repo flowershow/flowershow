@@ -8,6 +8,8 @@ import { DocConversionWorkflow } from './doc-conversion-workflow.js';
 import { GitHubSyncWorkflow } from './github-sync-workflow.js';
 import { PublishFinalizerWorkflow } from './publish-finalizer-workflow.js';
 import { handleMessage } from './queue-consumer.js';
+import { assertSyncMatchesSite } from './pr-preview.js';
+import { reportToApp } from './report-to-app.js';
 import { deleteStoragePrefix } from './storage.js';
 import { captureError, generateId } from './utils.js';
 
@@ -43,6 +45,7 @@ export default {
           githubInstallationId,
           gitCommitSha,
           gitCommitMessage,
+          previewPublishId,
         } = body;
         if (!siteId || !ghRepository || !ghBranch || !githubInstallationId) {
           return new Response(
@@ -55,7 +58,18 @@ export default {
 
         let publishId;
         try {
-          publishId = generateId();
+          publishId = previewPublishId ?? generateId();
+
+          // Before touching anything: a preview build never runs on a live site.
+          const [site] = await sql`
+            SELECT preview_pr_number FROM "Site" WHERE id = ${siteId}
+          `;
+          if (!site) return new Response('Site not found', { status: 404 });
+          try {
+            assertSyncMatchesSite(site, previewPublishId);
+          } catch (err) {
+            return new Response(err.message, { status: 409 });
+          }
 
           // Supersede prior in-progress publishes for this site: cancel their
           // uploading files, terminate their sync workflow, and finalize them.
@@ -108,6 +122,7 @@ export default {
             githubInstallationId,
             gitCommitSha: gitCommitSha ?? null,
             gitCommitMessage: gitCommitMessage ?? null,
+            ...(previewPublishId && { previewPublishId }),
           },
         });
 
@@ -194,6 +209,9 @@ export default {
         try {
           const storage = getStorageClient(env);
           const typesense = getTypesenseClient(env);
+          await reportToApp(env, { endStale: true }).catch((err) =>
+            console.error(`Stale preview check: ${err.message}`),
+          );
           await cleanupExpiredSites({ sql, storage, typesense });
         } finally {
           await sql.end();
@@ -238,7 +256,7 @@ export default {
   },
 };
 
-async function cleanupExpiredSites({ sql, storage, typesense }) {
+export async function cleanupExpiredSites({ sql, storage, typesense }) {
   const expiredSites = await sql`
     SELECT id FROM "Site"
     WHERE is_temporary = true
@@ -254,7 +272,13 @@ async function cleanupExpiredSites({ sql, storage, typesense }) {
 
   for (const site of expiredSites) {
     try {
-      await sql`DELETE FROM "Site" WHERE id = ${site.id}`;
+      // Still expired? A pull request preview may have been reopened meanwhile.
+      const deleted = await sql`
+        DELETE FROM "Site"
+        WHERE id = ${site.id} AND is_temporary = true AND expires_at <= NOW()
+        RETURNING id
+      `;
+      if (deleted.length === 0) continue;
       await deleteStoragePrefix(storage, `${site.id}/`);
       if (typesense) {
         try {

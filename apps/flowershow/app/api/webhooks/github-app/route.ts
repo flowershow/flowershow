@@ -7,6 +7,7 @@ import {
   clearInstallationTokenCache,
   getInstallationToken,
 } from '@/lib/github';
+import { handlePullRequestEvent } from '@/lib/pr-previews/pull-request-event';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
 import PostHogClient from '@/lib/server-posthog';
 import prisma from '@/server/db';
@@ -42,6 +43,8 @@ interface WebhookPayload {
     full_name: string;
     private: boolean;
   }>;
+  // Pull request event fields
+  pull_request?: { number: number };
   // Push event fields
   ref?: string;
   after?: string; // SHA of the HEAD commit after the push
@@ -154,6 +157,10 @@ async function processWebhookEvent(
 
       case 'repository':
         await handleRepositoryEvent(data);
+        break;
+
+      case 'pull_request':
+        await handlePullRequestEvent(data);
         break;
 
       default:

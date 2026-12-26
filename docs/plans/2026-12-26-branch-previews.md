@@ -1,6 +1,6 @@
 # Pull request previews: spec
 
-**Status**: reviewed twice (Opus, Fable), findings applied; waiting for Rufus's decision on the new GitHub App permission (2026-12-26). Nothing is built yet.
+**Status**: reviewed twice (Opus, Fable), findings applied; built on branch `feat/branch-previews` as described under "As built" (2026-12-26). It must not be merged until Rufus decides on the new GitHub App permission.
 **Tracks**: bead `flowershow-hpbm`, GitHub #1633.
 
 ## In short
@@ -153,11 +153,22 @@ GitHub does not resend an event we accepted but failed to process. So the nightl
 ## Rollout
 
 1. Ola updates the app's permission.
-2. Deploy the worker, then the app. The switch is off everywhere, so nothing changes for users.
+2. Deploy the app, then the worker straight after. The app's deploy adds the columns the new worker reads, so **the worker must not go first**: every live sync would fail. The switch is off everywhere, so nothing changes for users. To undo, roll back the worker first.
 3. Turn it on for one of our own sites, approve the permission there, and run the real test.
-4. Publish the docs and changelog.
+4. Announce it: remove `publish: false` from the changelog entry.
 
 To turn it off, disable the `pull_request` handler and run the end-preview action on every open preview.
+
+## As built
+
+Where the code differs from the design above, and why:
+
+- **The app writes the comment, not the worker.** The worker reports each build to `POST /api/internal/previews`, with the secret the two already share. Everything that needs the new permission is then in one file, `lib/pr-previews/github.ts`, plus one case in the webhook route. Moving to commit statuses means replacing that file and starting builds from `push`.
+- **No endpoint to stop a build.** Ending a preview clears `previewPublishId`, and the running build stops at its next batch of 20 files.
+- **Ended previews become members-only** as well as expired. Every existing access check then refuses them, so search, social cards and public reads by id needed no new expiry checks, and the marker script keeps their marker. A preview that reaches its 30 days closes at the next nightly job.
+- **Headers:** file responses carry `noindex` and the referrer policy as headers; pages carry both as meta tags. The middleware and the site lookup did not change.
+- **A lapsed plan** ends previews at the next nightly job, rather than letting them run out.
+- **An existing preview is always rebuilt on a push,** even if the pull request no longer changes a published file, so it never shows old content.
 
 ## Not in v1
 

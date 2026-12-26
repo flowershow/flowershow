@@ -186,7 +186,9 @@ describe('GET /api/sites', () => {
     );
     const json = await res.json();
     expect(prisma.site.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 'ada-1' } }),
+      expect.objectContaining({
+        where: { userId: 'ada-1', previewPrNumber: null },
+      }),
     );
     expect(json.sites.map((s: any) => [s.role, s.owner.username])).toEqual([
       ['owner', 'ada'],
@@ -222,7 +224,9 @@ describe('GET /api/sites', () => {
     );
     expect(res.status).toBe(200);
     expect(prisma.site.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 'ada-1' } }),
+      expect.objectContaining({
+        where: { userId: 'ada-1', previewPrNumber: null },
+      }),
     );
   });
 
@@ -271,6 +275,7 @@ describe('GET /api/sites', () => {
     expect(prisma.site.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
+          previewPrNumber: null,
           OR: [
             { userId: 'ada-1' },
             {

@@ -318,6 +318,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
       const sites = await prisma.site.findMany({
         // Only publishing roles; lapsed sites are dropped below.
         where: {
+          previewPrNumber: null,
           OR: [
             { userId },
             {

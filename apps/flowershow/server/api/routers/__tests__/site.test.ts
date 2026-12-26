@@ -44,6 +44,9 @@ vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('@/lib/pr-previews/end-previews', () => ({
+  endPreviews: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -80,6 +83,7 @@ import { revalidateTag } from 'next/cache';
 import { deleteProject, fetchFile } from '@/lib/content-store';
 import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
@@ -3361,5 +3365,53 @@ describe('site.disconnectGitHub keeps comments working', () => {
   it('pins giscus.repo even when the DB config has no comments settings', async () => {
     const config = await disconnect(null);
     expect(config.giscus).toEqual({ repo: 'user/repo' });
+  });
+});
+
+describe('pull request previews', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    userId: 'user-1',
+    plan: 'PREMIUM',
+    privacyMode: 'PUBLIC',
+    prPreviews: false,
+    installationRepository: null,
+    ...over,
+  });
+  const connected = {
+    installationRepository: { installation: { installationId: BigInt(1) } },
+  };
+  const call = (site: unknown, enabled: boolean) => {
+    const db = {
+      site: {
+        findUnique: vi.fn().mockResolvedValue(site),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    };
+    const result = createAuthenticatedCaller(db as any).site.setPrPreviews({
+      siteId: 'site-1',
+      enabled,
+    });
+    return { db, result };
+  };
+
+  beforeEach(() => {
+    vi.mocked(endPreviews).mockClear();
+  });
+
+  it.each([
+    ['someone else', { ...connected, userId: 'user-2' }],
+    ['a Free site', { ...connected, plan: 'FREE' }],
+    ['a restricted site', { ...connected, privacyMode: 'MEMBERS' }],
+    ['a site without GitHub', {}],
+  ])('cannot be turned on by/for %s', async (_, over) => {
+    const { db, result } = call(row(over), true);
+    await expect(result).rejects.toThrow();
+    expect(db.site.update).not.toHaveBeenCalled();
+  });
+
+  it('turning it off ends the previews, on any plan', async () => {
+    const { result } = call(row({ plan: 'FREE', prPreviews: true }), false);
+    await expect(result).resolves.toEqual({ enabled: false });
+    expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 'site-1' });
   });
 });

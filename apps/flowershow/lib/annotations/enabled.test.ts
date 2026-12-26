@@ -98,10 +98,10 @@ describe('isAnnotationsEnabled', () => {
     ).toBe(true);
   });
 
-  it('is never on for an unclaimed anonymous site', () => {
+  it('is never on for a temporary site', () => {
     expect(
       isAnnotationsEnabled({
-        site: { isTemporary: true, anonymousOwnerId: 'anon-owner-1' },
+        site: { isTemporary: true },
         siteConfig: siteOn,
         pageMetadata: {},
         pagePath: md,
