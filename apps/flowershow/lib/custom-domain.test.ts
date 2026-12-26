@@ -20,13 +20,13 @@ vi.mock('@/lib/domains', async (orig) => ({
   checkDomain: vi.fn(),
   getConfigResponse: vi.fn(),
   getDomainResponse: vi.fn(),
-  removeDomainFromVercelProject: vi.fn(),
+  setDomainRedirect: vi.fn(),
   removeDomainAndVariantFromVercelProject: vi.fn(),
 }));
 vi.mock('@/server/db', () => {
   const db: any = {
     $executeRaw: vi.fn(),
-    site: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    site: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   };
   db.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(db));
   return { default: db };
@@ -38,7 +38,7 @@ import {
   getConfigResponse,
   getDomainResponse,
   removeDomainAndVariantFromVercelProject,
-  removeDomainFromVercelProject,
+  setDomainRedirect,
 } from '@/lib/domains';
 import prisma from '@/server/db';
 import {
@@ -51,7 +51,13 @@ import {
 const m = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const LIVE = new Date('2026-01-01T00:00:00Z');
 
-const site = (over: Record<string, unknown> = {}) => ({
+/** A site as the caller read it, which is also what the database holds. */
+const site = (over: Record<string, unknown> = {}) => {
+  const row = siteRow(over);
+  m(prisma.site.findUnique).mockResolvedValue(row);
+  return row;
+};
+const siteRow = (over: Record<string, unknown> = {}) => ({
   id: 's1',
   plan: 'PREMIUM' as const,
   subdomain: 'docs-alice',
@@ -67,6 +73,7 @@ beforeEach(() => {
   m(prisma.site.findFirst).mockResolvedValue(null);
   m(addDomainToVercel).mockResolvedValue({ name: 'x' });
   m(getConfigResponse).mockResolvedValue(null);
+  m(removeDomainAndVariantFromVercelProject).mockResolvedValue([]);
 });
 
 describe('setCustomDomain', () => {
@@ -89,10 +96,12 @@ describe('setCustomDomain', () => {
 
   it('takes the pair lock before checking who holds the domain', async () => {
     await setCustomDomain(site(), 'www.example.com');
-    const [sql, key] = m(prisma.$executeRaw).mock.calls[0]!;
-    expect(sql.join('?')).toContain('pg_advisory_xact_lock');
-    expect(key).toBe('custom-domain:example.com');
-    expect(m(prisma.$executeRaw).mock.invocationCallOrder[0]!).toBeLessThan(
+    const [row, pair] = m(prisma.$executeRaw).mock.calls;
+    expect(row![0].join('?')).toContain('FOR NO KEY UPDATE');
+    expect(row![1]).toBe('s1');
+    expect(pair![0].join('?')).toContain('pg_advisory_xact_lock');
+    expect(pair![1]).toBe('custom-domain:example.com');
+    expect(m(prisma.$executeRaw).mock.invocationCallOrder[1]!).toBeLessThan(
       m(prisma.site.findFirst).mock.invocationCallOrder[0]!,
     );
   });
@@ -145,39 +154,64 @@ describe('setCustomDomain', () => {
     ]);
   });
 
-  it('switching www to bare swaps the roles and keeps both on Vercel', async () => {
-    // Vercel has example.com as a redirect and www.example.com as the site.
-    const redirects: Record<string, string | null> = {
-      'example.com': 'www.example.com',
-      'www.example.com': null,
+  describe('switching www to bare', () => {
+    /** Vercel with www.example.com serving and example.com redirecting. */
+    const vercel = (patch: (d: string) => boolean = () => true) => {
+      const redirects: Record<string, string | null> = {
+        'example.com': 'www.example.com',
+        'www.example.com': null,
+      };
+      m(addDomainToVercel).mockResolvedValue({
+        error: { code: 'domain_already_in_use', message: 'exists' },
+      });
+      m(getDomainResponse).mockImplementation(async (d: string) => ({
+        name: d,
+        redirect: redirects[d],
+      }));
+      m(setDomainRedirect).mockImplementation(
+        async (d: string, to: string | null) => {
+          if (!patch(d)) return { error: { code: 'x', message: 'x' } };
+          redirects[d] = to;
+          return { name: d };
+        },
+      );
+      // After the write this site holds the pair, so nothing is released.
+      m(prisma.site.findFirst).mockImplementation(async (a: any) =>
+        a.where.id ? null : { id: 's1' },
+      );
+      return redirects;
     };
-    m(addDomainToVercel).mockImplementation(async (d: string, to?: string) => {
-      if (d in redirects) return { error: { code: 'x', message: 'exists' } };
-      redirects[d] = to ?? null;
-      return { name: d };
-    });
-    m(getDomainResponse).mockImplementation(async (d: string) => ({
-      name: d,
-      redirect: redirects[d],
-    }));
-    m(removeDomainFromVercelProject).mockImplementation(async (d: string) => {
-      delete redirects[d];
-    });
-    // After the write this site holds the pair, so nothing is released.
-    m(prisma.site.findFirst).mockImplementation(async (a: any) =>
-      a.where.id ? null : { id: 's1' },
-    );
+    const change = () =>
+      setCustomDomain(site({ customDomain: 'www.example.com' }), 'example.com');
 
-    const r = await setCustomDomain(
-      site({ customDomain: 'www.example.com' }),
-      'example.com',
-    );
-    expect(r.ok).toBe(true);
-    expect(redirects).toEqual({
-      'example.com': null,
-      'www.example.com': 'example.com',
+    it('swaps the roles in place and never removes a name', async () => {
+      const redirects = vercel();
+      expect((await change()).ok).toBe(true);
+      expect(redirects).toEqual({
+        'example.com': null,
+        'www.example.com': 'example.com',
+      });
+      expect(removeDomainAndVariantFromVercelProject).not.toHaveBeenCalled();
     });
-    expect(removeDomainAndVariantFromVercelProject).not.toHaveBeenCalled();
+
+    it('changes nothing when the main name is refused', async () => {
+      const redirects = vercel(() => false);
+      expect(await change()).toMatchObject({ code: 'domain_refused' });
+      expect(redirects).toEqual({
+        'example.com': 'www.example.com',
+        'www.example.com': null,
+      });
+      expect(prisma.site.update).not.toHaveBeenCalled();
+    });
+
+    it('keeps both names serving when only the redirect is refused', async () => {
+      const redirects = vercel((d) => d === 'example.com');
+      expect((await change()).ok).toBe(true);
+      expect(redirects).toEqual({
+        'example.com': null,
+        'www.example.com': null,
+      });
+    });
   });
 
   it.each([
@@ -192,7 +226,7 @@ describe('setCustomDomain', () => {
       'cannot be reached',
       () => m(addDomainToVercel).mockRejectedValue(new Error('down')),
     ],
-  ])('restores the previous domain when Vercel %s', async (_, arrange) => {
+  ])('never gives up the old domain when Vercel %s', async (_, arrange) => {
     arrange();
     m(getDomainResponse).mockResolvedValue({ error: { code: 'not_found' } });
     const r = await setCustomDomain(
@@ -200,11 +234,33 @@ describe('setCustomDomain', () => {
       'new.com',
     );
     expect(r).toMatchObject({ ok: false, code: 'domain_refused' });
-    expect(prisma.site.updateMany).toHaveBeenCalledWith({
-      where: { id: 's1', customDomain: 'new.com' },
-      data: { customDomain: 'old.com', customDomainLiveAt: LIVE },
-    });
+    expect(prisma.site.update).not.toHaveBeenCalled();
     expect(removeDomainAndVariantFromVercelProject).not.toHaveBeenCalled();
+  });
+
+  it('works from what is saved now, not from a stale copy', async () => {
+    const stale = siteRow({ customDomain: 'old.com' });
+    site({ customDomain: 'newer.com' });
+    await setCustomDomain(stale, 'new.com');
+    expect(m(removeDomainAndVariantFromVercelProject).mock.calls).toEqual([
+      ['newer.com'],
+    ]);
+
+    m(prisma.site.update).mockClear();
+    site({ plan: 'FREE' });
+    expect(await setCustomDomain(siteRow(), 'new.com')).toMatchObject({
+      code: 'premium_required',
+    });
+    expect(prisma.site.update).not.toHaveBeenCalled();
+  });
+
+  it('reports running out of time, and lets other errors through', async () => {
+    m(prisma.$transaction).mockRejectedValueOnce({ code: 'P2028' });
+    expect(await setCustomDomain(site(), 'new.com')).toMatchObject({
+      code: 'domain_refused',
+    });
+    m(prisma.$transaction).mockRejectedValueOnce(new Error('db down'));
+    await expect(setCustomDomain(site(), 'new.com')).rejects.toThrow('db down');
   });
 
   it('succeeds when only the twin is refused', async () => {
@@ -311,6 +367,7 @@ describe('describeSiteDomain', () => {
   });
 
   it('gives a bare domain an A record and an optional www record', async () => {
+    m(getConfigResponse).mockResolvedValue({ misconfigured: true });
     check('example.co.uk', 'example.co.uk');
     const d = await describeSiteDomain(site({ customDomain: 'example.co.uk' }));
     expect(d.records.map((r) => [r.type, r.name, r.value, r.required])).toEqual(
@@ -405,6 +462,14 @@ describe('describeSiteDomain', () => {
       'Set it again',
     ],
     [
+      'only the DNS lookup is refused',
+      () =>
+        check('example.com', 'example.com', {
+          configJson: { error: { code: 'rate_limited', message: 'x' } },
+        }),
+      'Try again',
+    ],
+    [
       'Vercel is down',
       () => m(checkDomain).mockRejectedValue(new Error('down')),
       'Try again',
@@ -413,6 +478,7 @@ describe('describeSiteDomain', () => {
     arrange();
     const d = await describeSiteDomain(site({ customDomain: 'example.com' }));
     expect(d.status).toBe('error');
+    expect(d.records).toEqual([]);
     expect(d.message).toContain(text);
   });
 });

@@ -12,9 +12,16 @@ const assertValidDomain = (domain: string) => {
   }
 };
 
+// Calls run inside a lock (lib/custom-domain.ts), so one must not hang: a call
+// that outlives the lock could land after another site claimed the domain.
+const VERCEL_TIMEOUT_MS = 5_000;
+
+const vercelFetch = (url: string, init: RequestInit) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS) });
+
 export const addDomainToVercel = async (domain: string, redirect?: string) => {
   assertValidDomain(domain);
-  return await fetch(
+  return await vercelFetch(
     `https://api.vercel.com/v10/projects/${env.PROJECT_ID_VERCEL}/domains${
       env.TEAM_ID_VERCEL ? `?teamId=${env.TEAM_ID_VERCEL}` : ''
     }`,
@@ -27,6 +34,35 @@ export const addDomainToVercel = async (domain: string, redirect?: string) => {
       body: JSON.stringify({
         name: domain,
         ...(redirect && { redirect, redirectStatusCode: 301 }),
+      }),
+    },
+  ).then((res) => res.json());
+};
+
+/**
+ * Make a domain that is already on the project redirect to `redirect`, or
+ * serve the site itself (null). Never takes the domain offline.
+ */
+export const setDomainRedirect = async (
+  domain: string,
+  redirect: string | null,
+): Promise<DomainResponse & { error?: { code: string; message: string } }> => {
+  assertValidDomain(domain);
+  return await vercelFetch(
+    `https://api.vercel.com/v9/projects/${
+      env.PROJECT_ID_VERCEL
+    }/domains/${domain}${
+      env.TEAM_ID_VERCEL ? `?teamId=${env.TEAM_ID_VERCEL}` : ''
+    }`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${env.AUTH_BEARER_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        redirect,
+        redirectStatusCode: redirect ? 301 : null,
       }),
     },
   ).then((res) => res.json());
@@ -47,7 +83,7 @@ export const removeDomainAndVariantFromVercelProject = async (
 
 export const removeDomainFromVercelProject = async (domain: string) => {
   assertValidDomain(domain);
-  return await fetch(
+  return await vercelFetch(
     `https://api.vercel.com/v9/projects/${
       env.PROJECT_ID_VERCEL
     }/domains/${domain}${
@@ -64,7 +100,7 @@ export const removeDomainFromVercelProject = async (domain: string) => {
 
 export const removeDomainFromVercelTeam = async (domain: string) => {
   assertValidDomain(domain);
-  return await fetch(
+  return await vercelFetch(
     `https://api.vercel.com/v6/domains/${domain}${
       env.TEAM_ID_VERCEL ? `?teamId=${env.TEAM_ID_VERCEL}` : ''
     }`,
@@ -81,7 +117,7 @@ export const getDomainResponse = async (
   domain: string,
 ): Promise<DomainResponse & { error: { code: string; message: string } }> => {
   assertValidDomain(domain);
-  return await fetch(
+  return await vercelFetch(
     `https://api.vercel.com/v9/projects/${
       env.PROJECT_ID_VERCEL
     }/domains/${domain}${
@@ -103,7 +139,7 @@ export const getConfigResponse = async (
   domain: string,
 ): Promise<DomainConfigResponse> => {
   assertValidDomain(domain);
-  return await fetch(
+  return await vercelFetch(
     `https://api.vercel.com/v6/domains/${domain}/config${
       env.TEAM_ID_VERCEL ? `?teamId=${env.TEAM_ID_VERCEL}` : ''
     }${env.PROJECT_ID_VERCEL ? `&projectId=${env.PROJECT_ID_VERCEL}` : ''}`,
@@ -121,7 +157,7 @@ export const verifyDomain = async (
   domain: string,
 ): Promise<DomainVerificationResponse> => {
   assertValidDomain(domain);
-  return await fetch(
+  return await vercelFetch(
     `https://api.vercel.com/v9/projects/${
       env.PROJECT_ID_VERCEL
     }/domains/${domain}/verify${

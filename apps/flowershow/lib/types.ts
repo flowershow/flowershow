@@ -41,6 +41,8 @@ export interface DomainConfigResponse {
   recommendedCNAME: { rank: number; value: string }[];
   /** Recommended IPv4s for the domain. rank=1 is the preferred value(s) to use. */
   recommendedIPv4: { rank: number; value: string[] }[];
+  /** Set instead of the rest when Vercel refuses the lookup. */
+  error?: { code: string; message: string };
 }
 
 // From https://vercel.com/docs/rest-api/endpoints#verify-project-domain

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -153,4 +154,24 @@ func TestDomain_LocalErrorsHaveCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDomain_UsageErrorsAreJSONToo(t *testing.T) {
+	for _, args := range [][]string{
+		{"domain", "set", "--json"},
+		{"domain", "status", "extra", "--json"},
+		{"domain", "status", "--json", "--bogus"},
+		{"domain", "bogus", "--json"},
+		{"domain", "--json"},
+	} {
+		domainName, domainJSON = "", false
+		var out, errOut bytes.Buffer
+		if code := execute(args, &out, &errOut); code != 1 {
+			t.Errorf("%v: exit code %d, want 1", args, code)
+		}
+		if got := decodeJSON(t, out.String()); got["ok"] != false || got["code"] != "usage" || got["error"] == "" {
+			t.Errorf("%v: got %v", args, got)
+		}
+	}
+	rootCmd.SetArgs(nil)
 }

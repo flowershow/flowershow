@@ -10,7 +10,7 @@ import {
   getSubdomain,
   isReservedDomain,
   removeDomainAndVariantFromVercelProject,
-  removeDomainFromVercelProject,
+  setDomainRedirect,
   validDomainRegex,
 } from '@/lib/domains';
 import { Feature, getEntitlements } from '@/lib/entitlements';
@@ -26,7 +26,8 @@ import prisma from '@/server/db';
  *
  * A domain always travels with its twin (`www.example.com` and `example.com`):
  * Vercel serves one and redirects the other to it. So a pair belongs to one
- * site at a time, and every claim or removal of a pair holds the same lock.
+ * site at a time, and every claim or removal of a pair holds the same lock,
+ * including while it talks to Vercel.
  */
 
 type Db = Pick<PrismaClient, '$transaction' | 'site'>;
@@ -56,6 +57,14 @@ const fail = (code: SetDomainErrorCode, message: string): SetDomainResult => ({
   message,
 });
 
+const PREMIUM_REQUIRED = fail(
+  'premium_required',
+  'Custom domains require a Premium plan',
+);
+
+const canHaveDomain = (site: { plan: Plan | null }) =>
+  getEntitlements(site).features.has(Feature.CustomDomain);
+
 function isValidDomain(domain: string): boolean {
   if (validDomainRegex.test(domain)) return true;
   // Local development serves custom domains from *.localhost:3000.
@@ -83,9 +92,7 @@ export async function setCustomDomain(
 ): Promise<SetDomainResult> {
   const domain = normalizeHost(rawDomain);
 
-  if (!getEntitlements(site).features.has(Feature.CustomDomain)) {
-    return fail('premium_required', 'Custom domains require a Premium plan');
-  }
+  if (!canHaveDomain(site)) return PREMIUM_REQUIRED;
   if (!isValidDomain(domain)) {
     return fail(
       'invalid_domain',
@@ -101,53 +108,83 @@ export async function setCustomDomain(
     );
   }
 
-  const previousDomain = site.customDomain;
-  const unchanged =
-    previousDomain !== null && normalizeHost(previousDomain) === domain;
-  // Visitors are redirected to the domain only once a page has been opened
-  // through it, so a new domain starts as not live.
-  const customDomainLiveAt =
-    unchanged && !resetLive ? site.customDomainLiveAt : null;
+  let result: SetDomainResult;
+  try {
+    result = await db.$transaction(
+      async (tx): Promise<SetDomainResult> => {
+        // One change per site at a time, and work from what is saved now: the
+        // caller's copy may be stale. NO KEY keeps publishes unblocked.
+        await tx.$executeRaw`SELECT 1 FROM "Site" WHERE id = ${site.id} FOR NO KEY UPDATE`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey(domain)}))`;
+        const current = await tx.site.findUnique({
+          where: { id: site.id },
+          select: {
+            id: true,
+            plan: true,
+            customDomain: true,
+            customDomainLiveAt: true,
+          },
+        });
+        if (!current || !canHaveDomain(current)) return PREMIUM_REQUIRED;
 
-  const claimed = await db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey(domain)}))`;
-    const holder = await tx.site.findFirst({
-      where: pairHeldWhere(domain, site.id),
-      select: { id: true },
+        const holder = await tx.site.findFirst({
+          where: pairHeldWhere(domain, site.id),
+          select: { id: true },
+        });
+        if (holder) {
+          return fail(
+            'domain_in_use',
+            `${domain} (with or without www) is already used by another Flowershow site. Remove it there first. If you own the domain and that site isn't yours, contact support@flowershow.app.`,
+          );
+        }
+
+        // Vercel first, database second. The site keeps its old domain until
+        // the new one is in place, so a refusal needs nothing undone.
+        if (onVercel() && !(await provision(domain))) {
+          return fail(
+            'domain_refused',
+            `Our hosting provider would not add ${domain}, so nothing was changed. Try again in a few minutes. If it keeps failing, contact support@flowershow.app.`,
+          );
+        }
+
+        const previousDomain = current.customDomain;
+        const unchanged =
+          previousDomain !== null && normalizeHost(previousDomain) === domain;
+        await tx.site.update({
+          where: { id: site.id },
+          data: {
+            customDomain: domain,
+            // Visitors are redirected to the domain only once a page has been
+            // opened through it, so a new domain starts as not live.
+            customDomainLiveAt:
+              unchanged && !resetLive ? current.customDomainLiveAt : null,
+          },
+        });
+        return { ok: true, domain, previousDomain };
+      },
+      // Up to six Vercel calls of at most 5 s each.
+      { maxWait: 5_000, timeout: 40_000 },
+    );
+  } catch (error) {
+    // P2028: the transaction could not start, or ran out of time.
+    if ((error as { code?: string } | null)?.code !== 'P2028') throw error;
+    log('Setting a custom domain timed out', SeverityNumber.ERROR, {
+      siteId: site.id,
+      domain,
     });
-    if (holder) return false;
-    await tx.site.update({
-      where: { id: site.id },
-      data: { customDomain: domain, customDomainLiveAt },
-    });
-    return true;
-  });
-  if (!claimed) {
     return fail(
-      'domain_in_use',
-      `${domain} (with or without www) is already used by another Flowershow site. Remove it there first. If you own the domain and that site isn't yours, contact support@flowershow.app.`,
+      'domain_refused',
+      `Setting ${domain} took too long, so nothing was changed. Try again in a minute.`,
     );
   }
 
-  if (onVercel()) {
-    if (!(await provision(domain))) {
-      // Only undo our own write: the owner may have changed it again since.
-      await db.site.updateMany({
-        where: { id: site.id, customDomain: domain },
-        data: {
-          customDomain: previousDomain,
-          customDomainLiveAt: site.customDomainLiveAt,
-        },
-      });
-      return fail(
-        'domain_refused',
-        `Our hosting provider would not add ${domain}, so nothing was changed. Try again in a few minutes. If it keeps failing, contact support@flowershow.app.`,
-      );
+  // Release checks for holders itself, so a www/bare switch keeps both names.
+  if (result.ok && result.previousDomain && onVercel()) {
+    if (normalizeHost(result.previousDomain) !== domain) {
+      await releaseQuietly(result.previousDomain);
     }
-    if (previousDomain && !unchanged) await releaseQuietly(previousDomain);
   }
-
-  return { ok: true, domain, previousDomain };
+  return result;
 }
 
 /** Remove the site's custom domain. Fine when it has none. */
@@ -176,7 +213,21 @@ export async function releaseCustomDomain(rawDomain: string): Promise<void> {
         where: pairHeldWhere(domain),
         select: { id: true },
       });
-      if (!holder) await removeDomainAndVariantFromVercelProject(domain);
+      if (holder) return;
+      const results = await removeDomainAndVariantFromVercelProject(domain);
+      for (const { error } of results) {
+        if (error && error.code !== 'not_found') {
+          log(
+            'Vercel refused to remove a custom domain',
+            SeverityNumber.ERROR,
+            {
+              domain,
+              code: String(error.code),
+              error: String(error.message),
+            },
+          );
+        }
+      }
     },
     { timeout: 15_000 },
   );
@@ -211,20 +262,21 @@ async function ensureOnVercel(
   redirect: string | null,
 ): Promise<boolean> {
   try {
-    const add = () => addDomainToVercel(domain, redirect ?? undefined);
-    let result = await add();
+    let result: { error?: { code: string; message: string } } =
+      await addDomainToVercel(domain, redirect ?? undefined);
     if (!result?.error) return true;
     const existing = await getDomainResponse(domain);
     if (!existing.error) {
       if ((existing.redirect ?? null) === redirect) return true;
-      await removeDomainFromVercelProject(domain);
-      result = await add();
+      // Change it in place. Deleting and adding it again would take a working
+      // domain offline if the second step failed.
+      result = await setDomainRedirect(domain, redirect);
       if (!result?.error) return true;
     }
     log('Vercel refused a custom domain', SeverityNumber.ERROR, {
       domain,
-      code: String(result.error.code),
-      error: String(result.error.message),
+      code: String(result.error?.code),
+      error: String(result.error?.message),
     });
   } catch (error) {
     log('Adding a custom domain to Vercel failed', SeverityNumber.ERROR, {
@@ -290,12 +342,12 @@ export async function describeSiteDomain(
   }
 
   const { domainJson, configJson, verified } = check;
-  if (domainJson.error) {
+  if (domainJson.error || configJson.error) {
     return {
       ...base,
       status: 'error',
       message:
-        domainJson.error.code === 'not_found'
+        domainJson.error?.code === 'not_found'
           ? 'This domain is saved but not connected to our hosting. Set it again to fix this.'
           : "We couldn't check this domain just now. Try again in a minute.",
     };
@@ -319,7 +371,7 @@ export async function describeSiteDomain(
   }
   records.push(routingRecord(domain, apex, configJson, true));
   // Only example.com and www.example.com are worth pairing in DNS.
-  if (domain === apex || twin === apex) {
+  if (twinConfig && !twinConfig.error && (domain === apex || twin === apex)) {
     records.push(routingRecord(twin, apex, twinConfig, false));
   }
   const described = { ...base, verified, dnsConfigured, records };

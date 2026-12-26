@@ -284,7 +284,7 @@ With `--json` the output is one object:
 - `status`: `none`, `pending_verification` (add the TXT record that proves you own the domain), `pending_dns` (add or fix the A or CNAME record), `active` or `error`.
 - `verified`, `dnsConfigured`, and `live` (a page has been opened through the domain).
 - `records`: each with `type`, `name` (relative to your domain, `@` for the domain itself), `host` (the full name), `value`, `purpose` (`ownership` or `routing`) and `required`.
-- On failure (exit code 1): `ok: false`, `error`, `code` and, when a person has to act, a link. Codes: `not_authenticated`, `site_not_found`, `site_name_required`, `forbidden`, `invalid_domain`, `domain_in_use`, `domain_refused`, `premium_required` (with `upgradeUrl`).
+- On failure (exit code 1): `ok: false`, `error`, `code` and, when a person has to act, a link. Codes: `usage` (wrong flags or arguments), `not_authenticated`, `site_not_found`, `site_name_required`, `forbidden`, `invalid_domain`, `domain_in_use`, `domain_refused`, `premium_required` (with `upgradeUrl`).
 
 Behind a proxy such as Cloudflare, `dnsConfigured` stays `false` even when the domain works. Open the domain once in a browser and the status becomes `active`.
 

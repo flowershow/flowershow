@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -24,6 +25,15 @@ var domainCmd = &cobra.Command{
 Custom domains need a Premium site. The DNS records are added where the domain
 is managed, not by fl: set the domain, add the records it prints, then check
 the status until it is active.`,
+	// With RunE set, cobra rejects unknown subcommands instead of printing help
+	// and exiting 0.
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if domainJSON {
+			return errors.New("give a subcommand: set, status or remove")
+		}
+		return cmd.Help()
+	},
 }
 
 var domainSetCmd = &cobra.Command{
