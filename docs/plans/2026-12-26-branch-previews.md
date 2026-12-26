@@ -153,7 +153,7 @@ GitHub does not resend an event we accepted but failed to process. So the nightl
 ## Rollout
 
 1. Ola updates the app's permission.
-2. Merge. The app and the worker both deploy by themselves, in either order: until the app's deploy has added the columns, the worker treats every site as a live one, so live sync carries on. The switch is off everywhere, so nothing changes for users. Before undoing it, end every preview: the PR says how, and what would be lost.
+2. Merge. The app and the worker both deploy by themselves, in either order, but turn no switch on until both are live (the old worker would build a preview with no size limit and no comment). Until the app's deploy has added the columns, the worker treats every site as a live one, so live sync carries on. The switch is off everywhere, so nothing changes for users. The migration locks `Site` for a moment, for reads too, so merge at a quiet time. Before undoing it, end every preview: the PR says how, and what would be lost.
 3. Turn it on for one of our own sites, approve the permission there, and run the real test.
 4. Announce it: remove `publish: false` from the changelog entry.
 
@@ -170,7 +170,7 @@ Where the code differs from the design above, and why:
 - **A lapsed plan** ends previews at the next nightly job, rather than letting them run out.
 - **A pull request moved to another base branch** loses its preview at the next push or nightly job.
 - **Umami and Google Analytics** set in `config.json` are off in previews too.
-- **Turning the switch on needs push access to the repository,** checked with GitHub at that moment, using the owner's own GitHub account. Connecting a repository only takes read access, and previews publish other people's branches. It is not checked again later, and turning it off needs no check.
+- **Turning the switch on needs push access to the repository,** checked with GitHub at that moment, using the owner's own GitHub account. Connecting a repository only takes read access, and previews publish other people's branches. It is not checked again later, but connecting or reconnecting a repository turns the switch off. Turning it off needs no check.
 - **A preview refuses most site management:** its dashboard settings, read access, plan and GitHub connection can't be changed.
 - **An existing preview is always rebuilt on a push,** even if the pull request no longer changes a published file, so it never shows old content.
 

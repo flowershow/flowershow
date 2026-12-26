@@ -10,7 +10,7 @@ When someone opens a pull request, Flowershow publishes that version of your sit
 
 ## Turn it on
 
-You need a site that syncs [[from-github|from GitHub]], and you need to be its owner. You also need to be able to push to the repository, from the GitHub account you use to sign in to Flowershow.
+You need a site that syncs [[from-github|from GitHub]], and you need to be its owner. You also need to be able to push to the repository, from the GitHub account you use to sign in to Flowershow. If you sign in with Google or an email link, sign in with GitHub once first, using a GitHub account with the same email address.
 
 1. In your [Flowershow dashboard](https://cloud.flowershow.app), open the site's **Settings** and find the GitHub connection.
 2. Tick **Preview pull requests**.

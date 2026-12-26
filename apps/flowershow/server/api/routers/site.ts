@@ -2359,10 +2359,10 @@ export const siteRouter = createTRPCRouter({
         if (accounts.length === 0) {
           throw new TRPCError({
             code: 'FORBIDDEN',
-            message: `To turn this on, sign in to Flowershow with a GitHub account that can push to ${repositoryFullName}`,
+            message: `To turn this on, sign out and sign back in with GitHub, using an account that can push to ${repositoryFullName} and has the same email address as your Flowershow account`,
           });
         }
-        const checks = await Promise.all(
+        const checks = await Promise.allSettled(
           accounts.map((account) =>
             canPush(
               installation.installationId.toString(),
@@ -2370,25 +2370,44 @@ export const siteRouter = createTRPCRouter({
               account.providerAccountId,
             ),
           ),
-        ).catch((error: unknown) => {
-          console.error('Could not check push access', error);
+        );
+        const allowed = checks.some(
+          (check) => check.status === 'fulfilled' && check.value,
+        );
+        const failed = checks.find((check) => check.status === 'rejected');
+        if (!allowed && failed) {
+          console.error('Could not check push access', failed.reason);
           throw new TRPCError({
             code: 'INTERNAL_SERVER_ERROR',
             message:
               "Couldn't check with GitHub whether you can push to the repository. Please try again.",
           });
-        });
-        if (!checks.includes(true)) {
+        }
+        if (!allowed) {
           throw new TRPCError({
             code: 'FORBIDDEN',
             message: `Only someone who can push to ${repositoryFullName} on GitHub can turn on pull request previews`,
           });
         }
       }
-      await ctx.db.site.update({
-        where: { id: input.siteId },
+      // Only for the repository just checked: it may have been disconnected or
+      // replaced while GitHub was answering.
+      const { count } = await ctx.db.site.updateMany({
+        where: {
+          id: input.siteId,
+          ...(input.enabled && {
+            installationRepositoryId: site.installationRepositoryId,
+          }),
+        },
         data: { prPreviews: input.enabled },
       });
+      if (count === 0) {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message:
+            "The site's GitHub connection has just changed. Reload the page and try again.",
+        });
+      }
       if (!input.enabled) await endPreviews({ previewOfId: input.siteId });
       return { enabled: input.enabled };
     }),
@@ -2449,6 +2468,9 @@ export const siteRouter = createTRPCRouter({
         where: { id: input.siteId },
         data: {
           installationRepositoryId: repoRecord.id,
+          // Found by name, so it may be another repository: turning previews on
+          // checks push access again.
+          prPreviews: false,
         },
         select: fullSiteSelect,
       });
@@ -2558,6 +2580,7 @@ export const siteRouter = createTRPCRouter({
           ghRepository,
           ghBranch,
           rootDir: rootDir || null,
+          prPreviews: false, // turning them on checks access to this repository
           ...(installationRepoId && {
             installationRepository: { connect: { id: installationRepoId } },
           }),

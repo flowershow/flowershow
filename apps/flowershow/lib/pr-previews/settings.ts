@@ -12,6 +12,7 @@ export const prPreviewSettingsSelect = {
   plan: true,
   privacyMode: true,
   prPreviews: true,
+  installationRepositoryId: true,
   installationRepository: {
     select: {
       repositoryFullName: true,

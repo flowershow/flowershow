@@ -3383,6 +3383,7 @@ describe('pull request previews', () => {
     ...over,
   });
   const connected = {
+    installationRepositoryId: 'repo-row',
     installationRepository: {
       repositoryFullName: 'acme/handbook',
       installation: { installationId: BigInt(1) },
@@ -3397,7 +3398,7 @@ describe('pull request previews', () => {
       account: { findMany: vi.fn().mockResolvedValue(accounts) },
       site: {
         findUnique: vi.fn().mockResolvedValue(site),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const result = createAuthenticatedCaller(db as any).site.setPrPreviews({
@@ -3438,13 +3439,34 @@ describe('pull request previews', () => {
     arrange();
     const { db, result } = call(row(connected), true);
     await expect(result).rejects.toThrow(message);
-    expect(db.site.update).not.toHaveBeenCalled();
+    expect(db.site.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('is written only for the repository that was checked', async () => {
+    const { db, result } = call(row(connected), true);
+    db.site.updateMany.mockResolvedValue({ count: 0 }); // disconnected meanwhile
+    await expect(result).rejects.toThrow(/connection has just changed/);
+    expect(db.site.updateMany.mock.calls[0]?.[0].where).toEqual({
+      id: 'site-1',
+      installationRepositoryId: 'repo-row',
+    });
+  });
+
+  it('one GitHub account that can push is enough', async () => {
+    vi.mocked(canPush)
+      .mockRejectedValueOnce(new Error('502'))
+      .mockResolvedValueOnce(true);
+    const { result } = call(row(connected), true, [
+      { providerAccountId: '1' },
+      { providerAccountId: '2' },
+    ]);
+    await expect(result).resolves.toEqual({ enabled: true });
   });
 
   it('stays off for an owner without a GitHub account', async () => {
     const { db, result } = call(row(connected), true, []);
-    await expect(result).rejects.toThrow(/sign in to Flowershow with a GitHub/);
-    expect(db.site.update).not.toHaveBeenCalled();
+    await expect(result).rejects.toThrow(/sign back in with GitHub/);
+    expect(db.site.updateMany).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -3455,7 +3477,7 @@ describe('pull request previews', () => {
   ])('cannot be turned on by/for %s', async (_, over) => {
     const { db, result } = call(row(over), true);
     await expect(result).rejects.toThrow();
-    expect(db.site.update).not.toHaveBeenCalled();
+    expect(db.site.updateMany).not.toHaveBeenCalled();
   });
 
   it('can be turned off without push access, on any plan', async () => {

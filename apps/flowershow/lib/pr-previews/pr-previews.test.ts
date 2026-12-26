@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn() }));
 vi.mock('@/lib/github', () => ({
+  clearInstallationTokenCache: vi.fn(),
   generateGitHubAppJWT: vi.fn(async () => 'jwt'),
   getInstallationTokenByGitHubId: vi.fn(async () => 'token'),
 }));
@@ -33,6 +34,7 @@ vi.mock('@/server/db', () => ({
 
 import { encodeSlug } from '@flowershow/core';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
+import { clearInstallationTokenCache } from '@/lib/github';
 import { fetchFile } from '@/lib/content-store';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import prisma from '@/server/db';
@@ -338,6 +340,13 @@ describe('canPush', () => {
     await expect(canPush('99', 'acme/handbook', '5')).resolves.toBe(false);
     answer('', 5, 404);
     await expect(canPush('99', 'acme/handbook', '5')).resolves.toBe(false);
+  });
+
+  it('gets a new token once when refused, as the permission may be new', async () => {
+    answer('', 5, 403);
+    await expect(canPush('99', 'acme/handbook', '5')).rejects.toThrow('403');
+    expect(clearInstallationTokenCache).toHaveBeenCalledExactlyOnceWith('99');
+    expect(fetch).toHaveBeenCalledTimes(3); // the user, then two tries
   });
 
   it('throws rather than guess when GitHub fails', async () => {

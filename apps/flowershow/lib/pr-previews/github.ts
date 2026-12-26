@@ -1,5 +1,6 @@
 import { env } from '@/env.mjs';
 import {
+  clearInstallationTokenCache,
   generateGitHubAppJWT,
   getInstallationTokenByGitHubId,
 } from '@/lib/github';
@@ -42,7 +43,8 @@ async function api(
   installationId: string,
   path: string,
   init: { method?: string; body?: unknown } = {},
-) {
+  retried = false,
+): Promise<any> {
   const token = await getInstallationTokenByGitHubId(installationId);
   const response = await fetch(`${API}${path}`, {
     method: init.method ?? 'GET',
@@ -55,6 +57,11 @@ async function api(
     // Next caches fetches by default in some contexts; state must be current.
     cache: 'no-store',
   });
+  if (response.status === 403 && !retried) {
+    // The cached token may be older than the owner's approval of the permission.
+    clearInstallationTokenCache(installationId);
+    return api(installationId, path, init, true);
+  }
   if (!response.ok) throw new GitHubApiError(response.status, path);
   return response.json();
 }
