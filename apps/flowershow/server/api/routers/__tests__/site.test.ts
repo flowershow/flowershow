@@ -93,6 +93,7 @@ import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { appRouter } from '@/server/api/root';
+import { checkIfBranchExists } from '@/lib/github';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
 import prisma from '@/server/db';
 
@@ -3479,6 +3480,52 @@ describe('pull request previews', () => {
     await expect(result).rejects.toThrow();
     expect(db.site.updateMany).not.toHaveBeenCalled();
   });
+
+  // Otherwise previews could move, still on, to a repository nobody checked.
+  it.each(['connectGitHub', 'reconnectSiteToGitHubApp'] as const)(
+    '%s turns them off',
+    async (action) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('{}')),
+      );
+      vi.mocked(checkIfBranchExists).mockResolvedValue(true);
+      const connecting = action === 'connectGitHub';
+      const update = vi.fn().mockResolvedValue({ id: 'site-1' });
+      const caller = createAuthenticatedCaller({
+        site: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'site-1',
+            userId: 'user-1',
+            ghRepository: connecting ? null : 'acme/handbook',
+            ghBranch: connecting ? null : 'main',
+            installationRepositoryId: null,
+          }),
+          update,
+        },
+        gitHubInstallationRepository: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: 'repo-row',
+            installation: { installationId: BigInt(1) },
+          }),
+        },
+      } as any);
+      // What it returns is not at issue here.
+      await (connecting
+        ? caller.site.connectGitHub({
+            siteId: 'site-1',
+            ghRepository: 'acme/handbook',
+            ghBranch: 'main',
+            installationId: 'inst-1',
+          })
+        : caller.site.reconnectSiteToGitHubApp({ siteId: 'site-1' })
+      ).catch(() => undefined);
+      vi.unstubAllGlobals();
+      expect(update.mock.calls[0]?.[0].data).toMatchObject({
+        prPreviews: false,
+      });
+    },
+  );
 
   it('can be turned off without push access, on any plan', async () => {
     vi.mocked(canPush).mockResolvedValue(false);
