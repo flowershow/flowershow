@@ -247,7 +247,11 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
 	if isFolderMode {
-		discovered = siteconfig.ApplyVisibility(discovered, folderPath)
+		discovered, err = siteconfig.ApplyVisibility(discovered, folderPath)
+		if err != nil {
+			sp.Fail("Can't use config.json")
+			return fail(err.Error())
+		}
 	}
 
 	if err := files.ValidateFiles(discovered); err != nil {
@@ -903,11 +907,12 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		return 0, failWith(err)
 	}
 	sp.Stop()
+	printExcluded(syncPlan)
 
 	// Nothing to do
 	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
-		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
+		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), syncPlan.Summary.Unchanged)
 		fmt.Printf("%s Site: %s\n", ui.Gray(""), ui.Cyan(site.URL))
 		return 0, nil
 	}

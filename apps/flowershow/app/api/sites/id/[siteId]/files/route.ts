@@ -1,5 +1,3 @@
-import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
-import { siteAccessDenied } from '@/lib/site-auth';
 import {
   DeleteFilesRequestSchema,
   type DeleteFilesResponse,
@@ -14,6 +12,7 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { startPublishFinalizerWorkflow } from '@/lib/cloudflare-worker';
+import { applyContentSettings } from '@/lib/content-settings';
 import {
   deleteFile,
   generatePresignedUploadUrl,
@@ -28,9 +27,11 @@ import {
   validatePublishFiles,
 } from '@/lib/publish-limits';
 import PostHogClient from '@/lib/server-posthog';
+import { siteAccessDenied } from '@/lib/site-auth';
+import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import {
-  noteStorageOverLimit,
   getSiteStorageBytes,
+  noteStorageOverLimit,
 } from '@/lib/storage-limits';
 import { authOptions } from '@/server/auth';
 import prisma from '@/server/db';
@@ -38,7 +39,8 @@ import prisma from '@/server/db';
 /**
  * POST /api/sites/id/:siteId/files
  * Publish specific files without affecting other files
- * Returns presigned URLs for uploading the specified files
+ * Returns presigned URLs for uploading the specified files, except those the
+ * site's Content Include / Content Exclude settings leave out (`excluded`)
  */
 export async function POST(
   request: NextRequest,
@@ -100,7 +102,7 @@ export async function POST(
       );
     }
 
-    const { files } = parsedBody.data;
+    let { files } = parsedBody.data;
 
     if (files.length === 0) {
       return NextResponse.json(
@@ -120,12 +122,19 @@ export async function POST(
 
     const existingBlobMap = new Map(existingBlobs.map((b) => [b.path, b]));
 
+    const applied = await applyContentSettings(siteId, files, existingBlobMap, {
+      replacing: false,
+    });
+    if (!applied.ok) return applied.error;
+    files = applied.files;
+    const { excluded } = applied;
+
     // Storage limits are advisory: an over-limit publish is logged, never
     // blocked. The Free pool is summed over the site owner's sites.
     const currentSiteBytes = await getSiteStorageBytes(siteId);
     const projectedSiteBytes =
       currentSiteBytes -
-      existingBlobs.reduce((n, b) => n + b.size, 0) +
+      files.reduce((n, f) => n + (existingBlobMap.get(f.path)?.size ?? 0), 0) +
       // Dedupe by path (last wins) so a repeated path is counted once.
       [...new Map(files.map((f) => [f.path, f.size])).values()].reduce(
         (n, size) => n + size,
@@ -216,6 +225,7 @@ export async function POST(
     const response: PublishFilesResponse = {
       files: uploadUrls,
       publishId: publish.id,
+      ...(excluded.length > 0 && { excluded }),
     };
 
     const { client_type } = getClientInfo(request);

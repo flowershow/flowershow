@@ -835,7 +835,7 @@ export default async function SiteSettingsPage(props: {
           />
           <JsonForm
             title="Content Include"
-            description="Paths to include in the site (e.g. directories or specific files). Leave empty to include everything."
+            description="Paths to include in the site (e.g. directories or specific files). Leave empty to include everything. Applies the next time the site is published or syncs."
             helpText={
               <a
                 className="underline"
@@ -852,7 +852,7 @@ export default async function SiteSettingsPage(props: {
           />
           <JsonForm
             title="Content Exclude"
-            description="Paths to exclude from the site entirely (directories or specific files). Exclude rules take precedence over include rules."
+            description="Paths to exclude from the site entirely (directories or specific files). Exclude rules take precedence over include rules. Applies the next time the site is published or syncs."
             helpText={
               <a
                 className="underline"

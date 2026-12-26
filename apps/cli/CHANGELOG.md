@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased
+
+- A `config.json` that can't be used (invalid JSON, not UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths) stops the publish with a message. A folder without one publishes as before.
+- `fl` lists the files that the site's Content Include and Content Exclude settings (in the dashboard) leave out.
+
 ## 2.12.0
 
 - Publishing to a site that syncs from GitHub is refused by the server, because the next push to the repository would overwrite it. `fl` prints the server's explanation (naming the repository) and how to go ahead: the new `--overwrite-github-sync` flag (on `fl` and `fl sync`) publishes anyway.

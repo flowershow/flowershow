@@ -116,7 +116,11 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 	}
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
-	discovered = siteconfig.ApplyVisibility(discovered, absPath)
+	discovered, err = siteconfig.ApplyVisibility(discovered, absPath)
+	if err != nil {
+		sp.Fail("Can't use config.json")
+		return fail(err.Error())
+	}
 
 	if err := files.ValidateFiles(discovered); err != nil {
 		sp.Fail("Validation failed")
@@ -162,11 +166,12 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		return fail(err.Error())
 	}
 	sp.Stop()
+	printExcluded(syncPlan)
 
 	// Check for changes
 	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
-		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
+		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), syncPlan.Summary.Unchanged)
 		fmt.Printf("%s Site: https://my.flowershow.app/@%s/%s\n", ui.Gray(""), userInfo.DisplayName(), projectName)
 		return nil
 	}
@@ -241,6 +246,17 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		syncPlan.Summary.Unchanged,
 	)))
 	return processingError(failed)
+}
+
+// printExcluded lists the files the site's own settings keep off the site.
+func printExcluded(plan *api.SyncFilesResponse) {
+	if len(plan.Excluded) == 0 {
+		return
+	}
+	fmt.Printf("\n%s %d file(s) not published, because of the site's Content Include / Content Exclude settings:\n", ui.Yellow("⚠️"), len(plan.Excluded))
+	for _, p := range plan.Excluded {
+		fmt.Printf("    %s %s\n", ui.Yellow("-"), p)
+	}
 }
 
 func displaySyncSummary(plan *api.SyncFilesResponse, projectName string, verbose bool) {

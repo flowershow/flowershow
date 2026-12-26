@@ -14,9 +14,9 @@ func TestRead_ParsesContentExcludeAndInclude(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(body), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Read(dir)
-	if cfg == nil {
-		t.Fatal("expected config to be parsed")
+	cfg, err := Read(dir)
+	if err != nil || cfg == nil {
+		t.Fatalf("expected config to be parsed, got %v", err)
 	}
 	if len(cfg.ContentExclude) != 1 || cfg.ContentExclude[0] != "/secret" {
 		t.Fatalf("unexpected ContentExclude: %v", cfg.ContentExclude)
@@ -28,18 +28,46 @@ func TestRead_ParsesContentExcludeAndInclude(t *testing.T) {
 
 func TestRead_MissingFile(t *testing.T) {
 	dir := t.TempDir()
-	if cfg := Read(dir); cfg != nil {
-		t.Fatalf("expected nil config for missing file, got %+v", cfg)
+	if cfg, err := Read(dir); cfg != nil || err != nil {
+		t.Fatalf("expected no config and no error for missing file, got %+v, %v", cfg, err)
 	}
 }
 
-func TestRead_InvalidJSON(t *testing.T) {
+func TestRead_UnusableFile(t *testing.T) {
+	for _, body := range []string{
+		"{not json",
+		`{"contentExclude": "/secret"}`,
+		`["/secret"]`,
+		"null",
+		"{\"contentExclude\": [\"/priv\xe9\"]}",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := Read(dir); err == nil {
+			t.Errorf("expected an error for %q, got %+v", body, cfg)
+		}
+		if out, err := ApplyVisibility([]files.FileInfo{{Path: "a.md"}}, dir); err == nil || len(out) != 0 {
+			t.Errorf("expected no files for %q, got %+v", body, out)
+		}
+	}
+}
+
+func TestRead_EmptyFileAndByteOrderMark(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte("{not json"), 0644); err != nil {
+	path := filepath.Join(dir, FileName)
+	if err := os.WriteFile(path, []byte("\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if cfg := Read(dir); cfg != nil {
-		t.Fatalf("expected nil config for invalid JSON, got %+v", cfg)
+	if cfg, err := Read(dir); cfg != nil || err != nil {
+		t.Fatalf("expected no config and no error for an empty file, got %+v, %v", cfg, err)
+	}
+	if err := os.WriteFile(path, []byte("\uFEFF{\"contentExclude\": [\"/privé\"]}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Read(dir); err != nil || len(cfg.ContentExclude) != 1 || cfg.ContentExclude[0] != "/privé" {
+		t.Fatalf("expected the byte order mark to be skipped, got %+v, %v", cfg, err)
 	}
 }
 
@@ -53,7 +81,10 @@ func TestApplyVisibility_FiltersAndPreservesProjectName(t *testing.T) {
 		{Path: "secret/page.md", ProjectName: "myproject"},
 		{Path: "public/page.md"},
 	}
-	out := ApplyVisibility(discovered, dir)
+	out, err := ApplyVisibility(discovered, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(out) != 1 || out[0].Path != "public/page.md" {
 		t.Fatalf("expected only public/page.md to survive, got %+v", out)
 	}
@@ -65,7 +96,10 @@ func TestApplyVisibility_FiltersAndPreservesProjectName(t *testing.T) {
 func TestApplyVisibility_NoConfigReturnsUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	discovered := []files.FileInfo{{Path: "index.md", ProjectName: "myproject"}}
-	out := ApplyVisibility(discovered, dir)
+	out, err := ApplyVisibility(discovered, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(out) != 1 || out[0].Path != "index.md" || out[0].ProjectName != "myproject" {
 		t.Fatalf("expected discovered to pass through unchanged, got %+v", out)
 	}

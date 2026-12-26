@@ -1,9 +1,14 @@
 package siteconfig
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	"github.com/flowershow/publish/internal/files"
 )
@@ -17,28 +22,46 @@ type Config struct {
 	ContentExclude []string `json:"contentExclude"`
 }
 
-// Read reads config.json from dirPath.
-// Returns nil if the file doesn't exist or is invalid.
-func Read(dirPath string) *Config {
+// Read reads config.json from dirPath. It returns nil if there is no such file
+// or it is empty, and an error if the file is there but can't be used: going on
+// without its rules would publish files it excludes.
+func Read(dirPath string) (*Config, error) {
 	data, err := os.ReadFile(filepath.Join(dirPath, FileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("couldn't read config.json, so nothing was published: %w", err)
+	}
+	// json.Unmarshal silently replaces invalid UTF-8, and such a path matches no file.
+	if !utf8.Valid(data) {
+		return nil, errors.New("config.json is not saved as UTF-8, so nothing was published. Fix it and run the command again")
+	}
+	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\uFEFF")))
+	if len(data) == 0 {
+		return nil, nil
+	}
+	if data[0] != '{' {
+		return nil, errors.New("config.json must contain a JSON object, so nothing was published. Fix it and run the command again")
 	}
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil
+		return nil, fmt.Errorf("config.json is not valid, so nothing was published. Fix it and run the command again.\n%w", err)
 	}
-	return &cfg
+	return &cfg, nil
 }
 
 // ApplyVisibility reads config.json from dirPath (if present) and filters
 // discovered down to the files visible under its contentInclude/contentExclude
 // rules, matching the GitHub-sync build's behavior for the same config.json.
-// If dirPath has no valid config.json, discovered is returned unchanged.
-func ApplyVisibility(discovered []files.FileInfo, dirPath string) []files.FileInfo {
-	cfg := Read(dirPath)
+// Without a config.json, discovered is returned unchanged.
+func ApplyVisibility(discovered []files.FileInfo, dirPath string) ([]files.FileInfo, error) {
+	cfg, err := Read(dirPath)
+	if err != nil {
+		return nil, err
+	}
 	if cfg == nil {
-		return discovered
+		return discovered, nil
 	}
 	var projectName string
 	if len(discovered) > 0 {
@@ -48,5 +71,5 @@ func ApplyVisibility(discovered []files.FileInfo, dirPath string) []files.FileIn
 	if len(filtered) > 0 {
 		filtered[0].ProjectName = projectName
 	}
-	return filtered
+	return filtered, nil
 }

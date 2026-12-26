@@ -401,6 +401,7 @@ export async function publish(
   let step = 'sync';
   let deleted: string[] = [];
   let deleteFailed: string[] = [];
+  let excluded: string[] = [];
   try {
     const manifest = files.map((f) => ({
       path: f.path,
@@ -427,6 +428,7 @@ export async function publish(
     });
     deleted = plan.deleted;
     deleteFailed = plan.deleteFailed ?? [];
+    excluded = plan.excluded ?? [];
     // Only look the URL up once sync has authorised the caller for this site.
     if (!target.liveUrl) target.liveUrl = await deps.siteUrl(target.siteId);
 
@@ -472,6 +474,7 @@ export async function publish(
       deleted,
       deleteFailed,
       notFound,
+      excluded,
       replace: !!input.replaceWholeSite,
     }),
   };
@@ -489,7 +492,7 @@ function confirmReplaceMessage(
       ? ` (confirmDeleteCount was ${input.confirmDeleteCount}, but the site has changed or the count is wrong)`
       : '';
   return [
-    `Nothing was published. Replacing the whole site would permanently remove ${n} file(s) that were not sent${mismatch}: ${shown}${more}.`,
+    `Nothing was published. Replacing the whole site would permanently remove ${n} file(s) that were not sent, or that the site's Content Include / Content Exclude settings leave out${mismatch}: ${shown}${more}.`,
     `Ask the user first whether they really want to remove ${n === 1 ? 'this file' : `these ${n} files`}. If they only meant to change some pages, call publish again without replaceWholeSite and send just those files (other files are kept). If they confirm, call publish again with the same files, replaceWholeSite: true and confirmDeleteCount: ${n}.`,
   ].join('\n\n');
 }
@@ -523,13 +526,14 @@ function summarise(
     deleted: string[];
     deleteFailed: string[];
     notFound: string[];
+    excluded: string[];
     replace: boolean;
   },
 ): string {
   const parts = [`Published: ${target.liveUrl}`];
   if (removed.replace && removed.deleted.length) {
     parts.push(
-      `Replaced the site's content: removed ${removed.deleted.length} file(s) that were not sent.`,
+      `Replaced the site's content: removed ${removed.deleted.length} file(s).`,
     );
   } else if (removed.deleted.length) {
     parts.push(`Deleted: ${removed.deleted.join(', ')}`);
@@ -542,6 +546,11 @@ function summarise(
   if (removed.notFound.length) {
     parts.push(
       `Not deleted, because no such file was found on the site (if it was published moments ago it may still be processing; try again shortly): ${removed.notFound.join(', ')}`,
+    );
+  }
+  if (removed.excluded.length) {
+    parts.push(
+      `Not published, because the site's Content Include / Content Exclude settings leave them out: ${removed.excluded.join(', ')}`,
     );
   }
   if (!last || last.status === 'pending') {

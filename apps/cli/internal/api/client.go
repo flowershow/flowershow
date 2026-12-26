@@ -114,7 +114,10 @@ type SyncFilesResponse struct {
 	ToUpdate  []UploadURL `json:"toUpdate"`
 	Deleted   []string    `json:"deleted"`
 	Unchanged []string    `json:"unchanged"`
-	Summary   struct {
+	// Excluded files are left out by the site's Content Include / Content
+	// Exclude settings.
+	Excluded []string `json:"excluded,omitempty"`
+	Summary  struct {
 		ToUpload  int `json:"toUpload"`
 		ToUpdate  int `json:"toUpdate"`
 		Deleted   int `json:"deleted"`

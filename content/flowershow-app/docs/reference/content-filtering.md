@@ -5,6 +5,16 @@ description: Control which files and directories get published
 
 Configure content filtering from the **Flowershow dashboard** under **Site Settings → Content**, or using `config.json` if you prefer to version-control your settings or manage them via an automated workflow.
 
+## When changes apply
+
+Include and exclude rules apply each time your site is published: on a GitHub sync, with `fl`, from the Obsidian plugin, from a chat or from the dashboard. Changing a rule doesn't change the site by itself. On the next GitHub sync or full publish of your folder, files that are already on the site but no longer allowed are removed from it. For a site that syncs from GitHub, that is your next push.
+
+Your own files are never touched: to bring a page back, change the rule and publish again.
+
+If `config.json` sets `contentInclude` or `contentExclude`, it replaces the dashboard's setting of the same name. If the dashboard's rules would leave out every file, nothing is published and you get a message instead.
+
+Rules are paths to files or folders. Wildcards such as `*.md` are not supported.
+
 ## Include paths
 
 Go to **Settings → Content → Content Include** and enter an array of paths to include in your published site:
