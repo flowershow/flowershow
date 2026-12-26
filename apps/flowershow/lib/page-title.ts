@@ -14,7 +14,7 @@ export function displayTitle(
 ): string | undefined {
   const title = frontmatterText(metadata?.title);
   if (slug === '/' && title && /^(readme|index)$/i.test(title)) {
-    return siteName;
+    return siteName.trim() || title;
   }
   return title;
 }

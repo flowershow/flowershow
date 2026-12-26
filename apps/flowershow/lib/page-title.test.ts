@@ -9,6 +9,10 @@ describe('displayTitle', () => {
     },
   );
 
+  it('keeps the file name when the site name is empty', () => {
+    expect(displayTitle({ title: 'README' }, '/', '')).toBe('README');
+  });
+
   it('keeps every other title', () => {
     for (const title of ['Notes', 'Home', 'README first'])
       expect(displayTitle({ title }, '/', 'Garden')).toBe(title);
