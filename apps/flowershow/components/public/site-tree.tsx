@@ -27,7 +27,7 @@ function TreeView({ items, level = 0 }: { items: Node[]; level?: number }) {
       {items.map((item) => (
         <li key={item.path} className="site-tree-item">
           {isDir(item) ? (
-            <Disclosure defaultOpen={isUnderDir(currentPath, item.urlPath)}>
+            <Disclosure defaultOpen={isUnderDir(currentPath, item)}>
               {({ open }) => (
                 <>
                   {dirHasIndexPage(item) ? (

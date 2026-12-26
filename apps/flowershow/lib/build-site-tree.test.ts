@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pageHeaderBreadcrumbs } from './breadcrumbs';
 import type { SiteTree } from './build-site-tree';
-import { buildSiteTree, withoutDrafts } from './build-site-tree';
+import { buildSiteTree, isUnderDir, withoutDrafts } from './build-site-tree';
 
 type TestMetadata = {
   title: string;
@@ -562,6 +562,69 @@ describe('folder note in another case (`blog.md` beside `Blog/`)', () => {
       ['Blog', '/Blog', 1],
       ['blog', '/blog', 2],
     ]);
+  });
+
+  it('is the same whatever order the files come in', () => {
+    const pages = [
+      page('blog.md', 'My blog'),
+      page('BLOG.md', 'Shouting'),
+      page('Blog/first.md', 'First'),
+    ];
+    expect(build(...pages)).toEqual(build(...pages.reverse()));
+    const folders = [
+      page('blog.md', 'My blog'),
+      page('Blog/first.md', 'First'),
+      page('BLOG/second.md', 'Second'),
+    ];
+    const urls = (tree: any[]) => tree.map((n) => [n.path, n.urlPath]).sort();
+    expect(urls(build(...folders))).toEqual(urls(build(...folders.reverse())));
+  });
+
+  it('matches in other alphabets', () => {
+    const tree = buildSiteTree([
+      {
+        path: 'élan.md',
+        appPath: '/%C3%A9lan',
+        metadata: { title: 'Our élan' },
+      },
+      {
+        path: 'Élan/a.md',
+        appPath: '/%C3%89lan/a',
+        metadata: { title: 'A' },
+      },
+    ] as any[]).children;
+    expect(tree).toMatchObject([{ kind: 'dir', label: 'Our élan' }]);
+  });
+
+  it('is only a published Markdown note at its own path', () => {
+    const other = [
+      { path: 'blog.md', appPath: '/blog', metadata: { draft: true } },
+      { path: 'about.md', appPath: '/about', permalink: '/blog' },
+      { path: 'blog.md', appPath: '/blog', permalink: '/elsewhere' },
+      { path: 'blog.pdf', appPath: '/blog' },
+    ];
+    for (const file of other) {
+      const tree = buildSiteTree([
+        { ...file, metadata: { title: 'Secret', ...file.metadata } },
+        page('Blog/first.md', 'First'),
+      ] as any[]).children;
+      expect(tree).toMatchObject([
+        { path: 'Blog', label: 'Blog', urlPath: '/Blog' },
+        { path: file.path },
+      ]);
+    }
+  });
+
+  it("opens on the folder's pages and the note, not on another folder's", () => {
+    const [blog] = build(
+      page('blog.md', 'My blog'),
+      page('Blog/first.md', 'First'),
+    );
+    expect(isUnderDir('/Blog/first', blog)).toBe(true);
+    expect(isUnderDir('/blog', blog)).toBe(true);
+    const [api] = build(page('API/keys.md', 'Keys'));
+    expect(isUnderDir('/API/keys', api)).toBe(true);
+    expect(isUnderDir('/api-guide', api)).toBe(false);
   });
 
   it('stays beside a folder that has its own page', () => {

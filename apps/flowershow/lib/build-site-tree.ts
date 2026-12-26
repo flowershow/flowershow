@@ -36,9 +36,11 @@ export type SiteTree<M = Meta> = RootNode<M>;
 export const isDir = <M>(n: Node<M>): n is DirNode<M> => n.kind === 'dir';
 export const isFile = <M>(n: Node<M>): n is FileNode<M> => n.kind === 'file';
 
-/** Whether a page is in a folder, whose URL may be its note's, in another case. */
-export const isUnderDir = (pageUrl: string | null, dirUrl: string) =>
-  !!pageUrl?.toLowerCase().startsWith(dirUrl.toLowerCase());
+/** Whether to open a folder on this page. Its URL may be its note's, in another case than its pages'. */
+export const isUnderDir = <M>(pageUrl: string | null, dir: DirNode<M>) =>
+  !!pageUrl &&
+  (pageUrl.startsWith(dir.urlPath) ||
+    pageUrl.startsWith(encodeSlug(`/${dir.path}`)));
 
 export type SiteTreeSortOrder = 'path' | 'title';
 type Grouping = 'dirs-first' | 'files-first' | 'none';
@@ -127,11 +129,20 @@ export function buildSiteTree(
   return root;
 }
 
+const withoutMdExtension = (path: string) => path.replace(/\.(mdx|md)$/, '');
+
+/** A Markdown page that isn't a draft and has no permalink elsewhere. */
+const isNoteAtOwnPath = <M>(n: FileNode<M>) =>
+  /\.(mdx|md)$/.test(n.name) &&
+  n.urlPath === encodeSlug(`/${withoutMdExtension(n.path)}`) &&
+  !isDraft(n.metadata as Meta);
+
 /**
  * An Obsidian folder note (`x.md` beside `x/`) is served at the folder's URL,
  * so it is the folder's page, like an index/README: move it into the folder.
  * A note in another case (`blog.md` beside `Blog/`) is served at its own URL:
- * a folder without a page takes that note, and its URL.
+ * a folder without a page takes that note, and its URL. Not a draft, whose
+ * title would become the folder's label.
  */
 function moveFolderNotesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
   const dirs = parent.children.filter(isDir);
@@ -140,19 +151,25 @@ function moveFolderNotesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
     if (dir) dir.children.push(n);
     return !dir;
   });
-  parent.children = parent.children.filter((n) => {
-    const dir =
-      isFile(n) &&
-      dirs.find(
-        (d) =>
-          d.urlPath.toLowerCase() === n.urlPath.toLowerCase() &&
-          !d.children.some((c) => isFile(c) && c.urlPath === d.urlPath),
-      );
-    if (!dir) return true;
-    dir.children.push(n);
-    dir.urlPath = n.urlPath;
-    return false;
-  });
+  // By path, so the result doesn't depend on the order of the files
+  const byPath = (a: Node<M>, b: Node<M>) => (a.path < b.path ? -1 : 1);
+  const notes = parent.children
+    .filter(isFile)
+    .filter(isNoteAtOwnPath)
+    .sort(byPath);
+  for (const dir of [...dirs].sort(byPath)) {
+    if (dir.children.some((c) => isFile(c) && c.urlPath === dir.urlPath))
+      continue;
+    const i = notes.findIndex(
+      (n) =>
+        withoutMdExtension(n.name).toLowerCase() === dir.name.toLowerCase(),
+    );
+    if (i === -1) continue;
+    const note = notes.splice(i, 1)[0]!;
+    parent.children = parent.children.filter((n) => n !== note);
+    dir.children.push(note);
+    dir.urlPath = note.urlPath;
+  }
   for (const dir of dirs) moveFolderNotesInPlace(dir);
 }
 
@@ -172,7 +189,7 @@ function labelDirsFromIndexPagesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
       page &&
       typeof title === 'string' &&
       title.trim() &&
-      title !== page.name.replace(/\.(mdx|md)$/, '')
+      title !== withoutMdExtension(page.name)
     ) {
       dir.label = title;
     }

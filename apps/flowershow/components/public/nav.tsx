@@ -453,7 +453,7 @@ function TreeView({
       {items.map((item) => (
         <li className="mobile-nav-tree-item" key={item.label}>
           {isDir(item) ? (
-            <Disclosure defaultOpen={isUnderDir(currentPath, item.urlPath)}>
+            <Disclosure defaultOpen={isUnderDir(currentPath, item)}>
               {({ open }) => (
                 <>
                   <DisclosureButton
