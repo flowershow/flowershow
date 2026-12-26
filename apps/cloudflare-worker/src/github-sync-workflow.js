@@ -16,7 +16,11 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
-import { isSkippedAgentPath, pageSlugFromPath } from '@flowershow/core';
+import {
+  isSiteChromeFile,
+  isSkippedAgentPath,
+  pageSlugFromPath,
+} from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -142,17 +146,21 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           )
           .map(({ path }) => path.replace(normalizedRoot, ''))
           .filter((path) => isPathVisible(path, includes, excludes));
+        // Not counting settings, dotfiles and files such as LICENSE.
         const kept = visible.filter(
           (path) =>
             path !== 'config.json' &&
             path !== 'custom.css' &&
+            /[^/]\.[^./]+$/.test(path) &&
             !isSkippedAgentPath(path, includes),
         );
         const removesPages = toDelete.some(
           (path) => isPage(path) && !isSkippedAgentPath(path, includes),
         );
         if (
-          visible.some((path) => isSkippedAgentPath(path, includes)) &&
+          visible.some(
+            (path) => isPage(path) && isSkippedAgentPath(path, includes),
+          ) &&
           !kept.some(isPage) &&
           (kept.length === 0 || removesPages)
         ) {
@@ -378,6 +386,7 @@ function createBatches(items, batchSize) {
 }
 
 function isPage(path) {
+  if (isSiteChromeFile(path)) return false;
   return /\.html$/i.test(path) || pageSlugFromPath(path) !== null;
 }
 

@@ -515,6 +515,7 @@ describe('GitHubSyncWorkflow', () => {
   it.each([
     ['only settings files', ['config.json'], {}],
     ['no pages', ['.gitignore', 'LICENSE'], {}],
+    ['only a custom footer', ['_footer.html'], {}],
     [
       'only excluded pages',
       ['config.json', 'drafts/a.md'],
@@ -535,6 +536,37 @@ describe('GitHubSyncWorkflow', () => {
     expect(
       queries.filter((q) => q.text.includes('INSERT INTO "PublishFile"')),
     ).toHaveLength(1);
+  });
+
+  it('keeps a site whose only page is in an agent folder', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree(
+        ['.gitignore', 'LICENSE', '.claude/skills/a.md'].map((p) =>
+          makeItem(p, p),
+        ),
+      ),
+      blobs: [{ path: '.claude/skills/a.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/.claude/skills/a.md'],
+    });
+
+    await expect(run).rejects.toThrow(/no pages left to publish/);
+    expect([...bucket.objects.keys()]).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+    ]);
+  });
+
+  it('removes the last page when no agent file is a page', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('logo.png', 's1'),
+        makeItem('.claude/settings.json', 's2'),
+      ]),
+      blobs: [{ path: 'old.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/old.md'],
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
   });
 
   it('counts HTML files as pages', async () => {
