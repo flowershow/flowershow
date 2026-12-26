@@ -13,6 +13,7 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
+import { deleteRow } from '@/lib/delete-row';
 import {
   deleteSiteContent,
   finishSiteDeletion,
@@ -197,9 +198,7 @@ export async function DELETE(
     await deleteSiteContent(siteId);
 
     // Delete from database (cascades to blobs)
-    await prisma.site.delete({
-      where: { id: siteId },
-    });
+    await deleteRow(() => prisma.site.delete({ where: { id: siteId } }));
 
     const posthogDel = PostHogClient();
     await finishSiteDeletion(site, posthogDel);
