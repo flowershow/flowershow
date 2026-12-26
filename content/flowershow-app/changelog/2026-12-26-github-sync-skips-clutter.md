@@ -7,7 +7,7 @@ authors:
 showToc: false
 ---
 
-GitHub sync now skips files that are rarely meant for a site, as the `fl` command line does: `node_modules`, logs, caches, `.env` and system files such as `.DS_Store`. Committed `build` and `dist` folders are still published. Your **History** page and `fl` now say what was skipped.
+GitHub sync now skips files that are rarely meant for a site, as the `fl` command line does: `node_modules`, logs, caches, `.env` and system files such as `.DS_Store`. Committed `build` and `dist` folders are still published. Your **History** page and `fl` now say what was skipped, except for system files.
 
 If your site already has some of these files, the next sync removes them from the site. Your repository isn't changed.
 

@@ -1,4 +1,4 @@
-# GitHub sync uses the same default skip list as fl
+# GitHub sync skips clutter that fl already skips
 
 Beads: `flowershow-c0f7` follows on from this. PR #1654.
 

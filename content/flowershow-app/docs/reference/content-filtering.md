@@ -78,7 +78,7 @@ GitHub sync and `fl` leave out files that are rarely meant for a site:
 
 `fl` also leaves out `dist`, `build` and `coverage`, which are usually build output. GitHub sync publishes them: they were committed on purpose, and can be real pages.
 
-This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped. If one of these files is already on your site, the next sync removes it from the site, not from your repository.
+This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository.
 
 ### Publish a skipped file
 
