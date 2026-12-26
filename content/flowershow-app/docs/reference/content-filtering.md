@@ -74,6 +74,7 @@ GitHub sync and `fl` leave out files that are rarely meant for a site:
 
 - `.env`, `.env.*`, `*.log`
 - `node_modules`, `.cache`, `.next`, `.vercel`, `.turbo`, `.nyc_output`
+- Files of AI coding tools, which can hold private notes, chat logs and keys: `.claude`, `.agents`, `.cursor`, `.codex`, `.gemini`, `.windsurf`, `.mcp.json`, `.aider*` and similar. `CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published
 - `.git`, `.gitignore`, `.flowershow`, `.DS_Store`, `Thumbs.db`
 
 `fl` also leaves out `dist`, `build` and `coverage`, which are usually build output. GitHub sync publishes them: they were committed on purpose, and can be real pages.

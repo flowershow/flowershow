@@ -142,7 +142,7 @@ You'll be asked to confirm. Sites with an active premium subscription can't be d
 The CLI is smart about what it includes:
 
 - If your folder has a `.gitignore`, those patterns are respected
-- Common clutter is [[content-filtering#skipped-files|skipped automatically]], and `fl` says so: `node_modules/`, `.git/`, `.env` files, build output (`dist/`, `build/`, `.next/`), and OS files (`.DS_Store`, `Thumbs.db`)
+- Common clutter is [[content-filtering#skipped-files|skipped automatically]], and `fl` says so: `node_modules/`, `.git/`, AI tool folders such as `.claude/`, `.env` files, build output (`dist/`, `build/`, `.next/`), and OS files (`.DS_Store`, `Thumbs.db`)
 - Symlinks are followed: a symlink to a folder publishes that folder's files at the link's path. Loops and broken links are skipped with a warning
 
 Your folder needs at least one `.md`, `.mdx`, or `.html` file — if it doesn't have any, publish will stop with an error.

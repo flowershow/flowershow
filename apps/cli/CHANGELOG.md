@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `fl` says which files it skipped because of its default list (`.env`, `node_modules/`, `build/` and so on). To publish one, name it in `contentInclude` in `config.json`: `["/", "/build"]`.
+- The files of AI coding tools (`.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar) are on that list too. If your site already has some, the next publish removes them from the site, not from your folder.
 
 ## 2.13.0
 
