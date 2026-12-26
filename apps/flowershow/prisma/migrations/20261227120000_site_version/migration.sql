@@ -3,9 +3,12 @@
 -- Additive: no existing table, column or row changes. Undo with undo.sql.
 -- Why a random id and not a counter: after restoring an older backup a counter
 -- would repeat numbers that are already in cache keys.
-BEGIN;
+--
+-- Prisma sends this file as one batch, which Postgres runs all-or-nothing. An
+-- explicit BEGIN would make Prisma report "transaction aborted" instead of the
+-- real error. By hand, use psql --single-transaction.
 
--- Take every lock now, or give up and change nothing.
+-- Take every lock now, or give up (3 seconds per table) and change nothing.
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE "User", "Site", "Blob", "Tag", "Link" IN SHARE ROW EXCLUSIVE MODE;
 
@@ -18,30 +21,33 @@ CREATE TABLE "SiteVersion" (
 );
 
 -- Reading ids from "Site" skips a site that is being deleted (its files go in
--- the same statement). The order gives all writers the same lock order.
-CREATE FUNCTION renew_site_versions(site_ids TEXT[]) RETURNS void LANGUAGE sql AS $$
+-- the same statement). Every writer locks the site row first, then its version,
+-- in id order, so writers wait for each other instead of deadlocking.
+-- SECURITY DEFINER: a role that may write files needs no rights on this table.
+CREATE FUNCTION renew_site_versions(site_ids TEXT[]) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
   INSERT INTO "SiteVersion" ("site_id", "version")
   SELECT "id", gen_random_uuid()::text FROM "Site"
   WHERE "id" = ANY (site_ids)
   ORDER BY "id"
+  FOR KEY SHARE
   ON CONFLICT ("site_id") DO UPDATE SET "version" = EXCLUDED."version";
 $$;
 
 -- For tables with a site_id column.
-CREATE FUNCTION site_content_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION site_content_changed() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM renew_site_versions(ARRAY(SELECT DISTINCT "site_id" FROM changed));
   RETURN NULL;
 END $$;
 
-CREATE FUNCTION site_settings_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION site_settings_changed() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM renew_site_versions(ARRAY(SELECT "id" FROM changed));
   RETURN NULL;
 END $$;
 
 -- Site addresses contain the owner's username.
-CREATE FUNCTION site_owner_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION site_owner_changed() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
   PERFORM renew_site_versions(ARRAY(
     SELECT s."id" FROM changed
@@ -71,5 +77,3 @@ CREATE TRIGGER user_update_site_version AFTER UPDATE ON "User" REFERENCING OLD T
 
 INSERT INTO "SiteVersion" ("site_id", "version")
 SELECT "id", gen_random_uuid()::text FROM "Site";
-
-COMMIT;
