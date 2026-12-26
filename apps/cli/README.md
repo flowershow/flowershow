@@ -433,9 +433,9 @@ The site name defaults to the folder or file name. If you already have a site wi
 - Check the site name with `fl list`
 - Specify the correct site name with `--name`
 
-### "Can't use config.json"
+### "Nothing was published. Fix the file and run the command again"
 
-The folder's `config.json` has a mistake (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths). `fl` stops before it sends anything, because without the file's rules it would publish files they exclude. Fix the file and run the command again; pages it excludes that are on the site are then removed.
+The folder's `config.json` has a mistake (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths). `fl` stops before it sends anything, because without the file's rules it would publish files they exclude. Fix the file and run the command again; pages it excludes that are on the site are then removed. `config.json` counts only when you publish one folder: `fl <folder>`, not single files or several paths.
 
 ### Files not confirmed as published
 

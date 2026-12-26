@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -47,6 +48,14 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		"cli_version": config.Version,
 	})
 	defer func() { telemetry.Flush() }()
+
+	// Checked before anything changes, here or on the server.
+	var siteCfg *siteconfig.Config
+	if info, err := os.Stat(inputPath); err == nil && info.IsDir() {
+		if siteCfg, err = siteconfig.Read(inputPath); err != nil {
+			return fail(err.Error())
+		}
+	}
 
 	// A folder published with --anon is linked to an anonymous site, which
 	// `fl sync` (account sites only) can't update.
@@ -116,11 +125,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 	}
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
-	discovered, err = siteconfig.ApplyVisibility(discovered, absPath)
-	if err != nil {
-		sp.Fail("Can't use config.json")
-		return fail(err.Error())
-	}
+	discovered = siteconfig.ApplyVisibility(discovered, siteCfg)
 
 	if err := files.ValidateFiles(discovered); err != nil {
 		sp.Fail("Validation failed")

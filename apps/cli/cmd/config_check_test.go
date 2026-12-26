@@ -19,10 +19,10 @@ func TestPublish_BrokenConfig_ChangesNothing(t *testing.T) {
 	}
 	check := func(t *testing.T, f *fakeAPI, out string, err error) {
 		t.Helper()
-		if err == nil || !strings.Contains(out, "config.json is not valid, so nothing was published") {
+		if err == nil || !strings.Contains(out, "config.json isn't valid JSON") || !strings.Contains(out, "Nothing was published") {
 			t.Fatalf("want a clear failure, got err=%v:\n%s", err, out)
 		}
-		if n := len(f.syncIDs()) + len(f.createdNames()) + f.anonCreateCount(); n != 0 {
+		if n := len(f.syncIDs()) + len(f.claimCalls) + len(f.createdNames()) + f.anonCreateCount(); n != 0 {
 			t.Fatalf("nothing may be sent to the server, got %d request(s)", n)
 		}
 	}
@@ -53,4 +53,28 @@ func TestPublish_BrokenConfig_ChangesNothing(t *testing.T) {
 		out, err := captureOutput(t, func() error { return runSync(dir, "notes", false, false) })
 		check(t, f, out, err)
 	})
+	t.Run("anonymous folder, logged in", func(t *testing.T) {
+		f := setupFakeAPI(t, true)
+		dir := makeAnonFolder(t, "notes", anonSiteID, "fs_claim_saved")
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte("{"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := os.ReadFile(filepath.Join(dir, ".flowershow"))
+		out, err := captureOutput(t, func() error { return runPublish([]string{dir}, "", true, false, false) })
+		check(t, f, out, err)
+		if after, _ := os.ReadFile(filepath.Join(dir, ".flowershow")); string(after) != string(before) {
+			t.Fatalf("the folder's link changed:\n%s\n%s", before, after)
+		}
+	})
+}
+
+func TestSync_SingleFile_IgnoresConfig(t *testing.T) {
+	f := setupFakeAPI(t, true, "notes")
+	dir := makeFolder(t, "whatever", "")
+	if err := os.WriteFile(filepath.Join(dir, "page.md"), []byte("# Page"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := captureOutput(t, func() error { return runSync(filepath.Join(dir, "page.md"), "notes", false, false) }); err != nil || !f.syncedTo("id-notes") {
+		t.Fatalf("a single file should sync, got err=%v:\n%s", err, out)
+	}
 }
