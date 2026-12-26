@@ -328,7 +328,6 @@ function createFakeBucket(keys = []) {
  * runtime throw into run() once when that step starts, as a code update does;
  * run() then runs again and finished steps return their stored output.
  * `fetchConfig` replaces the config.json read.
- * Queries containing `failQuery` throw.
  * `finalizerExists` makes creating the finalizer fail as a duplicate.
  */
 async function runSync({
@@ -340,7 +339,6 @@ async function runSync({
   finalizerExists = false,
   fetchConfig = async () => ({}),
   rootDir = '',
-  failQuery,
 }) {
   vi.resetModules();
   const bucket = createFakeBucket(bucketKeys);
@@ -366,7 +364,6 @@ async function runSync({
   const sql = async (strings, ...values) => {
     const text = strings.join('?');
     queries.push({ text, values });
-    if (failQuery && text.includes(failQuery)) throw new Error('no column');
     if (text.includes('FROM "Site"')) return [{ id: 'site1' }];
     if (text.includes('FROM "Blob"')) return blobs;
     return [];
@@ -502,7 +499,7 @@ describe('GitHubSyncWorkflow', () => {
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
   });
 
-  it('skips the default list, removes what was published and says so', async () => {
+  it('skips the default list, removes what was published and records it', async () => {
     const { run, bucket, queries } = await runSync({
       tree: makeTree([
         makeItem('site/page.md', 's1'),
@@ -514,29 +511,32 @@ describe('GitHubSyncWorkflow', () => {
       ]),
       blobs: [
         { path: 'page.md', sha: 's1' },
+        { path: '.gitignore', sha: 's2' },
         { path: '.env', sha: 's5' },
       ],
-      bucketKeys: ['site1/main/raw/page.md', 'site1/main/raw/.env'],
+      bucketKeys: [
+        'site1/main/raw/page.md',
+        'site1/main/raw/.gitignore',
+        'site1/main/raw/.env',
+      ],
       fetchConfig: async () => ({ contentExclude: ['/drafts'] }),
       rootDir: 'site',
     });
     await run;
 
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
-    expect(queries.find((q) => q.text.includes('SET note')).values).toEqual([
-      'Skipped 2 (default list): .env (removed from your site), node_modules/.',
-      'pub1',
-    ]);
+    const recorded = queries.find((q) => q.text.includes("'canceled'"));
+    expect(recorded.values).toContain('["node_modules/",".env"]');
   });
 
-  it('publishes a file on the default list that contentInclude names', async () => {
+  it('publishes build folders, and listed files that contentInclude names', async () => {
     const { run, bucket, queries } = await runSync({
       tree: makeTree([
         makeItem('page.md', 's1'),
         makeItem('.env', 's2'),
         makeItem('build/index.md', 's3'),
       ]),
-      fetchConfig: async () => ({ contentInclude: ['/', '/.env', '/build'] }),
+      fetchConfig: async () => ({ contentInclude: ['/', '/.env'] }),
     });
     await run;
 
@@ -545,17 +545,7 @@ describe('GitHubSyncWorkflow', () => {
       'site1/main/raw/build/index.md',
       'site1/main/raw/page.md',
     ]);
-    expect(queries.some((q) => q.text.includes('SET note'))).toBe(false);
-  });
-
-  it('syncs the site even when the note cannot be saved', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([makeItem('page.md', 's1'), makeItem('a.log', 's2')]),
-      failQuery: 'SET note',
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
+    expect(queries.some((q) => q.text.includes("'canceled'"))).toBe(false);
   });
 
   it('reads config.json from the root directory', async () => {

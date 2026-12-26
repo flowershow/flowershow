@@ -16,7 +16,7 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
-import { skippedByDefault } from '@flowershow/core';
+import { SKIPPED_BY_DEFAULT, skippedByDefault } from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -134,20 +134,20 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           excludes,
         ).map((blob) => blob.path);
 
-        const note = skippedNote(
-          existingBlobs,
+        const skipped = computeSkipped(
           gitHubTree,
           normalizedRoot,
           includes,
           excludes,
         );
-        if (note) {
-          try {
-            await sql`UPDATE "Publish" SET note = ${note} WHERE id = ${publishId}`;
-          } catch (err) {
-            // Only information: never a reason to stop the sync.
-            console.error(`Could not save the publish note: ${err.message}`);
-          }
+        if (skipped.length > 0) {
+          // Shown in the publish history. Fixed ids: this step can run again.
+          await sql`
+            INSERT INTO "PublishFile" (id, publish_id, path, change_type, status, error)
+            SELECT ${publishId} || '-skipped-' || n, ${publishId}, path, 'added', 'canceled', ${SKIPPED_BY_DEFAULT}
+            FROM jsonb_array_elements_text(${JSON.stringify(skipped)}::text::jsonb) WITH ORDINALITY AS t(path, n)
+            ON CONFLICT (id) DO NOTHING
+          `;
         }
 
         const upsertBatches = createBatches(toUpsert, BATCH_SIZE);
@@ -478,42 +478,25 @@ export function computeFilesToDelete(
   return existingBlobs.filter((b) => !visiblePaths.has(b.path));
 }
 
-// Too common to mention on every sync.
+// Never pages, and in most repositories: not worth a mention.
 const UNMENTIONED = /(^|\/)(\.gitignore|\.flowershow|\.DS_Store|Thumbs\.db)$/;
-const MAX_NAMES = 5;
 
-/**
- * The line in the publish history about files on the default skip list, or null.
- * A folder counts once. Files that were on the site until now come first.
- */
-export function skippedNote(
-  existingBlobs,
-  gitHubTree,
-  normalizedRootDir,
-  includes,
-  excludes,
-) {
-  const published = new Set(existingBlobs.map((b) => b.path));
-  /** @type {Map<string, boolean>} name → whether it leaves the site */
-  const skipped = new Map();
+/** What only the default list leaves out. A folder counts once (`a/node_modules/`). */
+function computeSkipped(gitHubTree, normalizedRootDir, includes, excludes) {
+  const skipped = new Set();
   for (const { path, type } of gitHubTree.tree) {
     if (type === 'tree' || !path.startsWith(normalizedRootDir)) continue;
     const sitePath = path.replace(normalizedRootDir, '');
-    if (!isPathSelected(sitePath, includes, excludes)) continue;
     const name = skippedByDefault(sitePath, includes);
-    if (!name) continue;
-    const removed = published.has(sitePath);
-    if (UNMENTIONED.test(name) && !removed) continue;
-    skipped.set(name, skipped.get(name) || removed);
+    if (
+      name &&
+      !UNMENTIONED.test(name) &&
+      isPathSelected(sitePath, includes, excludes)
+    ) {
+      skipped.add(name);
+    }
   }
-  if (skipped.size === 0) return null;
-  const names = [...skipped]
-    .sort((a, b) => Number(b[1]) - Number(a[1]))
-    .map(([name, removed]) =>
-      removed ? `${name} (removed from your site)` : name,
-    );
-  const more = names.length - MAX_NAMES;
-  return `Skipped ${names.length} (default list): ${names.slice(0, MAX_NAMES).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
+  return [...skipped];
 }
 
 function isPathVisible(p, includes, excludes) {

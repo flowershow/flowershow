@@ -8,27 +8,31 @@ it.each<[string, string[], string | null]>([
   ['app/.env.local', [], 'app/.env.local'],
   ['.envrc', [], null],
   ['logs/debug.log', [], 'logs/debug.log'],
-  ['docs/build/a/index.md', [], 'docs/build/'],
-  ['docs/build', [], null],
-  ['build.md', [], null],
+  ['docs/.cache/a/index.md', [], 'docs/.cache/'],
+  ['docs/.cache', [], null],
+  ['build/index.md', [], null],
   // `/` and a parent folder don't bring files back; naming them does.
   ['.env', ['/'], '.env'],
-  ['docs/build/index.md', ['/docs'], 'docs/build/'],
+  ['docs/.cache/index.md', ['/docs'], 'docs/.cache/'],
   ['.env', ['/', '/.env'], null],
-  ['docs/build/index.md', ['docs/build/'], null],
+  ['docs/.cache/index.md', ['docs/.cache/'], null],
   ['node_modules/a/dist/x.js', ['/node_modules/a'], null],
   ['node_modules/ab/x.js', ['/node_modules/a'], 'node_modules/'],
 ])('%s with %j: %s', (path, includes, skipped) => {
   expect(skippedByDefault(path, includes)).toBe(skipped);
 });
 
-it('has the same list as fl', () => {
+it('has the same list as fl, apart from build output', () => {
   const source = readFileSync(
     new URL('../../../apps/cli/internal/files/files.go', import.meta.url),
     'utf8',
   );
   const list = source.split('var defaultIgnorePatterns')[1]!.split('\n}')[0]!;
-  expect([...list.matchAll(/^\t"([^"]+)"/gm)].map((match) => match[1])).toEqual(
-    DEFAULT_SKIPS,
-  );
+  const names = [...list.matchAll(/^\t"([^"]+)"/gm)].map((match) => match[1]!);
+  expect(names.filter((name) => !DEFAULT_SKIPS.includes(name))).toEqual([
+    'dist/',
+    'build/',
+    'coverage/',
+  ]);
+  expect(DEFAULT_SKIPS.filter((name) => !names.includes(name))).toEqual([]);
 });

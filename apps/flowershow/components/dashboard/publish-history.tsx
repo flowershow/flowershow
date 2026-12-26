@@ -231,7 +231,14 @@ function PublishRow({
       </button>
 
       {entry.note && (
-        <p className="break-words px-4 pb-3 pl-11 text-xs text-stone-500 dark:text-zinc-400">
+        <p
+          className={clsx(
+            'break-words px-4 pb-3 pl-11 text-xs',
+            entry.note.includes('removed from your site')
+              ? 'text-amber-700 dark:text-amber-400'
+              : 'text-stone-500 dark:text-zinc-400',
+          )}
+        >
           {entry.note}{' '}
           <a
             href="https://flowershow.app/docs/reference/content-filtering#skipped-files"

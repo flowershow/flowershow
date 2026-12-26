@@ -417,8 +417,6 @@ model Publish {
   completedAt       DateTime?     @map("completed_at")
   gitCommitSha      String?       @map("git_commit_sha")
   gitCommitMessage  String?       @map("git_commit_message")
-  /// Shown in the publish history, such as which files were skipped.
-  note              String?
   legacy            Boolean       @default(false)
   user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId            String?       @map("user_id")

@@ -1,6 +1,8 @@
 /**
- * Files that aren't published unless `contentInclude` names them: the same list
- * as `fl` (apps/cli/internal/files/files.go). A trailing `/` means folders only.
+ * Files GitHub sync doesn't publish unless `contentInclude` names them: the list
+ * of `fl` (apps/cli/internal/files/files.go) without `dist/`, `build/` and
+ * `coverage/`, which someone committed and can be real pages. A trailing `/`
+ * means folders only.
  */
 export const DEFAULT_SKIPS = [
   '.git/',
@@ -13,14 +15,14 @@ export const DEFAULT_SKIPS = [
   '.env.*',
   '*.log',
   '.cache/',
-  'dist/',
-  'build/',
   '.next/',
   '.vercel/',
   '.turbo/',
-  'coverage/',
   '.nyc_output/',
 ];
+
+/** `error` of the canceled PublishFile that records a skipped file or folder. */
+export const SKIPPED_BY_DEFAULT = 'Skipped by default';
 
 const RULES = DEFAULT_SKIPS.map((pattern) => ({
   folderOnly: pattern.endsWith('/'),
@@ -32,9 +34,9 @@ const RULES = DEFAULT_SKIPS.map((pattern) => ({
 
 /**
  * What the default list skips `path` (relative to the site root) for: the file
- * itself, or the folder it is in (`docs/build/`). Null when it is published.
+ * itself, or the folder it is in (`docs/node_modules/`). Null when it is published.
  * A `contentInclude` entry brings files back only when it names something on
- * the list: `/build` does, `/` doesn't.
+ * the list: `/node_modules/a` does, `/` doesn't.
  */
 export function skippedByDefault(
   path: string,

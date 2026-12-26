@@ -187,16 +187,17 @@ func TestBrokenSymlinkIsSkipped(t *testing.T) {
 
 func TestDefaultListCanBeBroughtBack(t *testing.T) {
 	dir := t.TempDir()
-	for _, p := range []string{"index.md", ".env", "own.log", "docs/build/a.md", "node_modules/a/x.js", "node_modules/b/x.js"} {
+	for _, p := range []string{"index.md", ".env", "own.log", "docs/build/a.md", "node_modules/a/x.js", "node_modules/b/x.js", "node_modules/loose.js", "drafts/a.log"} {
 		write(t, filepath.Join(dir, p), "x")
 	}
 	write(t, filepath.Join(dir, ".gitignore"), "own.log\n")
 
+	write(t, filepath.Join(dir, "config.json"), `{"contentExclude": ["/drafts"]}`)
 	ig := loadIgnore(dir)
 	if _, err := scanDirectory(dir, dir, ig); err != nil {
 		t.Fatal(err)
 	}
-	// own.log is the user's choice, and .gitignore is not worth a mention.
+	// own.log and drafts are the user's choice, and .gitignore is not worth a mention.
 	if want := []string{".env", "docs/build/", "node_modules/"}; !reflect.DeepEqual(ig.skipped, want) {
 		t.Fatalf("skipped %v want %v", ig.skipped, want)
 	}

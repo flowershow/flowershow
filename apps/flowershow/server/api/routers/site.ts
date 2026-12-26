@@ -14,6 +14,7 @@ import {
   MARKDOWN_LIKE_EXTENSIONS,
   matchLinkTarget,
   SITE_CHROME_FILES,
+  SKIPPED_BY_DEFAULT,
   tagIdentity,
 } from '@flowershow/core';
 import { randomUUID } from 'node:crypto';
@@ -169,6 +170,39 @@ async function narrowSiteForCaller(
     ...anonymous
   } = rest;
   return anonymous;
+}
+
+/** The line in the publish history about files on the default skip list. */
+function skippedNote(
+  files: {
+    path: string;
+    changeType: string;
+    status: string;
+    error: string | null;
+  }[],
+): string | null {
+  const deleted = files.filter(
+    (f) => f.changeType === 'deleted' && f.status === 'success',
+  );
+  const skipped = files
+    .filter((f) => f.error === SKIPPED_BY_DEFAULT)
+    .map(({ path }) => ({
+      path,
+      removed: deleted.some(
+        (f) =>
+          f.path === path || (path.endsWith('/') && f.path.startsWith(path)),
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.removed) - Number(a.removed) || a.path.localeCompare(b.path),
+    );
+  if (skipped.length === 0) return null;
+  const names = skipped
+    .slice(0, 5)
+    .map((f) => (f.removed ? `${f.path} (removed from your site)` : f.path));
+  const more = skipped.length - names.length;
+  return `Skipped ${skipped.length} by default: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
 }
 
 export const siteRouter = createTRPCRouter({
@@ -1014,7 +1048,6 @@ export const siteRouter = createTRPCRouter({
           source: true,
           gitCommitSha: true,
           gitCommitMessage: true,
-          note: true,
           legacy: true,
           user: { select: { username: true } },
           files: {
@@ -1037,7 +1070,7 @@ export const siteRouter = createTRPCRouter({
             source: p.source,
             gitCommitSha: p.gitCommitSha,
             gitCommitMessage: p.gitCommitMessage,
-            note: p.note,
+            note: null,
             publishedBy: p.user?.username ?? null,
             isInProgress: false,
             legacy: true,
@@ -1052,7 +1085,7 @@ export const siteRouter = createTRPCRouter({
           };
         }
 
-        const files = p.files;
+        const files = p.files.filter((f) => f.error !== SKIPPED_BY_DEFAULT);
         // 'expired' files never arrived in storage, so they are failures.
         const failed = (f: (typeof files)[number]) =>
           f.status === 'error' || f.status === 'expired';
@@ -1064,7 +1097,7 @@ export const siteRouter = createTRPCRouter({
           source: p.source,
           gitCommitSha: p.gitCommitSha,
           gitCommitMessage: p.gitCommitMessage,
-          note: p.note,
+          note: skippedNote(p.files),
           publishedBy: p.user?.username ?? null,
           isInProgress: !p.completedAt,
           legacy: false,
