@@ -30,7 +30,7 @@ func resolveSite(nameFlag string) (*api.Site, error) {
 	sitesData, err := api.GetSites()
 	if err != nil {
 		sp.Fail("Failed to fetch sites")
-		return nil, fail(err.Error())
+		return nil, failWith(err)
 	}
 	sp.Stop()
 
@@ -46,7 +46,7 @@ func resolveSite(nameFlag string) (*api.Site, error) {
 			if len(sitesData.Sites) > 0 {
 				return nil, fail("You have no sites of your own.\nSpecify a site shared with you with --name owner/name (see `fl list`).")
 			}
-			return nil, fail("You have no sites yet.\nRun `fl <path>` to publish your first site.")
+			return nil, failCode("site_not_found", "You have no sites yet.\nRun `fl <path>` to publish your first site.")
 		}
 		if len(owned) > 1 {
 			fmt.Fprintf(os.Stderr, "\n%s\n\n", ui.Bold("Multiple sites found — specify one with --name:"))
@@ -54,7 +54,7 @@ func resolveSite(nameFlag string) (*api.Site, error) {
 				fmt.Fprintf(os.Stderr, "  %s\n", ui.Cyan(s.DisplayName()))
 			}
 			fmt.Fprintln(os.Stderr)
-			return nil, failSilently("multiple sites found; specify one with --name")
+			return nil, &reportedError{msg: "multiple sites found; specify one with --name", code: "site_name_required"}
 		}
 		return owned[0], nil
 	}
@@ -78,8 +78,8 @@ func resolveSite(nameFlag string) (*api.Site, error) {
 		// A shared site whose owner's Premium has lapsed is left out of the
 		// list; ask the server directly so the user gets the real reason.
 		if _, err := api.GetSiteByName(owner, name); err != nil {
-			return nil, fail(err.Error())
+			return nil, failWith(err)
 		}
 	}
-	return nil, fail(fmt.Sprintf("Site %q not found.\nUse `fl list` to see all sites.", siteName))
+	return nil, failCode("site_not_found", fmt.Sprintf("Site %q not found.\nUse `fl list` to see all sites.", siteName))
 }

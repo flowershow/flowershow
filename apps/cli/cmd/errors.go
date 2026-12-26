@@ -12,6 +12,7 @@ import (
 // already been printed. Execute exits non-zero for it without printing again.
 type reportedError struct {
 	msg   string
+	code  string // stable code for --json, when the server didn't give one
 	cause error
 }
 
@@ -31,6 +32,12 @@ func fail(msg string) error {
 func failWith(err error) error {
 	ui.PrintError(err.Error())
 	return &reportedError{msg: err.Error(), cause: err}
+}
+
+// failCode is fail with a stable code for --json output.
+func failCode(code, msg string) error {
+	ui.PrintError(msg)
+	return &reportedError{msg: msg, code: code}
 }
 
 // failSilently returns an error for a failure whose message has already been

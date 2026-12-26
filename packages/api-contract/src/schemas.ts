@@ -621,6 +621,70 @@ export const DomainVerificationSchema = z.object({
 export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
 
 // ---------------------------------------------------------------------------
+// Site custom domain
+// GET, PUT, DELETE /api/sites/id/:siteId/domain
+// ---------------------------------------------------------------------------
+export const SetSiteDomainRequestSchema = z.object({
+  domain: z
+    .string()
+    .trim()
+    .min(1)
+    .max(253)
+    .describe('A domain you own, without https://, e.g. `docs.example.com`'),
+});
+export type SetSiteDomainRequest = z.infer<typeof SetSiteDomainRequestSchema>;
+
+export const SITE_DOMAIN_STATUSES = [
+  'none',
+  'pending_verification',
+  'pending_dns',
+  'active',
+  'error',
+] as const;
+
+export const SiteDomainRecordSchema = z.object({
+  type: z.enum(['A', 'CNAME', 'TXT']),
+  /** Name to type at a DNS provider, relative to the registered domain; "@" for the domain itself. */
+  name: z.string(),
+  /** The same name in full, e.g. "docs.example.com". */
+  host: z.string(),
+  value: z.string(),
+  /** `ownership` proves the domain is yours; `routing` points it at Flowershow. */
+  purpose: z.enum(['ownership', 'routing']),
+  /** `false` for the optional record that makes the www (or bare) twin redirect. */
+  required: z.boolean(),
+});
+export type SiteDomainRecord = z.infer<typeof SiteDomainRecordSchema>;
+
+export const SiteDomainSchema = z.object({
+  siteId: z.string(),
+  /** The site's custom domain, or null when it has none. */
+  domain: z.string().nullable(),
+  status: z.enum(SITE_DOMAIN_STATUSES),
+  /** What the status means and what to do next. */
+  message: z.string(),
+  /** Ownership is proven (or no proof was asked for). */
+  verified: z.boolean(),
+  /** DNS points straight at Flowershow. Stays false behind a proxy such as Cloudflare. */
+  dnsConfigured: z.boolean(),
+  /** A visit has reached the site through the domain since it was last saved. */
+  live: z.boolean(),
+  /** The site's address now. */
+  url: z.string(),
+  records: z.array(SiteDomainRecordSchema),
+});
+export type SiteDomain = z.infer<typeof SiteDomainSchema>;
+
+/** Body of the 403 `premium_required` returned when the site's plan has no custom domain. */
+export const UpgradeRequiredErrorSchema = ErrorSchema.extend({
+  error: z.literal('premium_required'),
+  message: z.string(),
+  /** Where the owner can upgrade. */
+  upgradeUrl: z.string(),
+});
+export type UpgradeRequiredError = z.infer<typeof UpgradeRequiredErrorSchema>;
+
+// ---------------------------------------------------------------------------
 // StripeWebhookReceivedResponse
 // POST /api/stripe/webhook
 // ---------------------------------------------------------------------------
