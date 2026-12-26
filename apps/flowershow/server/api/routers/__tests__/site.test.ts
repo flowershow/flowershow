@@ -1881,6 +1881,24 @@ describe('site anonymous-lookup field narrowing', () => {
     });
   });
 
+  it('never returns the raw ID of an anonymous owner to a visitor', async () => {
+    const id = '3b241101-e2bb-4255-8caf-4136c566a962';
+    const site = makeSite({ anonymousOwnerId: id });
+    const db = createMockDb({ site });
+    (db.site.findMany as any).mockResolvedValue([site]);
+    const caller = createCaller(db);
+
+    for (const found of [
+      await caller.site.get({ username: 'u', projectName: 'my-site' }),
+      await caller.site.getAnonymous({ projectName: 'my-site' }),
+      await caller.site.getByDomain({ domain: 'example.com' }),
+      ...(await caller.site.getMany({ ids: ['site-1'] })),
+    ]) {
+      expect(found?.anonymousOwnerId).toMatch(/^[0-9a-f]{64}$/);
+      expect(JSON.stringify(found)).not.toContain(id);
+    }
+  });
+
   describe('getMany', () => {
     it('strips sensitive fields for a PASSWORD site without a token', async () => {
       const db = createMockDb({ site: passwordSite() });

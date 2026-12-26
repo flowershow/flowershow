@@ -46,15 +46,13 @@ import { POST } from './route';
 
 const create = prisma.site.create as ReturnType<typeof vi.fn>;
 const count = prisma.site.count as ReturnType<typeof vi.fn>;
-const browserId = '3b241101-e2bb-4255-8caf-4136c566a962';
-
 const publish = (
   files = [{ fileName: 'README.md', fileSize: 4, sha: 'abc' }],
 ) =>
   POST(
     new NextRequest('http://localhost/api/sites/publish-anon', {
       method: 'POST',
-      body: JSON.stringify({ files, anonymousUserId: browserId }),
+      body: JSON.stringify({ files }),
       headers: { 'x-forwarded-for': '9.9.9.9' },
     }),
   );
@@ -74,7 +72,7 @@ describe('POST /api/sites/publish-anon', () => {
     const data = create.mock.calls[0]?.[0].data;
     expect(data).toMatchObject({
       isTemporary: true,
-      anonymousOwnerId: browserId,
+      anonymousOwnerId: body.anonymousUserId,
       anonCreatorIpHash: hashIp('9.9.9.9'),
     });
     expect(body.liveUrl).toBe(`https://${data.subdomain}.flowershow.me`);
@@ -84,7 +82,9 @@ describe('POST /api/sites/publish-anon', () => {
         uploadUrl: 'https://r2/site-1/main/raw/README.md',
       },
     ]);
-    expect(verifyOwnershipToken(body.ownershipToken)).toBeTruthy();
+    expect(verifyOwnershipToken(body.ownershipToken)).toEqual([
+      body.anonymousUserId,
+    ]);
   });
 
   it('refuses over the network limit, creating nothing', async () => {

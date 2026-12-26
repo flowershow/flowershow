@@ -398,7 +398,8 @@ export type AnonPublishFile = z.infer<typeof AnonPublishFileSchema>;
 
 export const AnonPublishRequestSchema = z.object({
   files: z.array(AnonPublishFileSchema).min(1).max(5),
-  anonymousUserId: z.string().uuid(),
+  /** @deprecated Ignored: the server assigns the browser ID. */
+  anonymousUserId: z.string().optional(),
 });
 export type AnonPublishRequest = z.infer<typeof AnonPublishRequestSchema>;
 
@@ -431,6 +432,9 @@ export const AnonPublishResponseSchema = z.object({
       'URL of the published site, or of the PDF page when a PDF is the only page.',
     ),
   ownershipToken: z.string(),
+  anonymousUserId: z
+    .string()
+    .describe('ID of the browser that the ownership token is for.'),
 });
 export type AnonPublishResponse = z.infer<typeof AnonPublishResponseSchema>;
 

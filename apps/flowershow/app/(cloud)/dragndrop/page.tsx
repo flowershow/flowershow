@@ -5,10 +5,7 @@ import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
 import { PublishBox } from '@/components/home/publish-box';
 import { PublishModal } from '@/components/home/publish-modal';
-import {
-  getOrCreateAnonymousUserId,
-  setAnonymousToken,
-} from '@/lib/client-anonymous-user';
+import { setAnonymousToken } from '@/lib/client-anonymous-user';
 import { sha256Hex } from '@/lib/client-sha256';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { pastedFile, unpublishableReason } from '@/lib/pasted-page';
@@ -31,6 +28,7 @@ interface PublishResult {
   files: FileUploadInfo[];
   liveUrl: string;
   ownershipToken: string;
+  anonymousUserId: string;
 }
 
 const MAX_STORED_SITES = 10;
@@ -101,9 +99,6 @@ export default function HomePage() {
     setShowPublishModal(true);
 
     try {
-      // Get or create persistent anonymous user ID for this browser
-      const anonymousUserId = getOrCreateAnonymousUserId();
-
       // Calculate SHA-256 for all files
       const filesInfo = await Promise.all(
         files.map(async (file) => ({
@@ -113,14 +108,11 @@ export default function HomePage() {
         })),
       );
 
-      // Call publish API with anonymous user ID
+      // The browser's ownership token, if any, goes along as a cookie
       const response = await fetch('/api/sites/publish-anon', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          files: filesInfo,
-          anonymousUserId, // Pass persistent browser ID
-        }),
+        body: JSON.stringify({ files: filesInfo }),
       });
 
       if (!response.ok) {
@@ -155,7 +147,7 @@ export default function HomePage() {
 
       // The site exists from here on, so keep what is needed to claim it even
       // if processing fails. One token works for all sites from this browser.
-      setAnonymousToken(result.ownershipToken);
+      setAnonymousToken(result.ownershipToken, result.anonymousUserId);
       saveSiteId(result.siteId);
 
       // Wait for processing to complete. A page can be live and still report a
