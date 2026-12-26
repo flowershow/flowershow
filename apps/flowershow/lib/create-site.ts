@@ -23,6 +23,16 @@ type GitHubSource = Pick<
   'ghRepository' | 'ghBranch' | 'rootDir' | 'installationRepositoryId'
 >;
 
+/** The steps after a site row exists. Safe to repeat. */
+export async function finishSiteSetup(
+  userId: string,
+  siteId: string,
+): Promise<void> {
+  await createSiteCollection(siteId);
+  await reconcileAfterSiteChange(userId, siteId);
+  await startedPublishing(userId);
+}
+
 /**
  * Create a site for a signed-in user over the REST API: unique subdomain,
  * hourly limit, search collection, account plan and the "site is live" email.
@@ -60,9 +70,7 @@ export async function createUserSite(
       createdAt: true,
     },
   });
-  await createSiteCollection(site.id);
-  await reconcileAfterSiteChange(owner.id, site.id);
-  await startedPublishing(owner.id);
+  await finishSiteSetup(owner.id, site.id);
 
   if (owner.email) {
     await sendEmail({

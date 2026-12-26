@@ -43,7 +43,7 @@ export function registerGitHubSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'createSiteFromGitHub',
     summary: 'Create a site from a GitHub repository',
     description:
-      'Creates a site connected to a repository and starts its first sync; later pushes sync by themselves. The repository must be covered by a GitHub App installation linked to the caller. If it is not, the 409 carries `installUrl`: a person opens it once, then the same request works. Poll `GET /api/sites/id/{siteId}/status` for the sync. Sending the same request again returns the existing site and syncs it again. It never connects an existing site to a repository.',
+      'Creates a site connected to a repository and starts its first sync; later pushes sync by themselves. The repository must be covered by a GitHub App installation linked to the caller. If it is not, the 409 carries `installUrl`: a person opens it once, then the same request works. Poll `GET /api/sites/id/{siteId}/status` for the sync. Sending the same request again returns the existing site and syncs it again; to wait for a sync, poll the status instead. It never connects an existing site to a repository.',
     tags: ['Sites'],
     security: [{ bearerToken: [] }],
     request: { body: { content: { 'application/json': { schema: Request } } } },
@@ -54,7 +54,7 @@ export function registerGitHubSitesRoutes(registry: OpenAPIRegistry) {
       },
       '200': {
         description:
-          'The site already existed with these settings; a new sync was started',
+          'The site already existed with these settings and is syncing again. A sync already in progress is left to finish',
         content: { 'application/json': { schema: Response } },
       },
       '400': error(
@@ -63,12 +63,12 @@ export function registerGitHubSitesRoutes(registry: OpenAPIRegistry) {
       '401': error('Not authenticated'),
       '409': {
         description:
-          '`github_app_not_installed` or `github_repo_not_granted` (both with `installUrl`), or `site_exists` when the name is taken by a site with other settings',
+          '`github_app_not_installed` or `github_repo_not_granted` (both with `installUrl`), `repository_is_private` when `publishPrivate` is needed, or `site_exists` when the name is taken by a site with other settings',
         content: {
           'application/json': { schema: z.union([AccessError, ErrorResponse]) },
         },
       },
-      '429': error('`rate_limited`: too many sites created in the last hour'),
+      '429': error('`rate_limited`: too many sites created, or syncs of this site started, in the last hour'),
       '500': error('Internal server error'),
       '502': error(
         '`github_unavailable` (nothing was created) or `sync_failed` (the site exists but its sync did not start). Send the request again.',

@@ -16,6 +16,7 @@ var (
 	createBranch     string
 	createRootDir    string
 	createName       string
+	createPrivate    bool
 	createJSON       bool
 )
 
@@ -41,6 +42,7 @@ func init() {
 	createCmd.Flags().StringVar(&createBranch, "branch", "", "Branch to publish (default: the repository's default branch)")
 	createCmd.Flags().StringVar(&createRootDir, "root-dir", "", "Folder to publish (default: the whole repository)")
 	createCmd.Flags().StringVar(&createName, "name", "", "Site name (default: the repository name)")
+	createCmd.Flags().BoolVar(&createPrivate, "publish-private", false, "Confirm that a private repository's files may go on a public site")
 	createCmd.Flags().BoolVar(&createJSON, "json", false, "Print the result as JSON on stdout; messages go to stderr")
 	_ = createCmd.MarkFlagRequired("from-github")
 }
@@ -56,7 +58,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		if err := requireLogin(); err != nil {
 			return nil, err
 		}
-		req := api.GitHubSiteRequest{Repository: createFromGitHub, Branch: createBranch, Name: createName}
+		req := api.GitHubSiteRequest{Repository: createFromGitHub, Branch: createBranch, Name: createName, PublishPrivate: createPrivate}
 		if cmd.Flags().Changed("root-dir") {
 			req.RootDir = &createRootDir
 		}
@@ -88,7 +90,7 @@ func printCreated(r *api.GitHubSiteResponse) {
 	source += ")"
 	heading := "Site created"
 	if !r.Created {
-		heading = "Site already exists; started a new sync"
+		heading = "Site already exists; syncing again"
 	}
 	fmt.Printf("\n%s\n\n", ui.Bold(heading))
 	fmt.Printf("  %s %s\n", ui.Gray("Name:  "), r.Site.ProjectName)

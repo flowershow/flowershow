@@ -145,31 +145,46 @@ describe('checkRepoSource', () => {
       throw new TRPCError({ code: 'NOT_FOUND', message: 'x' });
     });
 
+  const repo = { default_branch: 'main', private: false };
+
+  it('says so when the app can no longer read the repository', async () => {
+    github({});
+    for (const branch of [undefined, 'main']) {
+      expect(await checkRepoSource(access, branch, null)).toMatchObject({
+        code: 'github_repo_not_granted',
+      });
+    }
+  });
+
   it('uses the default branch', async () => {
     github({
-      '/repos/a/b': { default_branch: 'trunk' },
+      '/repos/a/b': { default_branch: 'trunk', private: true },
       '/repos/a/b/branches/trunk': { name: 'trunk' },
     });
     expect(await checkRepoSource(access, undefined, null)).toEqual({
       ok: true,
       branch: 'trunk',
+      isPrivate: true,
     });
     expect(getInstallationToken).toHaveBeenCalledWith('inst');
   });
 
   it('escapes the branch and folder in the URL', async () => {
     github({
+      '/repos/a/b': repo,
       '/repos/a/b/branches/feat%2Fx': { name: 'feat/x' },
       '/repos/a/b/contents/my%20docs/a%3Fb?ref=feat%2Fx': [],
     });
     expect(await checkRepoSource(access, 'feat/x', 'my docs/a?b')).toEqual({
       ok: true,
       branch: 'feat/x',
+      isPrivate: false,
     });
   });
 
   it('refuses a missing branch, a missing folder and a file', async () => {
     github({
+      '/repos/a/b': repo,
       '/repos/a/b/branches/main': { name: 'main' },
       '/repos/a/b/contents/README.md?ref=main': { type: 'file' },
     });

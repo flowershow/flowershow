@@ -45,6 +45,7 @@ func TestCreate_SendsOnlyWhatWasGiven(t *testing.T) {
 	}{
 		{nil, `{"repository":"acme/notes"}`},
 		{[]string{"--root-dir", ""}, `{"repository":"acme/notes","rootDir":""}`},
+		{[]string{"--publish-private"}, `{"repository":"acme/notes","publishPrivate":true}`},
 		{[]string{"--branch", "dev", "--root-dir", "docs", "--name", "x"}, `{"repository":"acme/notes","branch":"dev","rootDir":"docs","name":"x"}`},
 	} {
 		f := setupFakeAPI(t, true)
@@ -96,4 +97,21 @@ func TestCreate_NeedsLoginAndRepository(t *testing.T) {
 	if err := runCreateCLI(t); err == nil || !strings.Contains(err.Error(), "from-github") {
 		t.Errorf("want a missing-flag error, got %v", err)
 	}
+}
+
+func TestCreate_UsageErrorsAreJSONToo(t *testing.T) {
+	for _, args := range [][]string{
+		{"create", "--json"},
+		{"create", "--from-github", "a/b", "extra", "--json"},
+	} {
+		createCmd.Flags().VisitAll(func(f *pflag.Flag) { _ = f.Value.Set(f.DefValue); f.Changed = false })
+		var out, errOut strings.Builder
+		if code := execute(args, &out, &errOut); code != 1 {
+			t.Errorf("%v: exit code %d, want 1", args, code)
+		}
+		if got := decodeJSON(t, out.String()); got["code"] != "usage" {
+			t.Errorf("%v: got %v", args, got)
+		}
+	}
+	rootCmd.SetArgs(nil)
 }

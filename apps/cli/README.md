@@ -277,10 +277,11 @@ fl create --from-github octocat/app --branch main --root-dir docs --name app-doc
 
 - `--branch` defaults to the repository's default branch, `--root-dir` to the whole repository and `--name` to the repository name.
 - The Flowershow GitHub App must be able to read the repository. If it can't, `fl` fails with a link. A person opens it, signed in to the same Flowershow account, and grants access; then run the same command again.
-- Running it again with the same settings is safe: it starts a new sync. If the name belongs to a site with another repository, branch or folder, it fails and changes nothing.
+- A private repository needs `--publish-private`, because the new site is public.
+- Running it again with the same settings is safe: it syncs again, unless a sync is still running. Without `--branch` or `--root-dir` it keeps the site's current ones. If the name belongs to a site with another repository, branch or folder, it fails and changes nothing.
 - A folder literally named `create` must be published as `fl ./create`.
 
-With `--json` the output is one object: `ok`, `created` (`false` when the site already existed) and `site` (`id`, `projectName`, `url`, `plan`, `repository`, `branch`, `rootDir`). On failure (exit code 1) it has `ok: false`, `error` and `code`: `github_app_not_installed` or `github_repo_not_granted` (both with `installUrl`), `invalid_repository`, `invalid_root_dir`, `invalid_project_name`, `branch_not_found`, `root_dir_not_found`, `site_exists`, `rate_limited`, `github_unavailable`, `sync_failed` or `not_authenticated`.
+With `--json` the output is one object: `ok`, `created` (`false` when the site already existed) and `site` (`id`, `projectName`, `url`, `plan`, `repository`, `branch`, `rootDir`). On failure (exit code 1) it has `ok: false`, `error` and `code`: `github_app_not_installed` or `github_repo_not_granted` (both with `installUrl`), `invalid_repository`, `invalid_root_dir`, `invalid_project_name`, `branch_not_found`, `root_dir_not_found`, `repository_is_private`, `site_exists`, `rate_limited`, `github_unavailable`, `sync_failed`, `not_authenticated` or `usage`.
 
 #### `fl domain set|status|remove`
 

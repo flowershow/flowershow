@@ -649,6 +649,12 @@ export const CreateSiteFromGitHubRequestSchema = z.object({
     .string()
     .optional()
     .describe('Site name. Defaults to the repository name'),
+  publishPrivate: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set to true to confirm that the files of a private repository may go on a public site',
+    ),
 });
 export type CreateSiteFromGitHubRequest = z.infer<
   typeof CreateSiteFromGitHubRequestSchema
@@ -664,7 +670,7 @@ export const CreateSiteFromGitHubResponseSchema = z.object({
     branch: z.string(),
     rootDir: z.string().nullable(),
   }),
-  /** False when the site already existed with these settings; a sync was started again. */
+  /** False when the site already existed with these settings; it is syncing again. */
   created: z.boolean(),
 });
 export type CreateSiteFromGitHubResponse = z.infer<

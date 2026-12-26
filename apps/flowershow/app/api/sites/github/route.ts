@@ -11,13 +11,16 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
-import { createUserSite } from '@/lib/create-site';
+import { createUserSite, finishSiteSetup } from '@/lib/create-site';
+import { hitFixedWindow } from '@/lib/fixed-window-limit';
+import { githubAppInstallUrl } from '@/lib/github-install-url';
 import {
   checkRepoSource,
   findRepoAccess,
   normalizeRootDir,
   parseRepository,
   type RepoAccess,
+  type SourceCheck,
 } from '@/lib/github-site-source';
 import PostHogClient from '@/lib/server-posthog';
 import { SITE_CREATE_LIMIT_MESSAGE } from '@/lib/site-create-limit';
@@ -28,7 +31,27 @@ import prisma from '@/server/db';
 const errorJson = (status: number, error: string, message: string) =>
   NextResponse.json({ error, message }, { status });
 
+/** The response when the repository, branch or folder can't be used. */
+function sourceError(source: Extract<SourceCheck, { ok: false }>) {
+  const { code, message } = source;
+  if (code === 'github_repo_not_granted') {
+    return NextResponse.json(
+      {
+        error: code,
+        message,
+        installUrl: githubAppInstallUrl(),
+      } satisfies GitHubAccessError,
+      { status: 409 },
+    );
+  }
+  return errorJson(code === 'github_unavailable' ? 502 : 400, code, message);
+}
+
 type GrantedRepo = Extract<RepoAccess, { ok: true }>;
+
+/** A sync that started longer ago than this is taken to be stuck. */
+const RUNNING_SYNC_MS = 30 * 60 * 1000;
+const RESYNCS_PER_HOUR = 20;
 
 /** What the caller asked for; undefined where they left it to us. */
 type Wanted = {
@@ -115,11 +138,12 @@ export async function POST(request: NextRequest) {
       wanted.branch,
       wanted.rootDir ?? null,
     );
-    if (!source.ok) {
+    if (!source.ok) return sourceError(source);
+    if (source.isPrivate && !parsed.data.publishPrivate) {
       return errorJson(
-        source.code === 'github_unavailable' ? 502 : 400,
-        source.code,
-        source.message,
+        409,
+        'repository_is_private',
+        `${access.fullName} is a private repository, and the new site would be public. If the owner wants its files on the web, confirm that: publishPrivate in the API, --publish-private in fl.`,
       );
     }
 
@@ -208,9 +232,18 @@ async function resumeExistingSite(
   const sameRepo = site.installationRepository
     ? site.installationRepository.repositoryId === access.repositoryId
     : site.ghRepository?.toLowerCase() === access.fullName.toLowerCase();
-  const sameSettings =
+  let sameBranch =
     Boolean(site.ghBranch) &&
-    (wanted.branch === undefined || wanted.branch === site.ghBranch) &&
+    (wanted.branch === undefined || wanted.branch === site.ghBranch);
+  if (sameRepo && !sameBranch && site.ghBranch && wanted.branch) {
+    // It may be the old name of a renamed branch: we store the name GitHub
+    // answers with, so ask again before calling it another branch.
+    const source = await checkRepoSource(access, wanted.branch, null);
+    if (source.ok) sameBranch = source.branch === site.ghBranch;
+    else if (source.code !== 'branch_not_found') return sourceError(source);
+  }
+  const sameSettings =
+    sameBranch &&
     (wanted.rootDir === undefined ||
       wanted.rootDir === (normalizeRootDir(site.rootDir ?? '') ?? null));
   if (!sameRepo || !sameSettings) {
@@ -234,13 +267,38 @@ async function resumeExistingSite(
       },
     });
   }
-  return syncAndRespond(site.id, access, false);
+  // Repairs a first run that failed after the site was saved.
+  await finishSiteSetup(userId, site.id);
+
+  // Starting a sync ends the one in progress, so repeating the request while
+  // waiting would keep a large repository from ever finishing.
+  const running = await prisma.publish.findFirst({
+    where: {
+      siteId: site.id,
+      completedAt: null,
+      startedAt: { gt: new Date(Date.now() - RUNNING_SYNC_MS) },
+    },
+    select: { id: true },
+  });
+  if (
+    !running &&
+    (await hitFixedWindow(`github-resync:${site.id}`, 3_600_000)) >
+      RESYNCS_PER_HOUR
+  ) {
+    return errorJson(
+      429,
+      'rate_limited',
+      `This site was synced ${RESYNCS_PER_HOUR} times in the last hour. Try again later. Pushes to the repository still sync by themselves.`,
+    );
+  }
+  return syncAndRespond(site.id, access, false, !running);
 }
 
 async function syncAndRespond(
   siteId: string,
   access: GrantedRepo,
   created: boolean,
+  startSync = true,
 ): Promise<NextResponse> {
   // Read back: the account's plan has been applied to a new site by now.
   const site = await prisma.site.findUniqueOrThrow({
@@ -258,13 +316,15 @@ async function syncAndRespond(
   });
   const branch = site.ghBranch!;
   try {
-    await triggerGitHubSyncWorkflow({
-      siteId,
-      ghRepository: access.fullName,
-      ghBranch: branch,
-      rootDir: site.rootDir,
-      githubInstallationId: access.githubInstallationId,
-    });
+    if (startSync) {
+      await triggerGitHubSyncWorkflow({
+        siteId,
+        ghRepository: access.fullName,
+        ghBranch: branch,
+        rootDir: site.rootDir,
+        githubInstallationId: access.githubInstallationId,
+      });
+    }
   } catch (error) {
     console.error('Could not start a GitHub sync:', error);
     return errorJson(

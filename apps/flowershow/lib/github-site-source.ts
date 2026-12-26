@@ -112,10 +112,14 @@ export async function findRepoAccess(
 }
 
 export type SourceCheck =
-  | { ok: true; branch: string }
+  | { ok: true; branch: string; isPrivate: boolean }
   | {
       ok: false;
-      code: 'branch_not_found' | 'root_dir_not_found' | 'github_unavailable';
+      code:
+        | 'github_repo_not_granted'
+        | 'branch_not_found'
+        | 'root_dir_not_found'
+        | 'github_unavailable';
       message: string;
     };
 
@@ -135,8 +139,16 @@ export async function checkRepoSource(
         cacheOptions: { cache: 'no-store' },
       });
 
-    const wanted =
-      branch ?? (await get<GitHubAPIRepository>(repo)).default_branch;
+    const info = await orNull(get<GitHubAPIRepository>(repo));
+    if (!info) {
+      // Our record of the grant is out of date.
+      return {
+        ok: false,
+        code: 'github_repo_not_granted',
+        message: `The Flowershow GitHub App can no longer read ${access.fullName}. It may have been deleted, or access was removed. Open the link and give the app access to it, then run this again.`,
+      };
+    }
+    const wanted = branch ?? info.default_branch;
     const found = await orNull(
       get<{ name: string }>(`${repo}/branches/${encodeURIComponent(wanted)}`),
     );
@@ -164,7 +176,7 @@ export async function checkRepoSource(
       }
     }
     // GitHub follows a renamed branch, so keep the name it answers with.
-    return { ok: true, branch: found.name };
+    return { ok: true, branch: found.name, isPrivate: info.private };
   } catch (error) {
     console.error('Could not check a GitHub repository:', error);
     return {

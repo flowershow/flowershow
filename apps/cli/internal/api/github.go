@@ -12,6 +12,8 @@ type GitHubSiteRequest struct {
 	Branch     string  `json:"branch,omitempty"`
 	RootDir    *string `json:"rootDir,omitempty"`
 	Name       string  `json:"name,omitempty"`
+	// PublishPrivate confirms that a private repository may go on a public site.
+	PublishPrivate bool `json:"publishPrivate,omitempty"`
 }
 
 // GitHubSiteResponse is CreateSiteFromGitHubResponse in @flowershow/api-contract.
