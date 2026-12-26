@@ -50,6 +50,17 @@ it('shows an error when the link could not be sent', async () => {
   expect(screen.queryByText(/Check your inbox/)).toBeNull();
 });
 
+it('says why a throwaway address is refused', async () => {
+  signIn.mockResolvedValue({ error: 'DisposableEmail' });
+  render(<SignInAs email="ada@example.com" callbackUrl="/invite/tok" />);
+  click();
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /temporary email address.*new invite/,
+    ),
+  );
+});
+
 it('shows an error when sign-in throws', async () => {
   signIn.mockImplementation(() => {
     throw new Error('network');
