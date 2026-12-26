@@ -61,7 +61,7 @@ export async function createAnonSite({
   // Count and insert under a per-bucket lock, so concurrent requests can't
   // all see the same count and overshoot the limit.
   const site = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${bucket}))`;
+    // SPIKE: Postgres advisory lock removed; D1 has no equivalent.
     if (!(await checkAnonCreateLimit(bucket, new Date(), limit, tx))) {
       return null;
     }

@@ -84,15 +84,15 @@ export async function GET(
     }[]
   >`
     SELECT "path", "app_path", "permalink", "updated_at",
-      ("metadata" IS NOT NULL AND "metadata" <> 'null'::jsonb AND ${notDraftSql()}) AS "listed"
+      ("metadata" IS NOT NULL AND "metadata" <> 'null' AND ${notDraftSql()}) AS "listed"
     FROM "Blob"
     WHERE "site_id" = ${site.id}
       AND ("path" LIKE '%.md' OR "path" LIKE '%.mdx'
         -- converted Word documents (unconverted ones have no page URL)
-        OR ("path" ILIKE '%.docx' AND "app_path" IS NOT NULL)
+        OR ("path" LIKE '%.docx' AND "app_path" IS NOT NULL)
         -- PDF, CSV and TSV file pages (one beside a higher-priority page at
         -- the same address has no page URL)
-        OR (("path" ILIKE '%.pdf' OR "path" ILIKE '%.csv' OR "path" ILIKE '%.tsv')
+        OR (("path" LIKE '%.pdf' OR "path" LIKE '%.csv' OR "path" LIKE '%.tsv')
           AND "app_path" IS NOT NULL))
   `;
   // A file page yields its URL to a folder, `/tags` or a changelog (as the
@@ -108,7 +108,7 @@ export async function GET(
     const permalink = (blob.permalink ?? blob.app_path)?.replace(/^\//, '');
     return `<url>
       ${loc(`${siteUrl}/${permalink}`)}
-      <lastmod>${blob.updated_at.toISOString()}</lastmod>
+      <lastmod>${new Date(blob.updated_at).toISOString()}</lastmod>
     </url>`;
   });
 
@@ -125,7 +125,7 @@ export async function GET(
       const inDir = listedRows.filter((r) => r.path.startsWith(`${dir}/`));
       if (inDir.length === 0) return [];
       const lastmod = new Date(
-        Math.max(...inDir.map((r) => r.updated_at.getTime())),
+        Math.max(...inDir.map((r) => new Date(r.updated_at).getTime())),
       );
       return [
         `<url>

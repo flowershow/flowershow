@@ -13,7 +13,7 @@ const jpeg = (body: ArrayBuffer, cache: typeof LONG) =>
   new Response(body, {
     status: 200,
     headers: {
-      'content-type': 'image/jpeg',
+      'content-type': 'image/png',
       'cache-control': cache.browser,
       'cdn-cache-control': cache.cdn,
     },

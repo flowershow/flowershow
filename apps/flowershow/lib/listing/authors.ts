@@ -1,5 +1,5 @@
 import { matchLinkTarget } from '@flowershow/core';
-import { unstable_cache } from 'next/cache';
+import { unstable_cache } from '@/lib/cf/versioned-cache';
 import { resolveContentLink } from '@/lib/resolve-link';
 import prisma from '@/server/db';
 import { ensureLeadingSlash, extractWikiLinkTarget } from '@/lib/utils';

@@ -3,7 +3,9 @@ import { jwtVerify } from 'jose';
 import { type NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import type { PostHog } from 'posthog-node';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { env } from '@/env.mjs';
+import type { SpikeEnv } from '@/spike/types';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
 import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
 import type { InternalSite } from './lib/db/internal';
@@ -551,6 +553,20 @@ export async function fetchSite(
   hostname: string,
 ): Promise<LookedUpSite | null> {
   try {
+    // Spike: worker.ts has already looked this host up. Only a request with a
+    // site session needs the API (it adds the viewer's role).
+    const cf = getCloudflareContext().env as unknown as SpikeEnv & {
+      WORKER_SELF_REFERENCE: Fetcher;
+    };
+    const head = cf.REQ?.head;
+    if (!req.cookies.get(ownerCookieName()) && !apiPath.includes('@')) {
+      if (!head) return null;
+      return {
+        ...head,
+        user: { username: head.username },
+        viewerRole: null,
+      } as unknown as LookedUpSite;
+    }
     const apiOrigin = `${req.nextUrl.protocol}//${env.NEXT_PUBLIC_ROOT_DOMAIN}`;
     const headers = new Headers();
     const sessionCookie = req.cookies.get(ownerCookieName())?.value;
@@ -558,9 +574,8 @@ export async function fetchSite(
       headers.set('cookie', `${ownerCookieName()}=${sessionCookie}`);
     }
     headers.set('x-flowershow-site-host', normalizeHost(hostname));
-    const res = await fetch(new URL(apiPath, apiOrigin), {
-      cache: 'no-store',
-      headers,
+    const res = await cf.WORKER_SELF_REFERENCE.fetch(new URL(apiPath, apiOrigin), {
+      headers: Object.fromEntries(headers),
     });
     if (!res.ok) throw new Error('Site fetch failed');
     const site = await res.json();

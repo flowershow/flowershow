@@ -18,7 +18,8 @@ import { randomUUID } from 'node:crypto';
 import { Blob, Prisma, PrismaClient } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import bcrypt from 'bcryptjs';
-import { revalidateTag, unstable_cache } from 'next/cache';
+import { revalidateTag } from 'next/cache';
+import { requestSiteId, siteGate, unstable_cache, versioned } from '@/lib/cf/versioned-cache';
 import { z } from 'zod';
 import type { SiteConfig } from '@/components/types';
 import { SiteCreatedEmail } from '@/emails/site-created';
@@ -200,12 +201,15 @@ export const siteRouter = createTRPCRouter({
     .input(z.object({ domain: z.string().min(1) }))
     .output(siteLookupResultSchema.nullable())
     .query(async ({ ctx, input }): Promise<SiteLookupResult | null> => {
-      const site = await ctx.db.site.findFirst({
-        where: {
-          customDomain: input.domain,
-        },
-        select: fullSiteSelectWithTokenVersion,
-      });
+      const load = () =>
+        ctx.db.site.findFirst({
+          where: { customDomain: input.domain },
+          select: fullSiteSelectWithTokenVersion,
+        });
+      const id = requestSiteId();
+      const site = id
+        ? await versioned(id, ['site-by-domain', input.domain], load)
+        : await load();
       return narrowSiteForCaller(site, ctx);
     }),
   getById: protectedProcedure
@@ -1085,10 +1089,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -1134,10 +1135,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -1260,7 +1258,8 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findUnique({
+      const site = await versioned(input.siteId, ['config-site-row'], () =>
+        ctx.db.site.findUnique({
         where: { id: input.siteId },
         select: {
           id: true,
@@ -1272,7 +1271,7 @@ export const siteRouter = createTRPCRouter({
           userId: true,
           user: { select: { username: true } },
         },
-      });
+      }));
 
       if (!site) {
         throw new TRPCError({
@@ -1330,10 +1329,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -1361,8 +1357,8 @@ export const siteRouter = createTRPCRouter({
                   extension: { in: [...MARKDOWN_LIKE_EXTENSIONS] },
                   metadata: { not: Prisma.AnyNull }, // metadata must exist
                   OR: [
-                    { metadata: { path: ['publish'], equals: true } }, // explicitly published
-                    { metadata: { path: ['publish'], equals: Prisma.AnyNull } }, // no publish field
+                    { metadata: { path: '$.publish' as never, equals: true } }, // explicitly published
+                    { metadata: { path: '$.publish' as never, equals: Prisma.AnyNull } }, // no publish field
                   ],
                 },
                 { extension: { in: ['canvas', 'html'] } },
@@ -1451,12 +1447,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findFirst({
-        where: {
-          AND: [{ id: input.siteId }],
-        },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -1490,28 +1481,29 @@ export const siteRouter = createTRPCRouter({
           ).map((b) => b.path);
           const siteFiles = siteFilePaths.map((p) => ({ path: p }));
 
-          const blobs = await ctx.db.$queryRaw<
-            {
-              path: string;
-              app_path: string;
-              permalink: string | null;
-              metadata: PageMetadata | null;
-            }[]
-          >`
-              SELECT "path", "app_path", "permalink", "metadata"
-              FROM "Blob"
-              WHERE "site_id" = ${site.id}
-                AND "path" LIKE ${dir + '%'}
-                AND "path" !~ ${dirReadmePattern}
-                AND "path" !~ ${dirIndexPattern}
-                AND "extension" IN ('md', 'mdx', 'docx')
-                AND "app_path" IS NOT NULL
-                AND ("metadata"->>'publish') IS DISTINCT FROM 'false'
-                AND ${notDraftSql()}
-              ORDER BY
-                ("metadata"->>'date')::timestamp DESC NULLS LAST,
-                "metadata"->>'title' ASC NULLS LAST
-          `;
+          // SQLite has no regex operator: filter and sort in code.
+          const skip = new RegExp(`^${dir}(README|index)\\.(mdx?|docx)$`);
+          const blobs = (
+            await ctx.db.blob.findMany({
+              where: {
+                siteId: site.id,
+                path: { startsWith: dir },
+                extension: { in: ['md', 'mdx', 'docx'] },
+                appPath: { not: null },
+              },
+              select: { path: true, appPath: true, permalink: true, metadata: true },
+            })
+          )
+            .map((b) => ({ ...b, app_path: b.appPath as string }))
+            .filter((b) => {
+              const m = b.metadata as Record<string, unknown> | null;
+              return !skip.test(b.path) && m?.publish !== false && String(m?.draft).trim().toLowerCase() !== 'true';
+            })
+            .sort((x, y) => {
+              const mx = (x.metadata ?? {}) as Record<string, unknown>;
+              const my = (y.metadata ?? {}) as Record<string, unknown>;
+              return String(my.date ?? '').localeCompare(String(mx.date ?? '')) || String(mx.title ?? '').localeCompare(String(my.title ?? ''));
+            });
 
           const items = blobs.map((blob) => {
             const metadata = blob.metadata as PageMetadata | null;
@@ -1557,10 +1549,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findFirst({
-        where: { id: input.siteId },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
@@ -1631,10 +1620,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const siteForAccess = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const siteForAccess = await siteGate(input.siteId);
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
       return await unstable_cache(
@@ -1826,10 +1812,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const siteForAccess = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const siteForAccess = await siteGate(input.siteId);
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
       return await unstable_cache(
@@ -1866,7 +1849,7 @@ export const siteRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       // First fetch the blob to get its siteId for proper cache tagging
-      const blobForTags = await ctx.db.blob.findFirst({
+      const loadBlobForTags = () => ctx.db.blob.findFirst({
         where: { id: input.id },
         select: {
           siteId: true,
@@ -1875,6 +1858,10 @@ export const siteRouter = createTRPCRouter({
           },
         },
       });
+      const reqSite = requestSiteId();
+      const blobForTags = reqSite
+        ? await versioned(reqSite, ['blob-for-tags', input.id], loadBlobForTags)
+        : await loadBlobForTags();
 
       if (!blobForTags) {
         throw new TRPCError({
@@ -1945,10 +1932,7 @@ export const siteRouter = createTRPCRouter({
           avatar?: string;
         }>
       > => {
-        const site = await ctx.db.site.findUnique({
-          where: { id: input.siteId },
-          select: siteGateSelect,
-        });
+        const site = await siteGate(input.siteId);
 
         if (!site) {
           throw new TRPCError({
@@ -1994,10 +1978,7 @@ export const siteRouter = createTRPCRouter({
     )
     .output(z.record(z.string(), z.string()))
     .query(async ({ ctx, input }): Promise<Record<string, string>> => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -2052,10 +2033,7 @@ export const siteRouter = createTRPCRouter({
     )
     .output(z.array(z.string()))
     .query(async ({ ctx, input }): Promise<string[]> => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: siteGateSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -2110,10 +2088,7 @@ export const siteRouter = createTRPCRouter({
     )
     .output(z.array(z.string()))
     .query(async ({ ctx, input }): Promise<string[]> => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: siteAccessSelect,
-      });
+      const site = await siteGate(input.siteId);
 
       if (!site) {
         throw new TRPCError({
@@ -2154,10 +2129,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const site = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const site = await siteGate(input.siteId);
 
       await assertSiteAccess(site, input.siteId, ctx);
 
@@ -2479,10 +2451,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const siteForAccess = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const siteForAccess = await siteGate(input.siteId);
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
       return await unstable_cache(
@@ -2526,10 +2495,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const siteForAccess = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const siteForAccess = await siteGate(input.siteId);
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
       return await unstable_cache(
@@ -2669,10 +2635,7 @@ export const siteRouter = createTRPCRouter({
   getTagIndex: publicProcedure
     .input(z.object({ siteId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
-      const siteForAccess = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const siteForAccess = await siteGate(input.siteId);
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
       return await unstable_cache(
@@ -2722,10 +2685,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const siteForAccess = await ctx.db.site.findUnique({
-        where: { id: input.siteId },
-        select: { privacyMode: true, tokenVersion: true, userId: true },
-      });
+      const siteForAccess = await siteGate(input.siteId);
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
       return await unstable_cache(

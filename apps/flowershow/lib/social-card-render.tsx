@@ -1,9 +1,9 @@
 import { lookup } from 'node:dns/promises';
-import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { join } from 'node:path';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { ImageResponse } from 'next/og';
-import sharp from 'sharp';
+// Spike: the real module is native; this one throws and cards go without a picture.
+import sharpStub from '@/spike/sharp-stub';
 import {
   DEFAULT_PALETTE,
   PAPER,
@@ -20,7 +20,6 @@ import { mergeCardStyle, parseCardStyle } from '@/lib/social-card-style';
 import type { RenderedCard } from '@/lib/social-card-response';
 import type { CardImage, CardInputs } from '@/lib/social-preview';
 
-const OG_DIR = join(process.cwd(), 'components/og');
 const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/svg+xml']);
 
 let assets: Promise<{
@@ -28,13 +27,20 @@ let assets: Promise<{
   markSrc: string;
 }> | null = null;
 
+// Spike: Workers have no project files on disk; read them from static assets.
+const asset = async (name: string) => {
+  const { env } = getCloudflareContext() as unknown as { env: { ASSETS: Fetcher } };
+  const res = await env.ASSETS.fetch(`https://assets/_og/${name}`);
+  return Buffer.from(await res.arrayBuffer());
+};
+
 function loadAssets() {
   assets ??= (async () => {
     const [serif, inter400, inter600, mark] = await Promise.all([
-      readFile(join(OG_DIR, 'fonts/SourceSerif4-SemiBold.woff')),
-      readFile(join(OG_DIR, 'fonts/Inter-Regular.woff')),
-      readFile(join(OG_DIR, 'fonts/Inter-SemiBold.woff')),
-      readFile(join(OG_DIR, 'flowershow-mark.png')),
+      asset('SourceSerif4-SemiBold.woff'),
+      asset('Inter-Regular.woff'),
+      asset('Inter-SemiBold.woff'),
+      asset('flowershow-mark.png'),
     ]);
     return {
       fonts: [
@@ -66,6 +72,8 @@ function loadAssets() {
   });
   return assets;
 }
+
+const sharp = sharpStub as unknown as typeof import('sharp').default;
 
 type Resolver = (host: string) => Promise<string[]>;
 
@@ -376,7 +384,8 @@ export async function renderSocialCard(
     for (const family of loaded) markFontUnusable(family);
     png = await draw(false);
   }
-  const jpeg = await sharp(png).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  // Spike: no sharp on Workers, so the card stays a PNG.
+  const jpeg = png;
   const logoMissing = !logoSrc && /^https?:\/\//.test(inputs.logo ?? '');
   const styleMissing =
     (!!inputs.themeUrl &&

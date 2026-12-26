@@ -250,7 +250,15 @@ export async function GET(
   const version = blob?.sha ? `?v=${encodeURIComponent(blob.sha)}` : '';
   const publicUrl = `${protocol}://${env.NEXT_PUBLIC_S3_BUCKET_DOMAIN}/${site.id}/main/raw/${encodedPath}${version}`;
 
-  const res = NextResponse.redirect(publicUrl, 302);
+  // Spike: no public bucket host, so stream through the binding.
+  const obj = await fetchFileStream(`${site.id}/main/raw/${rawPath}`);
+  if (!obj) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const res = new NextResponse(obj.body, {
+    headers: {
+      'Content-Type': getContentType(rawPath.split('.').pop() ?? '') as string,
+      ...(obj.etag ? { ETag: obj.etag } : {}),
+    },
+  });
   // The redirect must never be cached, or the version key above goes stale.
   res.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
   for (const [k, v] of Object.entries(robotsHeaders)) res.headers.set(k, v);

@@ -1,6 +1,6 @@
 import type { AnnotationSettings } from '@flowershow/api-contract';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { unstable_cache } from 'next/cache';
+import { unstable_cache } from '@/lib/cf/versioned-cache';
 import type { NextRequest } from 'next/server';
 import type { SiteConfig } from '@/components/types';
 import { fetchFile } from '@/lib/content-store';

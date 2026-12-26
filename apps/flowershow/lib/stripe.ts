@@ -5,6 +5,9 @@ import { accountPlanForPriceId, premiumPriceIds } from '@/lib/account-plans';
 export const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
   apiVersion: '2024-12-18.acacia' as any,
   typescript: true,
+  // Spike: the default client keeps Node sockets open between requests, which
+  // Workers do not allow.
+  httpClient: Stripe.createFetchHttpClient(),
 });
 
 // This Stripe account is shared across several products/platforms, and a

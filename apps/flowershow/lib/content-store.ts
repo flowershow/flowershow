@@ -1,7 +1,5 @@
 import {
   CopyObjectCommand,
-  DeleteObjectCommand,
-  DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   NoSuchKey,
@@ -9,7 +7,9 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { env } from '@/env.mjs';
+import type { SpikeEnv } from '@/spike/types';
 import type { GitHubAPIRepoTree } from './github';
 
 const {
@@ -39,6 +39,11 @@ import {
 
 export type { ContentType };
 
+// Spike (flwrprd-8ks): the bucket binding instead of the S3 API, so the Worker
+// holds no storage credentials. Presigned URLs below still need S3 keys.
+const bucket = () =>
+  (getCloudflareContext().env as unknown as SpikeEnv).BUCKET;
+
 const uploadS3Object = async ({
   key,
   file,
@@ -50,70 +55,39 @@ const uploadS3Object = async ({
   contentType: ContentType;
   metadata?: Record<string, string>;
 }) => {
-  const isMedia =
-    contentType.startsWith('image/') ||
-    contentType.startsWith('video/') ||
-    contentType.startsWith('audio/');
-  const maxAge = isMedia ? 300 : 0;
-  return s3Client.send(
-    new PutObjectCommand({
-      Bucket: S3_BUCKET_NAME,
-      Key: key,
-      Body: file,
-      ContentType: contentType,
-      CacheControl: `max-age=${maxAge}, must-revalidate`,
-      ...(metadata && { Metadata: metadata }),
-    }),
-  );
+  await bucket().put(key, file, {
+    httpMetadata: { contentType },
+    customMetadata: metadata,
+  });
 };
 
 const deleteS3Object = async (key: string) => {
-  return s3Client.send(
-    new DeleteObjectCommand({
-      Bucket: S3_BUCKET_NAME,
-      Key: key,
-    }),
-  );
+  await bucket().delete(key);
 };
 
 const fetchS3Object = async (key: string) => {
-  return await s3Client.send(
-    new GetObjectCommand({
-      Bucket: S3_BUCKET_NAME,
-      Key: key,
-    }),
-  );
+  const obj = await bucket().get(key);
+  if (!obj) {
+    throw new NoSuchKey({ message: 'Not found', $metadata: {} });
+  }
+  return {
+    ContentType: obj.httpMetadata?.contentType,
+    ContentLength: obj.size,
+    ETag: obj.httpEtag,
+    Body: {
+      transformToString: () => obj.text(),
+      transformToByteArray: async () => new Uint8Array(await obj.arrayBuffer()),
+      transformToWebStream: () => obj.body as unknown as ReadableStream,
+    },
+  };
 };
 
 const emptyS3Directory = async (dir: string) => {
-  const listedObjects = await s3Client.send(
-    new ListObjectsV2Command({
-      Bucket: S3_BUCKET_NAME,
-      Prefix: dir,
-    }),
-  );
-
-  // Return early if no contents or empty contents
-  if (!listedObjects.Contents || listedObjects.Contents.length === 0) return;
-
-  const objectsToDelete = listedObjects.Contents.map(({ Key }) => ({
-    Key: Key || '', // Ensure Key is never undefined
-  })).filter(({ Key }) => Key !== ''); // Filter out any empty keys
-
-  // Only send delete command if we have objects to delete
-  if (objectsToDelete.length > 0) {
-    await s3Client.send(
-      new DeleteObjectsCommand({
-        Bucket: S3_BUCKET_NAME,
-        Delete: {
-          Objects: objectsToDelete,
-          Quiet: false,
-        },
-      }),
-    );
+  for (;;) {
+    const { objects } = await bucket().list({ prefix: dir });
+    if (objects.length === 0) return;
+    await bucket().delete(objects.map((o) => o.key));
   }
-
-  if (listedObjects.IsTruncated) await emptyS3Directory(dir);
 };
 
 export { getContentType };

@@ -1,0 +1,649 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  engineType      = "client"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  name                String?
+  // if you are using Github OAuth, you can get rid of the username attribute (that is for Twitter OAuth)
+  username            String               @unique
+  ghUsername          String?              @map("gh_username") // TODO @unique
+  email               String?              @unique
+  emailVerified       DateTime?            @map("email_verified")
+  discordId           String?              @unique @map("discord_id")
+  image               String?
+  role                Role                 @default(USER)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  cancelBonusGrantedAt DateTime?           @map("cancel_bonus_granted_at")
+  storagePoolWarningSentAt DateTime?       @map("storage_pool_warning_sent_at") // last Free-pool over-limit email
+  accounts            Account[]
+  sessions            Session[]
+  sites               Site[]
+  deviceCodes         DeviceCode[]
+  accessTokens        AccessToken[]
+  githubInstallations GitHubInstallation[]
+  oauthGrants         OAuthGrant[]
+  siteMemberships     SiteMember[]
+  publishes           Publish[]
+  stripeCustomerId    String?              @unique @map("stripe_customer_id") // account-level Stripe customer
+  accountSubscription AccountSubscription?
+  accountPlanGrant    AccountPlan?         @map("account_plan_grant") // account plan given by hand in the DB, no Stripe; applied on the owner's next dashboard visit
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  siteId               String             @unique @map("site_id")
+  stripeCustomerId     String             @unique @map("stripe_customer_id")
+  stripeSubscriptionId String             @unique @map("stripe_subscription_id")
+  stripePriceId        String             @map("stripe_price_id") // to track which price/plan the subscription is for
+  status               SubscriptionStatus
+  interval             String // month, year
+  currentPeriodStart   DateTime           @default(now()) @map("current_period_start")
+  currentPeriodEnd     DateTime           @map("current_period_end")
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  consolidatedAt       DateTime?          @map("consolidated_at")
+  site                 Site               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+}
+
+model AccountSubscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique @map("user_id")
+  stripeCustomerId     String             @map("stripe_customer_id")
+  stripeSubscriptionId String             @unique @map("stripe_subscription_id")
+  stripePriceId        String             @map("stripe_price_id")
+  plan                 AccountPlan
+  interval             String // month, year
+  siteAllowance        Int?               @map("site_allowance") // unused since pricing v2; drop later
+  status               SubscriptionStatus
+  currentPeriodStart   DateTime           @default(now()) @map("current_period_start")
+  currentPeriodEnd     DateTime           @map("current_period_end")
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// NextAuth.js model - DO NOT modify this model's structure unless specified in NextAuth.js documentation
+// See: https://next-auth.js.org/adapters/prisma
+model Account {
+  id                       String  @id @default(cuid())
+  userId                   String
+  type                     String
+  provider                 String
+  providerAccountId        String
+  refresh_token            String?
+  refresh_token_expires_in Int?
+  access_token             String?
+  expires_at               Int?
+  token_type               String?
+  scope                    String?
+  id_token                 String?
+  session_state            String?
+  oauth_token_secret       String?
+  oauth_token              String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+// NextAuth.js model - DO NOT modify this model's structure unless specified in NextAuth.js documentation
+// See: https://next-auth.js.org/adapters/prisma
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// NextAuth.js model - DO NOT modify this model's structure unless specified in NextAuth.js documentation
+// See: https://next-auth.js.org/adapters/prisma
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Site {
+  id                      String        @id @default(cuid())
+  ghRepository            String?        @map("gh_repository")
+  ghBranch                String?        @map("gh_branch")
+  subdomain               String        @unique
+  customDomain            String?       @unique @map("custom_domain")
+  /// First request served through customDomain, i.e. its DNS works. Until set, the subdomain doesn't redirect to it. Reset when the domain changes.
+  customDomainLiveAt      DateTime?     @map("custom_domain_live_at")
+  rootDir                 String?       @map("root_dir")
+  projectName             String        @map("project_name")
+  createdAt               DateTime      @default(now()) @map("created_at")
+  updatedAt               DateTime      @updatedAt @map("updated_at")
+  user                    User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId                  String        @map("user_id")
+  enableComments          Boolean       @default(false) @map("enable_comments")
+  giscusRepoId            String?       @map("giscus_repo_id")
+  giscusCategoryId        String?       @map("giscus_category_id")
+  enableSearch            Boolean       @default(false) @map("enable_search")
+  enableRss               Boolean       @default(false) @map("enable_rss")
+  showSidebar             Boolean       @default(true) @map("show_sidebar")
+  plan                    Plan          @default(FREE)
+  // Why the site is PREMIUM. Manual grant: UPDATE "Site" SET plan = 'PREMIUM', plan_source = 'MANUAL' WHERE id = ...
+  planSource              PlanSource?   @map("plan_source")
+  coveredByAccountPlan    Boolean       @default(false) @map("covered_by_account_plan") // unused since pricing v2; drop later
+  storageAllowanceBytes   BigInt?       @map("storage_allowance_bytes") // grandfathered storage limit override
+  storageWarningSentAt    DateTime?     @map("storage_warning_sent_at") // last over-limit email for this site
+  subscription            Subscription?
+  blobs                   Blob[]
+  publishes               Publish[]
+  links                   Link[]
+  tags                    Tag[]
+  annotations             Annotation[]
+  ownerCodes              SiteOwnerCode[]
+  members                 SiteMember[]
+  invites                 SiteInvite[]
+  /// Deprecated and unused: cleared in 20261205120000_clear_legacy_site_tree, to be dropped (flowershow-9pyw). Never select it.
+  tree                    Json?        
+  privacyMode             PrivacyMode   @default(PUBLIC) @map("privacy_mode")
+  accessPasswordHash      String?       @map("access_password_hash")
+  accessPasswordUpdatedAt DateTime?     @map("access_password_updated_at")
+  tokenVersion            Int           @default(0) @map("token_version")
+  syntaxMode              SyntaxMode    @default(auto) @map("syntax_mode")
+  showBuiltWithButton     Boolean       @default(true) @map("show_built_with_button")
+  showRawLink             Boolean       @default(false) @map("show_raw_link")
+  configJson              Json?         @default("{}") @map("config_json")
+  /// Bumped by a database trigger on every change to the site or its files. Part of every cache key.
+  contentVersion          Int           @default(0) @map("content_version")
+
+  // Anonymous/temporary site fields for claim flow
+  isTemporary             Boolean       @default(false) @map("is_temporary")
+  expiresAt               DateTime?     @map("expires_at")
+  anonymousOwnerId        String?       @map("anonymous_owner_id")
+  anonCreatorIpHash       String?       @map("anon_creator_ip_hash")
+
+  // Links to specific repo within the GitHub App installation
+  installationRepositoryId String?                       @map("installation_repository_id")
+  installationRepository   GitHubInstallationRepository? @relation(fields: [installationRepositoryId], references: [id])
+
+  @@unique([userId, projectName])
+  @@index([userId])
+  @@index([installationRepositoryId])
+  @@index([expiresAt])
+  @@index([anonymousOwnerId])
+  @@index([anonCreatorIpHash, createdAt])
+}
+
+model Blob {
+  id        String   @id @default(cuid())
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  siteId    String   @map("site_id")
+  path      String // Original file path
+  appPath   String?  @map("app_path") // URL slug
+  permalink String? // Obsidian permalink from frontmatter
+  size      Int
+  sha       String
+  metadata  Json?   
+  extension String? // File extension
+  width     Int? // Original image width in pixels
+  height    Int? // Original image height in pixels
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  outgoingLinks Link[] @relation("outgoingLinks")
+  incomingLinks Link[] @relation("incomingLinks")
+  tags          Tag[]
+
+  @@unique([siteId, path])
+  @@index([siteId])
+  @@index([siteId, permalink])
+}
+
+enum LinkType {
+  wikilink
+  embed
+  commonmark
+}
+
+model Link {
+  id           String   @id @default(cuid())
+  siteId       String   @map("site_id")
+  sourceBlobId String   @map("source_blob_id")
+  targetPath   String   @map("target_path")
+  targetBlobId String?  @map("target_blob_id")
+  linkType     LinkType @map("link_type")
+
+  site       Site  @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  sourceBlob Blob  @relation("outgoingLinks", fields: [sourceBlobId], references: [id], onDelete: Cascade)
+  targetBlob Blob? @relation("incomingLinks", fields: [targetBlobId], references: [id], onDelete: SetNull)
+
+  @@unique([sourceBlobId, targetPath])
+  @@index([siteId])
+  @@index([targetBlobId])
+}
+
+enum TagSource {
+  frontmatter
+  inline
+}
+
+// Obsidian-style tags extracted at publish time (frontmatter + inline body
+// `#tags`), the canonical store for /tags navigation, counts, and Bases.
+// Mirrors the Link table (ADR-0010). See ADR-0012. `tag` holds the display
+// casing; `identity` is the case-folded key (tagIdentity() in @flowershow/core)
+// so `#Book`/`#book` collapse to one row per blob and queries match by exact
+// equality on an indexed column instead of `ILIKE`.
+model Tag {
+  id       String    @id @default(cuid())
+  siteId   String    @map("site_id")
+  blobId   String    @map("blob_id")
+  tag      String
+  identity String
+  source   TagSource
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  blob Blob @relation(fields: [blobId], references: [id], onDelete: Cascade)
+
+  @@unique([blobId, identity])
+  @@index([siteId, identity])
+  @@index([blobId])
+}
+
+enum AnnotationStatus {
+  open
+  resolved
+}
+
+/// A note a visitor left on a passage of a published Markdown page (no account, no IP stored).
+model Annotation {
+  id          String           @id @default(cuid())
+  siteId      String           @map("site_id")
+  /// Blob path of the page, relative to the site root, e.g. "notes/draft.md"
+  path        String
+  /// W3C TextQuoteSelector
+  exact       String
+  prefix      String           @default("")
+  suffix      String           @default("")
+  /// W3C TextPositionSelector over the text of the page body (#mdxpage)
+  startOffset Int              @map("start_offset")
+  endOffset   Int              @map("end_offset")
+  /// Blob.sha of the page when the note was left ("page edited since note" when it differs)
+  blobSha     String           @map("blob_sha")
+  status      AnnotationStatus @default(open)
+  resolvedAt  DateTime?        @map("resolved_at")
+  /// Name given when resolving on the page (unverified); null = unknown or resolved by the owner in bulk
+  resolvedBy  String?          @map("resolved_by")
+  note        String
+  authorName  String?          @map("author_name")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  site    Site              @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  replies AnnotationReply[]
+
+  @@index([siteId, path])
+  @@index([siteId, status])
+}
+
+/// A flat reply under an annotation. Text only; no IP stored. byOwner = posted with owner auth.
+model AnnotationReply {
+  id           String   @id @default(cuid())
+  annotationId String   @map("annotation_id")
+  note         String
+  authorName   String?  @map("author_name")
+  byOwner      Boolean  @default(false) @map("by_owner")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  annotation Annotation @relation(fields: [annotationId], references: [id], onDelete: Cascade)
+
+  @@index([annotationId])
+}
+
+/// One-time code for the site-owner sign-in handshake (flowershow-1pr.15).
+/// Issued on the cloud host after checking the session and ownership, exchanged
+/// on the site host for a site-scoped owner cookie. Only a SHA-256 hash of the
+/// code is stored; the row is deleted when the code is used (single use).
+model SiteOwnerCode {
+  codeHash  String   @id @map("code_hash")
+  siteId    String   @map("site_id")
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+enum SiteMemberRole {
+  VIEWER
+  COMMENTER
+  EDITOR
+  ADMIN
+}
+
+/// An editor on a site. The owner is Site.userId and is never a row here.
+model SiteMember {
+  id        String         @id @default(cuid())
+  site      Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  siteId    String         @map("site_id")
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String         @map("user_id")
+  role      SiteMemberRole @default(VIEWER)
+  invitedBy String?        @map("invited_by")
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  @@unique([siteId, userId])
+  @@index([userId])
+}
+
+/// A pending invite to edit a site. Only a SHA-256 hash of the token is stored.
+model SiteInvite {
+  id        String         @id @default(cuid())
+  site      Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  siteId    String         @map("site_id")
+  email     String // lower-cased, trimmed
+  role      SiteMemberRole @default(VIEWER)
+  tokenHash String         @unique @map("token_hash")
+  invitedBy String         @map("invited_by")
+  expiresAt DateTime       @map("expires_at")
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  @@unique([siteId, email])
+  @@index([email])
+}
+
+enum PublishSource {
+  github_webhook
+  cli
+  obsidian_plugin
+  dashboard_upload
+  anonymous
+  mcp
+}
+
+
+enum PublishFileChangeType {
+  added
+  updated
+  deleted
+}
+
+enum PublishFileStatus {
+  uploading
+  success
+  error
+  canceled
+  expired
+}
+
+model Publish {
+  id                String        @id @default(cuid())
+  site              Site          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  siteId            String        @map("site_id")
+  source            PublishSource
+  startedAt         DateTime      @default(now()) @map("started_at")
+  completedAt       DateTime?     @map("completed_at")
+  gitCommitSha      String?       @map("git_commit_sha")
+  gitCommitMessage  String?       @map("git_commit_message")
+  legacy            Boolean       @default(false)
+  user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId            String?       @map("user_id")
+  files             PublishFile[]
+
+  @@index([siteId, startedAt(sort: Desc)])
+  @@index([userId])
+}
+
+model PublishFile {
+  id                    String                @id @default(cuid())
+  publish               Publish               @relation(fields: [publishId], references: [id], onDelete: Cascade)
+  publishId             String                @map("publish_id")
+  path                  String
+  changeType            PublishFileChangeType @map("change_type")
+  status                PublishFileStatus     @default(uploading)
+  error                 String?
+  presignedUrlExpiresAt DateTime?             @map("presigned_url_expires_at")
+
+  @@index([publishId, status])
+}
+
+enum Plan {
+  FREE
+  PREMIUM
+}
+
+enum PlanSource {
+  SITE
+  ACCOUNT
+  MANUAL
+}
+
+enum AccountPlan {
+  ULTRA
+  UNLIMITED
+}
+
+enum SubscriptionStatus {
+  active
+  canceled
+  past_due
+  incomplete
+  incomplete_expired
+  trialing
+  unpaid
+  paused
+}
+
+enum PrivacyMode {
+  PUBLIC
+  PASSWORD // single shared password
+  MEMBERS // only people invited to the site
+}
+
+enum SyntaxMode {
+  md
+  mdx
+  auto
+}
+
+enum TokenType {
+  CLI
+  PAT
+}
+
+// OAuth Device Flow for CLI authentication
+model DeviceCode {
+  id         String   @id @default(cuid())
+  deviceCode String   @unique @map("device_code")
+  userCode   String   @unique @map("user_code")
+  expiresAt  DateTime @map("expires_at")
+  interval   Int      @default(5) // polling interval in seconds
+
+  // After user authorizes
+  userId       String?   @map("user_id")
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorized   Boolean   @default(false)
+  authorizedAt DateTime? @map("authorized_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([deviceCode])
+  @@index([userCode])
+  @@index([expiresAt])
+}
+
+// CLI and PAT authentication tokens
+model AccessToken {
+  id     String    @id @default(cuid())
+  token  String    @unique // hashed token
+  name   String? // optional user-provided name
+  type   TokenType
+  userId String    @map("user_id")
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  lastUsedAt DateTime? @map("last_used_at")
+  expiresAt  DateTime? @map("expires_at") // optional expiration
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([token])
+}
+
+// GitHub App installation tracking
+// Many-to-many: Same installation can be linked to multiple users
+model GitHubInstallation {
+  id             String    @id @default(cuid())
+  installationId BigInt    @map("installation_id") // GitHub's installation ID
+  accountType    String    @map("account_type") // 'User' | 'Organization'
+  accountLogin   String    @map("account_login") // username or org name
+  accountId      BigInt    @map("account_id") // GitHub account ID
+  userId         String    @map("user_id")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  suspendedAt    DateTime? @map("suspended_at")
+  suspendedBy    String?   @map("suspended_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  repositories GitHubInstallationRepository[]
+
+  @@unique([installationId, userId]) // Composite unique: each user can link once
+  @@index([userId])
+  @@index([installationId])
+  @@index([accountId]) // For finding installations by GitHub account
+}
+
+// Repositories accessible through a GitHub App installation
+model GitHubInstallationRepository {
+  id                 String             @id @default(cuid())
+  installationId     String             @map("installation_id")
+  installation       GitHubInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  repositoryId       BigInt             @map("repository_id") // GitHub repo ID
+  repositoryName     String             @map("repository_name")
+  repositoryFullName String             @map("repository_full_name") // 'owner/repo'
+  isPrivate          Boolean            @default(false) @map("is_private")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  sites              Site[]
+
+  @@unique([installationId, repositoryId])
+  @@index([installationId])
+  @@index([repositoryFullName])
+  @@index([repositoryId])
+}
+
+// ─── MCP OAuth authorization server (flowershow-3fr) ───
+// See docs/plans/2026-10-18-mcp-oauth-design.md. Public clients only; every
+// secret (code, access token, refresh token) is stored as a SHA-256 hash.
+
+enum OAuthClientKind {
+  DCR // RFC 7591 dynamic client registration
+  CIMD // client ID metadata document (client_id is an https URL)
+}
+
+enum OAuthTokenKind {
+  ACCESS
+  REFRESH
+}
+
+model OAuthClient {
+  id                String          @id @default(cuid())
+  clientId          String          @unique @map("client_id") // generated for DCR, the URL for CIMD
+  kind              OAuthClientKind
+  name              String // self-declared by the client: never proof of identity
+  uri               String?
+  logoUri           String?         @map("logo_uri")
+  redirectUris      Json        @map("redirect_uris")
+  metadataFetchedAt DateTime?       @map("metadata_fetched_at") // CIMD cache (24h)
+  createdAt         DateTime        @default(now()) @map("created_at")
+  grants            OAuthGrant[]
+}
+
+// One per user x client authorization: the unit shown and revoked in the dashboard.
+model OAuthGrant {
+  id          String                   @id @default(cuid())
+  userId      String                   @map("user_id")
+  clientId    String                   @map("client_id") // OAuthClient.id (not the public client_id)
+  scope       String
+  resource    String // RFC 8707 audience: the MCP URL these tokens are valid for
+  redirectUri String                   @map("redirect_uri")
+  createdAt   DateTime                 @default(now()) @map("created_at")
+  lastUsedAt  DateTime?                @map("last_used_at")
+  revokedAt   DateTime?                @map("revoked_at")
+  user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client      OAuthClient              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  tokens      OAuthToken[]
+  codes       OAuthAuthorizationCode[]
+
+  @@index([userId])
+  @@index([clientId])
+}
+
+// Between /oauth/authorize and the consent page: the page gets only this id,
+// so it can't be fed edited parameters.
+model OAuthPendingRequest {
+  id        String   @id @default(cuid())
+  clientId  String   @map("client_id") // OAuthClient.id
+  params    Json
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+}
+
+model OAuthAuthorizationCode {
+  codeHash      String     @id @map("code_hash")
+  grantId       String     @map("grant_id")
+  codeChallenge String     @map("code_challenge")
+  redirectUri   String     @map("redirect_uri")
+  expiresAt     DateTime   @map("expires_at")
+  usedAt        DateTime?  @map("used_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  grant         OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@index([expiresAt])
+}
+
+model OAuthToken {
+  tokenHash String         @id @map("token_hash")
+  grantId   String         @map("grant_id")
+  kind      OAuthTokenKind
+  expiresAt DateTime       @map("expires_at")
+  usedAt    DateTime?      @map("used_at") // refresh rotation / reuse detection
+  scope     String? // set by a narrower-scope refresh; null = the grant's scope
+  createdAt DateTime       @default(now()) @map("created_at")
+  grant     OAuthGrant     @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@index([expiresAt])
+}
+
+// Fixed-window counters for the OAuth endpoints' per-IP rate limits. Durable
+// across serverless instances (the in-memory lib/rate-limit.ts is not).
+model OAuthRateLimit {
+  key       String   @id // "<bucket>:<ip hash>:<window start>"
+  count     Int      @default(0)
+  expiresAt DateTime @map("expires_at")
+
+  @@index([expiresAt])
+}

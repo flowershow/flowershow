@@ -10,6 +10,7 @@ node_modules/
 # build outputs
 dist/
 .next/
+.open-next/
 out/
 build/
 storybook-static/

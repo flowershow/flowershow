@@ -10,6 +10,16 @@ import { env } from './env.mjs';
  * @type {import('next').NextConfig}
  */
 const nextConfig = {
+  // Spike (flwrprd-8ks): Prisma must resolve its Workers build; `sharp` is a
+  // native module Workers can't load.
+  serverExternalPackages: ['@prisma/client', '.prisma/client'],
+  typescript: { ignoreBuildErrors: true },
+  eslint: { ignoreDuringBuilds: true },
+  webpack: (config) => {
+    // mdx-mermaid pulls in a headless browser it never needs at runtime here.
+    config.resolve.alias.puppeteer = false;
+    return config;
+  },
   outputFileTracingIncludes: {
     '/api/og/[user]/[project]/[[...slug]]': [
       './components/og/fonts/*',

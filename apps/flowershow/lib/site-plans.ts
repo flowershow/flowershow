@@ -158,7 +158,7 @@ export async function reconcileUserSitePlans(
     async (tx) => {
       // The user row always exists, unlike the account subscription (a
       // granted plan has none).
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}`;
       return reconcileLocked(tx, userId, removedDomains);
     },
     { timeout: 15_000 },

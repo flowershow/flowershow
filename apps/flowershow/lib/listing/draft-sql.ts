@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client';
 export function notDraftSql(
   column: '"metadata"' | 'b."metadata"' = '"metadata"',
 ): Prisma.Sql {
-  return Prisma.sql`lower(btrim(${Prisma.raw(column)}->>'draft', E' \\t\\r\\n')) IS DISTINCT FROM 'true'`;
+  return Prisma.sql`coalesce(lower(trim(${Prisma.raw(column)}->>'draft')), '') NOT IN ('true', '1')`;
 }
 
 /** Ids of a site's draft pages (few, usually none), for filtering rows that do not carry metadata. */

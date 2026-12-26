@@ -1,4 +1,4 @@
-import { unstable_cache } from 'next/cache';
+import { unstable_cache } from '@/lib/cf/versioned-cache';
 import { isListedRow, slotDate } from '@/lib/listing/items';
 import { fetchFolderRows, type ListingDb } from '@/lib/listing/query';
 import prisma from '@/server/db';

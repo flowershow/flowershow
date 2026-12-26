@@ -28,7 +28,7 @@ import {
 import PostHogClient from '@/lib/server-posthog';
 import prisma from '@/server/db';
 
-const VERCEL_DEPLOYMENT = !!env.VERCEL_URL;
+const VERCEL_DEPLOYMENT = true; // spike: always https
 
 // Per-email cooldown between magic-link emails, to prevent inbox spamming and
 // protect sender deliverability.
@@ -199,7 +199,7 @@ export const authOptions: NextAuthOptions = {
         // In production: .flowershow.app allows cookies across all subdomains
         // In development: .flowershow.local requires adding entries to /etc/hosts:
         //   127.0.0.1 flowershow.local cloud.flowershow.local my.flowershow.local
-        domain: VERCEL_DEPLOYMENT ? '.flowershow.app' : '.flowershow.local',
+        // Spike: host-only cookie (workers.dev).
         secure: VERCEL_DEPLOYMENT,
       },
     },

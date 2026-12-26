@@ -174,6 +174,8 @@ model Site {
   showBuiltWithButton     Boolean       @default(true) @map("show_built_with_button")
   showRawLink             Boolean       @default(false) @map("show_raw_link")
   configJson              Json?         @default("{}") @map("config_json") @db.JsonB
+  /// Bumped by a database trigger on every change to the site or its files. Part of every cache key.
+  contentVersion          Int           @default(0) @map("content_version")
 
   // Anonymous/temporary site fields for claim flow
   isTemporary             Boolean       @default(false) @map("is_temporary")

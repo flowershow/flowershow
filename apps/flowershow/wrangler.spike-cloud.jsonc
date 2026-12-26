@@ -1,0 +1,9 @@
+{
+  // Spike flwrprd-8ks: dashboard hostname for the test Worker.
+  "name": "flowershow-cf-spike-cloud",
+  "account_id": "83025b28472d6aa2bf5ae59f3724aa78",
+  "main": "spike/front.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "services": [{ "binding": "APP", "service": "flowershow-cf-spike" }]
+}

@@ -1,5 +1,5 @@
 import { MARKDOWN_LIKE_EXTENSIONS } from '@flowershow/core';
-import { unstable_cache } from 'next/cache';
+import { unstable_cache } from '@/lib/cf/versioned-cache';
 import prisma from '@/server/db';
 import {
   canonicalGroupKeys,
