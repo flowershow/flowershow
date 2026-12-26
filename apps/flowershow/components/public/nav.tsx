@@ -31,7 +31,7 @@ import {
   type SocialLink,
 } from '@/components/types';
 import type { Node } from '@/lib/build-site-tree';
-import { isDir } from '@/lib/build-site-tree';
+import { isDir, isUnderDir } from '@/lib/build-site-tree';
 import { isEmoji } from '@/lib/is-emoji';
 import ThemeSwitch from './theme-switch';
 
@@ -443,7 +443,6 @@ function TreeView({
 }) {
   const currentPath = usePathname();
   const isCurrent = (path: string) => currentPath === path;
-  const isCurrentParent = (path: string) => currentPath?.startsWith(path);
 
   return (
     <ul
@@ -454,7 +453,7 @@ function TreeView({
       {items.map((item) => (
         <li className="mobile-nav-tree-item" key={item.label}>
           {isDir(item) ? (
-            <Disclosure defaultOpen={isCurrentParent(item.urlPath)}>
+            <Disclosure defaultOpen={isUnderDir(currentPath, item.urlPath)}>
               {({ open }) => (
                 <>
                   <DisclosureButton

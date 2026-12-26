@@ -518,6 +518,73 @@ describe('folder notes (Obsidian `x.md` beside `x/`)', () => {
   });
 });
 
+describe('folder note in another case (`blog.md` beside `Blog/`)', () => {
+  const page = (path: string, title: string) => ({
+    path,
+    appPath: `/${path.replace(/(\/README)?\.md$/, '')}`,
+    metadata: { title },
+  });
+  const build = (...pages: ReturnType<typeof page>[]) =>
+    buildSiteTree(pages as any[]).children as any[];
+
+  it("is the folder's page, at the note's own URL", () => {
+    const tree = build(
+      page('blog.md', 'My blog'),
+      page('Blog/first.md', 'First'),
+    );
+    expect(tree).toMatchObject([
+      { kind: 'dir', path: 'Blog', label: 'My blog', urlPath: '/blog' },
+    ]);
+    expect(tree[0].children.map((n: any) => n.path)).toEqual([
+      'blog.md',
+      'Blog/first.md',
+    ]);
+    expect(
+      pageHeaderBreadcrumbs({
+        tree,
+        pagePath: 'Blog/first.md',
+        title: 'First',
+      }),
+    ).toEqual([
+      { label: 'My blog', href: '/blog' },
+      { label: 'First', href: null },
+    ]);
+  });
+
+  it('goes to the folder in its own case when there is one', () => {
+    const tree = build(
+      page('blog.md', 'My blog'),
+      page('Blog/first.md', 'First'),
+      page('blog/second.md', 'Second'),
+    );
+    const urls = tree.map((n) => [n.path, n.urlPath, n.children.length]);
+    expect(urls.sort()).toEqual([
+      ['Blog', '/Blog', 1],
+      ['blog', '/blog', 2],
+    ]);
+  });
+
+  it('stays beside a folder that has its own page', () => {
+    const readme = build(
+      page('blog.md', 'My blog'),
+      page('Blog/README.md', 'Index'),
+    );
+    expect(readme.map((n) => [n.path, n.urlPath])).toEqual([
+      ['Blog', '/Blog'],
+      ['blog.md', '/blog'],
+    ]);
+    const note = build(
+      page('blog.md', 'My blog'),
+      page('Blog.md', 'Exact'),
+      page('Blog/first.md', 'First'),
+    );
+    expect(note.map((n) => [n.path, n.urlPath])).toEqual([
+      ['Blog', '/Blog'],
+      ['blog.md', '/blog'],
+    ]);
+  });
+});
+
 describe('folder labels', () => {
   const dirs = (tree: SiteTree) =>
     tree.children.filter((n) => n.kind === 'dir').map((n) => n.label);

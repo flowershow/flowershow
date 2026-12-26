@@ -18,7 +18,7 @@ export interface DirNode<M = Meta> {
   label: string;
   name: string; // dir name (e.g. "guide", "quickstart")
   path: string; // full repo dir path (e.g. "guide/quickstart")
-  urlPath: string; // full URL path (e.g. "guide/quickstart")
+  urlPath: string; // full URL path (e.g. "guide/quickstart"), or its folder note's
   children: Array<Node<M>>;
 }
 
@@ -35,6 +35,10 @@ export type SiteTree<M = Meta> = RootNode<M>;
 
 export const isDir = <M>(n: Node<M>): n is DirNode<M> => n.kind === 'dir';
 export const isFile = <M>(n: Node<M>): n is FileNode<M> => n.kind === 'file';
+
+/** Whether a page is in a folder, whose URL may be its note's, in another case. */
+export const isUnderDir = (pageUrl: string | null, dirUrl: string) =>
+  !!pageUrl?.toLowerCase().startsWith(dirUrl.toLowerCase());
 
 export type SiteTreeSortOrder = 'path' | 'title';
 type Grouping = 'dirs-first' | 'files-first' | 'none';
@@ -126,6 +130,8 @@ export function buildSiteTree(
 /**
  * An Obsidian folder note (`x.md` beside `x/`) is served at the folder's URL,
  * so it is the folder's page, like an index/README: move it into the folder.
+ * A note in another case (`blog.md` beside `Blog/`) is served at its own URL:
+ * a folder without a page takes that note, and its URL.
  */
 function moveFolderNotesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
   const dirs = parent.children.filter(isDir);
@@ -133,6 +139,19 @@ function moveFolderNotesInPlace<M>(parent: RootNode<M> | DirNode<M>) {
     const dir = isFile(n) && dirs.find((d) => d.urlPath === n.urlPath);
     if (dir) dir.children.push(n);
     return !dir;
+  });
+  parent.children = parent.children.filter((n) => {
+    const dir =
+      isFile(n) &&
+      dirs.find(
+        (d) =>
+          d.urlPath.toLowerCase() === n.urlPath.toLowerCase() &&
+          !d.children.some((c) => isFile(c) && c.urlPath === d.urlPath),
+      );
+    if (!dir) return true;
+    dir.children.push(n);
+    dir.urlPath = n.urlPath;
+    return false;
   });
   for (const dir of dirs) moveFolderNotesInPlace(dir);
 }

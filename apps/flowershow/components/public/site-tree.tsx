@@ -8,7 +8,7 @@ import clsx from 'clsx';
 import { ChevronRightIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { isDir, isFile, type Node } from '@/lib/build-site-tree';
+import { isDir, isFile, isUnderDir, type Node } from '@/lib/build-site-tree';
 
 function dirHasIndexPage(node: Node): boolean {
   return (
@@ -21,14 +21,13 @@ function TreeView({ items, level = 0 }: { items: Node[]; level?: number }) {
   const currentPath = usePathname();
   const isCurrent = (path: string) =>
     currentPath === path || currentPath === `${path}/`;
-  const isCurrentParent = (path: string) => currentPath?.startsWith(path);
 
   return (
     <ul className={clsx(level ? 'site-tree-item-children' : 'site-tree')}>
       {items.map((item) => (
         <li key={item.path} className="site-tree-item">
           {isDir(item) ? (
-            <Disclosure defaultOpen={isCurrentParent(item.urlPath)}>
+            <Disclosure defaultOpen={isUnderDir(currentPath, item.urlPath)}>
               {({ open }) => (
                 <>
                   {dirHasIndexPage(item) ? (
