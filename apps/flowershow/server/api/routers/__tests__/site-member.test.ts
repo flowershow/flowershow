@@ -1074,6 +1074,8 @@ describe('SiteInviteEmail', () => {
     expect(html).toContain('Accept invite');
     expect(html).toContain('14 days');
     expect(html).toContain('to edit a site');
+    expect(html).toContain('You can publish your own site too, free.');
+    expect(html).toContain('href="https://flowershow.app"');
   });
 
   it('says "help run" for an admin invite', async () => {

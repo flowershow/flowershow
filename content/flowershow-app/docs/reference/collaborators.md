@@ -29,7 +29,7 @@ Open the link in the email and sign in with the address the invite was sent to. 
 
 You can also skip the link: go to the site, click **Sign in or sign up** and sign in with the invited address. Viewers and commenters click **Continue**, which accepts the invite. Editors and admins see "You'll join … as an editor" and click **Accept and continue**.
 
-Signing in creates a free Flowershow account if you don't have one. If you only came to read, that's all it's for: you don't have to publish anything, and we don't send you emails about publishing.
+Signing in creates a free Flowershow account if you don't have one. If you only came to read, that's all it's for: you don't have to publish anything, and you don't join our mailing list. If you'd like a site of your own later, create one from your dashboard with the same account.
 
 Your account's email must match the invite and be verified. If you're signed in as someone else, or your address isn't verified yet, the page shows a **Sign in with** button for the invited address, which emails you a sign-in link. You can't accept as a different account, so a forwarded invite gives nobody else access. If you already use Flowershow with a different email, ask the owner to invite that email instead. Signing in with an address that has no account creates a new, separate account, and the site is shared with that one.
 

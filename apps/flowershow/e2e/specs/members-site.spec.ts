@@ -344,6 +344,36 @@ test.describe('viewer', () => {
     await expect(comment).toHaveAttribute('title', 'Ask for commenter access');
   });
 
+  test('sees the shared site on the dashboard, and that they can publish too', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(CLOUD);
+    await expect(
+      page.getByRole('heading', { name: 'Shared with me' }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('You can publish your own site too'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Create your first site' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Create a new site' }),
+    ).toBeVisible();
+  });
+
+  test('someone with a site of their own is not told they can publish', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, TEST_USER);
+    await page.goto(CLOUD);
+    await expect(page.getByRole('button', { name: 'New Site' })).toBeVisible();
+    await expect(
+      page.getByText('You can publish your own site too'),
+    ).toHaveCount(0);
+  });
+
   test('is locked out on the next request after removal', async ({
     page,
     context,
