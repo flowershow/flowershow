@@ -104,6 +104,6 @@ Anyone who can comment can resolve or reopen a comment on the page (see [Replyin
 
 - Annotations are visible to everyone who can open the page. On a [[password-protection|password-protected site]], only people with the password can see or add them. On a [[private-sites|private site]], only invited people can see them, and viewers can't add them.
 - Turning annotations off hides them from visitors; it doesn't delete them. Deleting the site deletes them.
-- Flowershow doesn't store reviewers' IP addresses. The name is whatever the reviewer typed and isn't verified.
+- Flowershow doesn't store reviewers' IP addresses. The name is whatever the reviewer typed and isn't verified, except on a private site, where it's the name on their account.
 - Notes are up to 2,000 characters and names up to 60. A quote is up to 1,000 characters; longer selections are shortened, and the reviewer is told before typing. Replies are up to 2,000 characters, with up to 100 replies per comment. A page holds up to 500 annotations and a site up to 2,000. These are caps, not rate limiting.
 - There are no notifications yet. Check the page, the dashboard or `fl annotations pull`.
