@@ -796,15 +796,16 @@ export function extractTags(body, metadata) {
 }
 
 export async function syncTags(sql, siteId, blobId, tags) {
-  // Fold each tag to its case-insensitive identity: the DB's (blob_id, identity)
-  // unique key enforces that `#Book`/`#book` are one row per blob. `tags` is
-  // already deduped by identity upstream (mergePageTags), so identities here are
-  // distinct — `tag` carries the display casing.
-  const rows = tags.map((t) => ({
+  // One row per case-insensitive identity, as the DB's (blob_id, identity) unique
+  // key requires. `tag` carries the display casing. The caller has deduped most
+  // of them, but `##a` and `a` only meet here; the last one wins.
+  const byIdentity = new Map(
+    tags.map((t) => [tagIdentity(t.tag), { tag: t.tag, source: t.source }]),
+  );
+  const rows = [...byIdentity].map(([identity, t]) => ({
     id: generateId(),
-    tag: t.tag,
-    identity: tagIdentity(t.tag),
-    source: t.source,
+    identity,
+    ...t,
   }));
 
   // One statement, so it is all-or-nothing without a transaction. A transaction

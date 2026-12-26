@@ -507,6 +507,18 @@ test("syncTags - clearing all tags deletes the blob's existing rows", async () =
   expect(sql.rows().filter((r) => r.blob_id === 'b1')).toEqual([]);
 });
 
+test('syncTags - sends one row per identity, or Postgres rejects them all', async () => {
+  let sent;
+  const sql = async (_strings, json) => {
+    sent = JSON.parse(json);
+  };
+  await syncTags(sql, 's1', 'b1', [
+    { tag: '#a', source: 'frontmatter' },
+    { tag: 'a', source: 'inline' },
+  ]);
+  expect(sent.map((r) => [r.identity, r.tag])).toEqual([['a', 'a']]);
+});
+
 test('syncTags - uses one statement, however many tags', async () => {
   const sql = createMockTagSql([]);
   await syncTags(
