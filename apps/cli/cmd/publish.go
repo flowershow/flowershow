@@ -182,6 +182,15 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		}
 	}
 
+	// Checked before anything changes, here or on the server.
+	var siteCfg *siteconfig.Config
+	if isFolderMode {
+		var err error
+		if siteCfg, err = siteconfig.Read(folderPath); err != nil {
+			return fail(err.Error())
+		}
+	}
+
 	// Read local config (folder mode only)
 	var localCfg *localconfig.Config
 	if isFolderMode {
@@ -247,7 +256,7 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
 	if isFolderMode {
-		discovered = siteconfig.ApplyVisibility(discovered, folderPath)
+		discovered = siteconfig.ApplyVisibility(discovered, siteCfg)
 	}
 
 	if err := files.ValidateFiles(discovered); err != nil {

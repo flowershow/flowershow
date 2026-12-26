@@ -1,5 +1,5 @@
 import { MARKDOWN_LIKE_EXTENSIONS } from '@flowershow/core';
-import { unstable_cache } from 'next/cache';
+import { siteCache } from '@/lib/site-cache';
 import prisma from '@/server/db';
 import {
   canonicalGroupKeys,
@@ -93,33 +93,17 @@ export async function queryListingIndex(
     group: spec.group,
     today: usesToday ? today : null,
   });
-  return unstable_cache(
-    async (sid: string, keyJson: string) => {
-      const k = JSON.parse(keyJson) as {
-        from: string;
-        where: [string, string[]][];
-        sort: ListingSpec['sort'];
-        date: string | null;
-        image: string | null;
-        group: ListingSpec['group'];
-      };
-      const s = {
-        from: k.from,
-        where: Object.fromEntries(k.where),
-        sort: k.sort,
-        group: k.group,
-        fields: { ...spec.fields, date: k.date, image: k.image },
-      };
+  return siteCache(
+    async () => {
       const rows = await fetchFolderRows(db, {
-        siteId: sid,
-        folder: k.from,
-        withTags: 'tags' in s.where,
+        siteId,
+        folder: spec.from,
+        withTags: 'tags' in spec.where,
       });
-      return buildIndex(selectListingRows(rows, s, today), s);
+      return buildIndex(selectListingRows(rows, spec, today), spec);
     },
-    ['listing-index'],
-    { revalidate: 60, tags: [siteId] },
-  )(siteId, key);
+    { siteId, name: 'listing-index', deps: [key] },
+  );
 }
 
 export async function fetchRowsByIds(

@@ -447,6 +447,10 @@ The site name defaults to the folder or file name. If you already have a site wi
 - Check the site name with `fl list`
 - Specify the correct site name with `--name`
 
+### "Nothing was published. Fix the file and run the command again"
+
+The folder's `config.json` has a mistake (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths). `fl` stops before it sends anything, because without the file's rules it would publish files they exclude. Fix the file and run the command again; pages it excludes that are on the site are then removed. `config.json` counts only when you publish one folder: `fl <folder>`, not single files or several paths.
+
 ### Files not confirmed as published
 
 Files are processed after they are uploaded, and one that fails is retried for about 2.5 minutes. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. They are uploaded and may still appear: check your site in a few minutes, and publish again if a page is missing. Stopping `fl` while it waits doesn't stop the publish.

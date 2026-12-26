@@ -21,6 +21,9 @@ import { sendTransactionalEmail } from '@/lib/transactional-email';
 import prisma from '@/server/db';
 import { handleAccountEvent } from './account';
 
+// Releasing a custom domain can wait for a change in progress (lib/custom-domain.ts).
+export const maxDuration = 60;
+
 // Email ownership: payment-failure emails are sent by Stripe itself.
 // We therefore do NOT handle `invoice.payment_failed` here.
 // Flowershow only sends emails Stripe does not: annual renewal reminders

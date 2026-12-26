@@ -1,5 +1,5 @@
 import { matchLinkTarget } from '@flowershow/core';
-import { unstable_cache } from 'next/cache';
+import { siteCache } from '@/lib/site-cache';
 import { resolveContentLink } from '@/lib/resolve-link';
 import prisma from '@/server/db';
 import { ensureLeadingSlash, extractWikiLinkTarget } from '@/lib/utils';
@@ -170,11 +170,10 @@ export async function cachedResolveAuthors(
   db: ListingDb = prisma as unknown as ListingDb,
 ): Promise<ResolvedAuthor[]> {
   const unique = [...new Set(args.handles.map(clean).filter(Boolean))].sort();
-  const rows = await unstable_cache(
-    async (siteId: string, handlesJson: string) =>
-      fetchAuthorRows(db, siteId, JSON.parse(handlesJson) as string[]),
-    ['listing-author-rows'],
-    { revalidate: 60, tags: [args.siteId] },
-  )(args.siteId, JSON.stringify(unique));
+  const rows = await siteCache(() => fetchAuthorRows(db, args.siteId, unique), {
+    siteId: args.siteId,
+    name: 'listing-author-rows',
+    deps: [unique],
+  });
   return toResolvedAuthors(args.handles, rows, args.siteHostname, args.files);
 }

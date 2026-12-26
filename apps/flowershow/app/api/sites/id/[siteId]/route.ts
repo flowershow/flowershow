@@ -23,6 +23,9 @@ import { endPreviews } from '@/lib/pr-previews/end-previews';
 import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
 
+// Releasing a custom domain can wait for a change in progress (lib/custom-domain.ts).
+export const maxDuration = 60;
+
 /**
  * GET /api/sites/id/:siteId
  * Get details for a specific site
