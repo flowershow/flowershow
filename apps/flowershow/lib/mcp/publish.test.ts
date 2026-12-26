@@ -93,9 +93,11 @@ describe('publish (anonymous)', () => {
       'text/html',
       'pub-1',
     );
-    expect(deps.status).toHaveBeenCalledWith('site-1', {
-      claimToken: 'fs_claim_new',
-    });
+    expect(deps.status).toHaveBeenCalledWith(
+      'site-1',
+      { claimToken: 'fs_claim_new' },
+      'pub-1',
+    );
     expect(res).toMatchObject({
       liveUrl: ANON.liveUrl,
       siteId: 'site-1',
@@ -226,6 +228,48 @@ describe('publish (anonymous)', () => {
     });
     const res = await publish({ files: [html] }, { kind: 'anon' }, deps);
     expect(res.message).toContain('index.md: bad frontmatter');
+  });
+
+  it.each(['complete', 'error'])(
+    'names files that another publish overtook (%s)',
+    async (status) => {
+      deps = makeDeps({
+        status: vi.fn().mockResolvedValue({
+          status,
+          blobs: [
+            { path: 'a.md', status: 'canceled', error: null },
+            { path: 'b.md', status: 'success', error: null },
+          ],
+        }),
+      });
+      const res = await publish({ files: [html] }, { kind: 'anon' }, deps);
+      expect(res.message).toMatch(
+        /Not confirmed, .*another publish.*: a\.md$/m,
+      );
+      expect(res.message).not.toContain('b.md');
+    },
+  );
+
+  it("doesn't report another publish when nothing changed", async () => {
+    deps = makeDeps({
+      sync: vi.fn().mockResolvedValue({
+        toUpload: [],
+        toUpdate: [],
+        deleted: [],
+        unchanged: ['index.html'],
+        summary: { toUpload: 0, toUpdate: 0, deleted: 0, unchanged: 1 },
+      }),
+      status: vi.fn().mockResolvedValue({
+        status: 'error',
+        blobs: [{ path: 'other.md', status: 'error', error: 'bad' }],
+      }),
+    });
+    const res = await publish(
+      { files: [html], siteId: 'site-u' },
+      { kind: 'user', userId: 'u1' },
+      deps,
+    );
+    expect(res.message).not.toMatch(/other\.md|still processing/);
   });
 });
 
@@ -484,7 +528,11 @@ describe('publish (signed in)', () => {
       { userId: 'u1' },
       MERGE,
     );
-    expect(deps.status).toHaveBeenCalledWith('site-u', { userId: 'u1' });
+    expect(deps.status).toHaveBeenCalledWith(
+      'site-u',
+      { userId: 'u1' },
+      'pub-1',
+    );
     expect(res.liveUrl).toBe('https://notes-alice.flowershow.me');
     expect(res.claimUrl).toBeUndefined();
     expect(res.message).toMatch(/siteId site-u/);
