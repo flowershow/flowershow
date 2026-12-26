@@ -260,6 +260,23 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
       expect(body.excluded).toEqual(['page.md']);
     });
 
+    it('does not empty a site when config.json changes and every page moved', async () => {
+      withSettings({ contentInclude: ['*.md'] });
+      onSite(file('config.json', 'old'), file('old.md'));
+      const { status } = await sync([file('config.json'), file('new/old.md')]);
+      expect(status).toBe(400);
+      expect(deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('uses the settings when config.json is removed while still uploading', async () => {
+      vi.mocked(prisma.publishFile.findFirst).mockResolvedValue({
+        id: 'pf',
+      } as any);
+      onSite(page, draft);
+      const { body } = await sync([page, draft]);
+      expect(body.deleted).toEqual(['drafts/a.md']);
+    });
+
     it('changes nothing when the published config.json cannot be read', async () => {
       vi.mocked(fetchFile).mockRejectedValue(new Error('storage down'));
       const config = file('config.json');

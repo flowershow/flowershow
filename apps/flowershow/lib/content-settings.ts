@@ -48,8 +48,9 @@ export async function applyContentSettings<
   }
 
   const sent = files.find((f) => f.path === CONFIG_PATH);
+  const configRemoved = !sent && (replacing || deleting.includes(CONFIG_PATH));
   let configChanged = !!sent && published.get(CONFIG_PATH)?.sha !== sent.sha;
-  if (!configChanged) {
+  if (!configChanged && !configRemoved) {
     const uploading = await prisma.publishFile.findFirst({
       where: {
         publish: { siteId, completedAt: null },
@@ -60,7 +61,6 @@ export async function applyContentSettings<
     });
     configChanged = !!uploading;
   }
-  const configRemoved = !sent && (replacing || deleting.includes(CONFIG_PATH));
   if (!configChanged && !configRemoved) {
     const fileRules = await readStoredRules(siteId);
     includes = fileRules.contentInclude ? [] : includes;
@@ -80,13 +80,18 @@ export async function applyContentSettings<
     }
   }
 
+  // A new site's config.json goes through on its own: its rules may well allow
+  // the rest.
+  const isFirstPublish =
+    configChanged &&
+    [...published.keys()].every((path) => ALWAYS_PUBLISHED.has(path));
   // Say so when nothing is left to publish, and never empty a site over a
   // setting that matches nothing (or everything).
   if (
     excluded.length > 0 &&
     (kept.length === 0 ||
       (replacing &&
-        !configChanged &&
+        !isFirstPublish &&
         kept.every((file) => ALWAYS_PUBLISHED.has(file.path))))
   ) {
     return {
