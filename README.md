@@ -20,7 +20,17 @@ Flowershow is a product of [Datopian](https://datopian.com) - dedicated to democ
 
 Just login in the website and you can publish in seconds by drag and drop, from Obsidian (plugin), from Github and more.
 
-### Command line (for AI)
+### With an AI agent (recommended)
+
+The recommended way to set up Flowershow with an AI agent (Claude Code, Codex, Cursor) is the Flowershow skill: one file with the complete steps to install, publish, configure and connect a domain. The agent can read it and follow it straight away:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```
+
+Installing the skill is optional: see https://flowershow.app/docs/agents. That page also covers Claude and ChatGPT chats.
+
+### Command line
 
 The CLI is a single binary called `fl`.
 
@@ -37,8 +47,6 @@ fl ./my-notes
 ```
 
 Windows: download `fl_windows_amd64.zip` from the [latest release](https://github.com/flowershow/flowershow/releases/latest) and put `fl.exe` on your `PATH`. Full details: [CLI reference](https://flowershow.app/docs/reference/cli).
-
-**Using an AI agent** (Claude Code, Codex, Cursor)? Have it read the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md), one file that covers installing `fl`, publishing, configuration and custom domains. For Claude and ChatGPT chats, see https://flowershow.app/docs/agents.
 
 ---
 ---

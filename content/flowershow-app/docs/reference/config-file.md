@@ -10,6 +10,21 @@ description: Reference for all available options in the config.json site configu
 > [!important]
 > `config.json` values always win over dashboard settings.
 
+Every option is optional, and a site works without this file. A typical starter, with a name and two navbar links:
+
+```json
+{
+  "siteName": "My Site",
+  "description": "What this site is about",
+  "nav": {
+    "links": [
+      { "name": "Guide", "href": "/guide" },
+      { "name": "About", "href": "/about" }
+    ]
+  }
+}
+```
+
 ## File location
 
 Place `config.json` in the root of your published content folder. For most users that means the root of the repository. If you publish only a subfolder of your vault or repo, place the file inside that subfolder.

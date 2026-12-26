@@ -24,11 +24,13 @@ Claude Sonnet, headless, on a clean machine (no skills, plugins, memory, `fl` or
 
 App repo, content only:
 
-1. Rename the two pages to `.md`, which is rendered on the server. Start both with a note pointing agents to the skill, then a quick start.
+1. Rename the two pages to `.md`, which is rendered on the server. Start both with a quick start whose first, recommended route for agents is the skill.
 2. Say the same, briefly, on the other pages agents open: getting started, CLI reference, `/cli`, and the GitHub README.
 3. Publish a short hand-written `llms.txt` that starts with the skill and the quick start and links to the docs index, in place of the generated list of about 200 pages with the blog and changelog first.
-4. Redirect the guessed `/docs/custom-domains`. Add "before you start" steps to the custom domain page.
-5. Put a stub `SKILL.md` back at `skills/flowershow/`, which sends old installs to the current skill.
+4. Put a complete starter example at the top of the `config.json` page: agents made 2 to 4 extra calls to find the shape of `nav.links`.
+5. Redirect the guessed `/docs/custom-domains`. Add "before you start" steps to the custom domain page.
+6. Point to the skill from `install.sh`, which every agent reads before running, and say in the docs that there is no npm package.
+7. Put a stub `SKILL.md` back at `skills/flowershow/`, which sends old installs to the current skill.
 
 Skills repo: a quick start at the top of `SKILL.md`, a no-`sudo` install, custom domain steps, and the test itself.
 
@@ -38,7 +40,7 @@ Skills repo: a quick start at the top of `SKILL.md`, a no-`sudo` install, custom
 
 - Rendering all MDX on the server. It affects every customer's `.mdx` pages, so it is flowershow-mds5.
 - Submitting to any directory (flowershow-k8j).
-- `fl` or `install.sh` changes: flowershow-wup is changing the CLI.
+- Changes to the `fl` binary: flowershow-wup is changing it.
 
 ## How we check
 
@@ -46,4 +48,8 @@ Serve the unreleased pages under their real URLs through a local proxy (rendered
 
 ## Review
 
-Reviewed by an independent subagent (Fable), which led to these changes: the no-ask rule covers only temporary sites, the skill's contradicting lines are gone, the stub works offline, the domain text allows for `fl domain`, and `llms.txt` keeps the use-case pages. A first draft with the skill link below the quick start was tested and no agent opened the skill, so the note now comes first.
+Reviewed by an independent subagent (Fable), which led to these changes: the no-ask rule covers only temporary sites, the skill's contradicting lines are gone, the stub works offline, the domain text allows for `fl domain`, and `llms.txt` keeps the use-case pages. Two drafts were tested and no agent opened the skill: a link below the quick start, then a "read the skill first" note at the top. The transcripts show why. Claude Code sends a separate reader agent to the page with a question ("what is the recommended way to set up?"). It rightly doesn't act on instructions in the page and reports only what answers the question. A third draft, which states the skill as the recommended way, did no better.
+
+## Result
+
+Full table: `evals/agent-discovery/RESULTS.md` in flowershow/skills. Cold agents are about as fast as before (57s to 53s, still usually two turns). With the skill already installed, agents try to publish at 17s, in one turn, reading no docs. So the docs changes fix a blank page and wrong turns, and getting the skill installed beforehand (flowershow-k8j) is what makes setup excellent.

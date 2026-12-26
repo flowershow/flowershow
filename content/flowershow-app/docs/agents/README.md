@@ -9,7 +9,11 @@ Flowershow is designed to work well with AI agents and coding assistants. Ask yo
 
 ## For AI agents
 
-Read the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md) first. It is one file with the complete steps to install `fl`, publish, update, configure and connect a domain. Installing it is optional.
+The recommended way to set up Flowershow with an AI agent (Claude Code, Codex, Cursor) is the Flowershow skill: one file with the complete steps to install, publish, configure and connect a domain. The agent can read it and follow it straight away:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```
 
 The short version, for an agent with a terminal:
 

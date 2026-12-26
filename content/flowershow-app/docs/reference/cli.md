@@ -3,9 +3,6 @@ title: Flowershow CLI
 description: Install and use fl, the Flowershow CLI, to publish your notes from the terminal. A single binary, no Node.js or npm needed.
 ---
 
-> [!tip] AI agents: read the skill first
-> The [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md) is one file with the complete steps to set up, publish, configure and connect a domain. Read it before these pages, so you don't have to piece the steps together.
-
 Just want to try it? [Publish in two lines](/cli).
 
 The Flowershow CLI allows you to publish your Markdown files and folders to Flowershow directly from your terminal.
@@ -34,7 +31,7 @@ Check it worked:
 fl --version
 ```
 
-**Using an AI agent?** Install the [Flowershow skill](/docs/agents/skills) and your agent can install and run `fl` for you. See [Supported agents](/docs/agents/supported-agents).
+**Using an AI agent?** The recommended way is the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md): one file with the complete steps to install `fl`, publish and configure. [Install it](/docs/agents/skills), or have the agent read it and follow it. See [Supported agents](/docs/agents/supported-agents).
 
 ### Manual installation
 

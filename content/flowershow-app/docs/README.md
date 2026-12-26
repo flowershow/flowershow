@@ -3,12 +3,21 @@ title: Flowershow Docs
 description: Turn a folder of Markdown or HTML into a website. Quick start, guides and reference for people and AI agents.
 ---
 
-> [!tip] AI agents: read the skill first
-> The [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md) is one file with the complete steps to set up, publish, configure and connect a domain. Read it before these pages, so you don't have to piece the steps together.
-
 Flowershow turns a folder of Markdown or HTML into a website: docs, blogs, knowledge bases, landing pages. There is no build step and no project to set up. Publish from the terminal, GitHub, Obsidian or your AI.
 
 ## Quick start
+
+### With an AI agent (recommended)
+
+The recommended way to set up Flowershow with an AI agent (Claude Code, Codex, Cursor) is the Flowershow skill: one file with the complete steps to install, publish, configure and connect a domain. The agent can read it and follow it straight away:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```
+
+Or [install the skill](/docs/agents/skills) to keep it.
+
+### By hand
 
 ```bash
 # Install fl without sudo (macOS / Linux)
@@ -22,6 +31,8 @@ fl --anon --yes ./my-folder
 fl login
 fl --yes ./my-folder
 ```
+
+`fl` is a single binary. There is no npm package: `@flowershow/publish` and `flowershow` on npm are the old CLI and are deprecated.
 
 A folder needs only a `README.md` (or `index.md`) as its home page. Pages, folders and the sidebar follow your files, so a docs site needs no config. Run the same command again to update the site.
 

@@ -1,4 +1,9 @@
 #!/usr/bin/env sh
+# Installs fl, the Flowershow CLI: https://flowershow.app/docs/reference/cli
+#
+# Using an AI agent? The Flowershow skill is one file with the steps to set up a
+# starter site, publish it, configure it and connect a domain:
+#   curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
 set -e
 
 REPO="flowershow/flowershow"
@@ -119,3 +124,5 @@ case ":$PATH:" in
 esac
 echo "Try it without an account: fl --anon ./my-folder"
 echo "Or run 'fl login' to publish to your account."
+echo "Using an AI agent? Steps for setup, publishing, config and domains:"
+echo "  curl -fsSL https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md"
