@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AccountDeletedEmail } from '@/emails/account-deleted';
 import { isLiveSiteStatus } from '@/lib/account-plans';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
+import { deleteRow } from '@/lib/delete-row';
 import {
   deleteSiteContent,
   finishSiteDeletion,
@@ -364,9 +365,7 @@ export const userRouter = createTRPCRouter({
           select: { id: true, customDomain: true },
         });
         // Delete user (cascades to all relations per schema)
-        await ctx.db.user.delete({
-          where: { id: userId },
-        });
+        await deleteRow(() => ctx.db.user.delete({ where: { id: userId } }));
       } catch (err) {
         console.error(`Deleting account ${userId} failed`, err);
         posthog.captureException(err, 'system', {

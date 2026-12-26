@@ -18,6 +18,7 @@ fl domain set docs.example.com --name my-site
 - `fl domain set` connects a domain to a Premium site and prints the exact DNS records to add.
 - `fl domain status` checks it on the spot and tells you what is still missing.
 - `fl domain remove` takes it off again.
+- `fl upgrade` gives you a payment link for Premium or an account plan. Nothing is charged until you confirm on Stripe's page.
 - Add `--json` for scripts and agents, or call the API directly.
 
 You need `fl` 2.13.0 or later. More: [[publish-github-repo|Publishing a GitHub repo]] and [[custom-domain|Custom domain]].

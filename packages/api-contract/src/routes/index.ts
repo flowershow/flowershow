@@ -2,6 +2,7 @@ export { registerAnnotationsRoutes } from './annotations.js';
 export { registerAnonymousRoutes } from './anonymous.js';
 export { registerCliAuthRoutes } from './cli-auth.js';
 export { registerGitHubAppRoutes } from './github-app.js';
+export { registerBillingRoutes } from './billing.js';
 export { registerGitHubSitesRoutes } from './github-sites.js';
 export { registerSiteDomainRoutes } from './site-domain.js';
 export { registerSiteOwnerRoutes } from './site-owner.js';

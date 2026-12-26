@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { deleteRow } from '../../lib/delete-row';
 import { getPrisma } from '../helpers/seed';
 
 /**
@@ -22,6 +23,11 @@ test.describe('site version', () => {
   }
   const versionOf = async (siteId: string) =>
     (await db.siteVersion.findUnique({ where: { siteId } }))?.version;
+
+  /** A write to a site that is being deleted is refused; the worker retries. */
+  const ignoreBeingDeleted = (error: unknown) => {
+    if (!/site is being deleted/.test(String(error))) throw error;
+  };
 
   test.afterAll(async () => {
     await db.user.deleteMany({ where: { id: { in: ids } } });
@@ -161,5 +167,155 @@ test.describe('site version', () => {
       ),
     ]);
     expect(await versionOf(siteId)).toBeUndefined();
+  });
+
+  // The publish holds the file's row and needs the site's; the delete holds the
+  // site's row and needs the file's.
+  test('a site can be deleted while a publish writes one of its files', async () => {
+    const { siteId } = await createSite(`version-h-${Date.now()}`);
+    const { id } = await db.blob.create({
+      data: { siteId, path: 'a.md', size: 1, sha: 'x', extension: 'md' },
+    });
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    await Promise.all([
+      db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Site" WHERE id = ${siteId} FOR UPDATE`;
+        await wait(400);
+        await tx.site.delete({ where: { id: siteId } });
+      }),
+      wait(100).then(() =>
+        db.blob.update({ where: { id }, data: { sha: 'y' } }),
+      ),
+    ]);
+    expect(await versionOf(siteId)).toBeUndefined();
+  });
+
+  test('deleting sites and accounts during heavy publishing never fails', async () => {
+    for (let round = 0; round < 6; round++) {
+      const { siteId, userId } = await createSite(
+        `version-i${round}-${Date.now()}`,
+      );
+      await db.blob.createMany({
+        data: ['a', 'b', 'c', 'd'].map((path) => ({
+          siteId,
+          path,
+          size: 1,
+          sha: '0',
+          extension: 'md',
+        })),
+      });
+      let stop = false;
+      const publishers = [0, 1, 2, 3].map(async (n) => {
+        for (let sha = 1; !stop; sha++) {
+          const path = 'abcd'[(sha + n) % 4]!;
+          await db.blob
+            .updateMany({
+              where: { siteId, path },
+              data: { sha: `${n}-${sha}` },
+            })
+            .catch(ignoreBeingDeleted);
+        }
+      });
+      await new Promise((done) => setTimeout(done, 50));
+      await deleteRow(() =>
+        round % 2
+          ? db.user.delete({ where: { id: userId } })
+          : db.site.delete({ where: { id: siteId } }),
+      ).finally(() => {
+        stop = true;
+      });
+      await Promise.all(publishers);
+      expect(await versionOf(siteId)).toBeUndefined();
+    }
+  });
+
+  // Such a write must fail. If it left the version alone instead, the new
+  // content would be served under the old version once the delete is undone.
+  test('a write during a delete that is rolled back never keeps the version', async () => {
+    const { siteId } = await createSite(`version-k-${Date.now()}`);
+    const file = { siteId, size: 1, sha: 'x', extension: 'md' };
+    const a = await db.blob.create({ data: { ...file, path: 'a.md' } });
+    const b = await db.blob.create({ data: { ...file, path: 'b.md' } });
+    const before = await versionOf(siteId);
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    let refused = false;
+    const [, deletion] = await Promise.all([
+      // Holds up the delete at its first file until it gives up
+      db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Blob" WHERE id = ${a.id} FOR UPDATE`;
+        await wait(1500);
+      }),
+      wait(100)
+        .then(() =>
+          db.$transaction([
+            db.$executeRaw`SET LOCAL lock_timeout = '800ms'`,
+            db.site.delete({ where: { id: siteId } }),
+          ]),
+        )
+        .then(
+          () => 'deleted',
+          () => 'rolled back',
+        ),
+      wait(400).then(() =>
+        db.blob
+          .update({ where: { id: b.id }, data: { sha: 'y' } })
+          .catch((error) => {
+            ignoreBeingDeleted(error);
+            refused = true;
+          }),
+      ),
+    ]);
+    expect(deletion).toBe('rolled back');
+    const { sha } = await db.blob.findUniqueOrThrow({ where: { id: b.id } });
+    if (refused) expect(sha).toBe('x');
+    else expect(await versionOf(siteId)).not.toBe(before);
+  });
+
+  // Skipping a version that another writer holds would break this: pages made
+  // from the old content would then be served under the current version.
+  test('one version never stands for two contents, also while the address changes', async () => {
+    const run = Date.now();
+    const { siteId } = await createSite(`version-j-${run}`);
+    const file = { siteId, size: 1, sha: '0', extension: 'md' };
+    const paths = ['a', 'b', 'c'];
+    await db.blob.createMany({
+      data: paths.map((path) => ({ ...file, path })),
+    });
+    const seen = new Map<string, string>();
+    let mixed = 0;
+    const end = Date.now() + 3000;
+    const repeat = async (step: (n: number) => Promise<unknown>) => {
+      for (let n = 0; Date.now() < end; n++) await step(n);
+    };
+    await Promise.all([
+      ...[0, 1, 2].map((w) =>
+        repeat((n) =>
+          db.blob.updateMany({
+            where: { siteId, path: paths[(n + w) % 3] },
+            data: { sha: `${w}-${n}` },
+          }),
+        ),
+      ),
+      repeat((n) =>
+        db.site.update({
+          where: { id: siteId },
+          data: { subdomain: `version-j-${run}-${n}` },
+        }),
+      ),
+      ...[0, 1].map(() =>
+        repeat(async () => {
+          const [row] = await db.$queryRaw<
+            { version: string; content: string }[]
+          >`SELECT v.version, string_agg(b.sha, ',' ORDER BY b.path) AS content
+            FROM "SiteVersion" v JOIN "Blob" b ON b.site_id = v.site_id
+            WHERE v.site_id = ${siteId} GROUP BY v.version`;
+          const before = seen.get(row!.version);
+          if (before !== undefined && before !== row!.content) mixed++;
+          seen.set(row!.version, row!.content);
+        }),
+      ),
+    ]);
+    expect(seen.size).toBeGreaterThan(20);
+    expect(mixed).toBe(0);
   });
 });

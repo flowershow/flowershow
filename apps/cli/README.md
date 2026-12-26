@@ -305,6 +305,20 @@ With `--json` the output is one object:
 
 Behind a proxy such as Cloudflare, `dnsConfigured` stays `false` even when the domain works. Open the domain once in a browser and the status becomes `active`.
 
+#### `fl upgrade`
+
+Get a payment link for a paid plan. It never charges anyone: a person opens the link, sees the price on Stripe's page and confirms there.
+
+```bash
+fl upgrade --name my-notes                    # Premium for one site, paid monthly
+fl upgrade --name my-notes --interval year    # paid yearly
+fl upgrade --plan unlimited                   # every site in your account (or --plan ultra)
+```
+
+Run the same command again after paying: once the payment has gone through, it says there is nothing to pay. Until then it returns the same link, which works for about an hour. Asking for another plan or interval closes the earlier link. Only a site's owner can upgrade it. A folder literally named `upgrade` must be published as `fl ./upgrade`.
+
+With `--json` the output is one object: `ok`, `alreadyPremium`, `checkoutUrl` (`null` when already covered), `plan`, `interval`, `siteId`, `amount` and `currency` (list price per interval, before tax; Stripe may show it in your own currency), `expiresAt` for the link, and `endsAt` when a plan that is on has been cancelled. On failure (exit code 1) it has `ok: false`, `error` and `code`: `subscription_exists` (with `billingUrl`: a plan to change or a payment to fix there), `payment_received` (paid, and being switched on), `checkout_busy` (try again in a few seconds), `payment_unavailable`, `forbidden`, `not_authenticated`, `site_not_found`, `site_name_required` or `usage`.
+
 #### `fl delete <project-name>`
 
 Delete a site and all its files.
