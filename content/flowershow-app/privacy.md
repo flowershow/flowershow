@@ -29,7 +29,7 @@ Your browser keeps a signed session cookie for up to 30 days.
 
 ### Emails about Flowershow
 
-When you create an account we add your email address and name to our mailing list, which we keep in **Brevo**. We use it to email you now and then about Flowershow: new features, and changes to plans and prices. Every one of these emails has an unsubscribe link, and you can also ask us at support@flowershow.app. Brevo records whether an email was delivered and opened, and which links were clicked.
+When you create an account we add your email address and name to our mailing list, which we keep in **Brevo**. If you signed up to read or join someone else's site, we add you only when you create a site of your own. We use it to email you now and then about Flowershow: new features, and changes to plans and prices. Every one of these emails has an unsubscribe link, and you can also ask us at support@flowershow.app. Brevo records whether an email was delivered and opened, and which links were clicked.
 
 Unsubscribing does not stop service emails (sign-in links, billing and renewal notices, account and site notices), which we need to send to run your account.
 
