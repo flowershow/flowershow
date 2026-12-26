@@ -417,6 +417,7 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 				"toUpload": []api.UploadURL{}, "toUpdate": []api.UploadURL{}, "deleted": []string{}, "unchanged": unchanged,
 				"summary":      map[string]int{"toUpload": 0, "toUpdate": 0, "deleted": 0, "unchanged": len(unchanged)},
 				"deleteFailed": f.deleteFailed,
+				"publishId":    ownPublishID,
 			})
 			return
 		}
@@ -429,6 +430,7 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 			"toUpdate":  []api.UploadURL{},
 			"deleted":   []string{"remote-only.md"},
 			"unchanged": []string{},
+			"publishId": ownPublishID,
 			"summary":   map[string]int{"toUpload": len(uploads), "toUpdate": 0, "deleted": 1, "unchanged": 0},
 		}
 		writeJSON(w, 200, resp)

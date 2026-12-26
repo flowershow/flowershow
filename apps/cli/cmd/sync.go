@@ -234,7 +234,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		fmt.Printf("%s Deleted %d file(s)\n", ui.Green("✓"), len(syncPlan.Deleted))
 	}
 
-	processed := ui.WaitForSync(existingSite.Site.ID, existingSite.Site.URL, syncPlan.DeleteFailed)
+	processed := ui.WaitForSync(existingSite.Site.ID, syncPlan.PublishId, existingSite.Site.URL, syncPlan.DeleteFailed)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "sync",
