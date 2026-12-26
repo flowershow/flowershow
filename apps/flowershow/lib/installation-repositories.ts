@@ -12,6 +12,8 @@ export type RepositoryList = {
 };
 
 const MAX_PAGES = 50;
+/** Rows this new may be missing from GitHub's list, or from another clock. */
+const NEW_ROW_MS = 60 * 1000;
 
 /** Every repository the installation can read, from GitHub. */
 export async function listInstallationRepositories(
@@ -60,7 +62,7 @@ export async function listInstallationRepositories(
  * these rows with ON DELETE SET NULL and are found through them on a push, so
  * deleting and recreating a row would silently stop its sites from syncing.
  * For the same reason a row is deleted only if the list is complete and the row
- * is older than it: the webhook may have added one meanwhile. A repository that
+ * is older than it: the webhook may have just added one. A repository that
  * is really gone is deleted by its webhook or the next refresh.
  */
 export async function syncInstallationRepositories(
@@ -86,7 +88,7 @@ export async function syncInstallationRepositories(
   const gone = stored.filter(
     (row) =>
       complete &&
-      row.createdAt < startedAt &&
+      row.createdAt.getTime() < startedAt.getTime() - NEW_ROW_MS &&
       !current.has(String(row.repositoryId)),
   );
   if (gone.length > 0) {

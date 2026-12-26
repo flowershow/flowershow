@@ -354,9 +354,10 @@ async function verifyInstallationAccess({
       return null;
     }
     const readable = await listUserRepositoryIds(userToken, installation.id);
-    const { repositories } = await loadRepositories();
+    const { repositories, complete } = await loadRepositories();
     if (
       readable &&
+      complete &&
       repositories.filter((r) => r.private).every((r) => readable.has(r.id))
     ) {
       return 'user_token';

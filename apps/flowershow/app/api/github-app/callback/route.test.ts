@@ -104,12 +104,15 @@ function fakeGitHub({
   userInstallations = [[]],
   userRepos,
   codeValid = true,
+  total = repos.length,
 }: {
   installation: { id: number; account: Account };
   repos?: number[];
   userInstallations?: number[][];
   userRepos?: number[];
   codeValid?: boolean;
+  /** GitHub's own count; higher when the list changed while being read. */
+  total?: number;
 }) {
   const repo = (id: number) => ({
     id,
@@ -158,7 +161,7 @@ function fakeGitHub({
     }
     if (url.pathname === '/installation/repositories') {
       expect(auth).toBe('Bearer installation-token');
-      return json({ total_count: repos.length, repositories: repos.map(repo) });
+      return json({ total_count: total, repositories: repos.map(repo) });
     }
     throw new Error(`unexpected fetch ${url.href}`);
   });
@@ -325,6 +328,22 @@ describe('GET /api/github-app/callback', () => {
         }),
       );
       const res = await install({ installation_id: '999', code: 'good-code' });
+      expect(location(res).searchParams.get('error')).toBe(
+        'unverified_installation',
+      );
+      expect(upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects when the list of repositories to check is incomplete', async () => {
+      vi.stubGlobal(
+        'fetch',
+        fakeGitHub({
+          installation: orgInstall(888),
+          userInstallations: [[888]],
+          total: 2,
+        }),
+      );
+      const res = await install({ installation_id: '888', code: 'good-code' });
       expect(location(res).searchParams.get('error')).toBe(
         'unverified_installation',
       );

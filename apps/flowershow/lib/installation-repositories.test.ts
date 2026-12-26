@@ -63,11 +63,17 @@ describe('syncInstallationRepositories', () => {
     });
   });
 
-  it('keeps a repository the webhook added after the list was started', async () => {
-    const added = new Date(LISTED.getTime() + 1);
-    const t = await run([row(1), row(2, 'r2', false, added)], [repo(1)]);
-    expect(t.deleteMany).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['after', 1],
+    ['just before', -30_000],
+  ])(
+    'keeps a repository the webhook added %s the listing began',
+    async (_, ms) => {
+      const added = new Date(LISTED.getTime() + ms);
+      const t = await run([row(1), row(2, 'r2', false, added)], [repo(1)]);
+      expect(t.deleteMany).not.toHaveBeenCalled();
+    },
+  );
 
   it('deletes nothing from an incomplete list, but still adds', async () => {
     const t = await run([row(1), row(2)], [repo(2), repo(3)], false);
