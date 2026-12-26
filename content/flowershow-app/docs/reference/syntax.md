@@ -522,6 +522,7 @@ The images at the top of the callout form the figure; everything after them is t
 ```
 
 - Several images in one callout share one caption.
+- A raw `<img>` tag works in place of the image. Video works as a `![[…]]` embed, not as raw HTML or a `![](…)` YouTube link.
 - A `[!caption]` callout with no image at the top stays an ordinary callout.
 - In Obsidian it shows as a callout box holding the image and caption. On GitHub it shows as a quote with a literal `[!caption]` line; use the standard `![alt](image.jpg)` form there, since GitHub does not render `![[…]]`.
 - Style it with `.image-figure` and `.image-figure-caption` in `custom.css`.

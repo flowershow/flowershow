@@ -76,6 +76,12 @@ describe('[!caption] callout', () => {
     expect(figcaption(host)?.textContent).toBe('Three views.');
   });
 
+  it('takes a raw <img>', async () => {
+    const host = await md('> [!caption]\n> <img src="/a.png">\n> Words.');
+    expect(host.querySelector('figure img')).toBeTruthy();
+    expect(figcaption(host)?.textContent?.trim()).toBe('Words.');
+  });
+
   it('has no figcaption when there is no text', async () => {
     const host = await md('> [!caption]\n> ![[meadow.jpg]]');
     expect(host.querySelector('figure.image-figure img')).toBeTruthy();
@@ -93,6 +99,11 @@ describe('[!caption] callout', () => {
     ['no image', '> [!caption]\n> Just words.'],
     ['text before the image', '> [!caption]\n> Look: ![[meadow.jpg]]'],
     ['a note embed', '> [!caption]\n> ![[note]]\n> Words.'],
+    ['raw video HTML', '> [!caption]\n> <video src="a.mp4"></video>\n> Words.'],
+    [
+      'a Markdown YouTube link',
+      '> [!caption]\n> ![](https://youtu.be/dQw4w9WgXcQ)\n> Words.',
+    ],
     ['another callout', '> [!note]\n> ![[meadow.jpg]]\n> Words.'],
     ['a plain quote', '> ![[meadow.jpg]]\n> Words.'],
   ])('leaves %s as it was', async (_, source) => {

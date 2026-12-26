@@ -5,11 +5,17 @@ import { visit } from 'unist-util-visit';
 const MARKER = /^\[!caption\][+-]?[ \t]*/i;
 
 const MEDIA_TAGS = new Set(['img', 'video', 'iframe', 'audio', 'div']);
-const MEDIA_HTML = /^<(img|video|iframe|picture|audio)\b/i;
+const MEDIA_HTML = /^<img\b[^>]*>$/i;
+/** `![](youtube-url)` only becomes a video on a line of its own. */
+const YOUTUBE_URL = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i;
 
-/** An image or other media: Markdown, `![[…]]` embed, linked, or raw HTML. */
+/**
+ * An image or other media: Markdown, `![[…]]` embed, linked, or a raw `<img>`.
+ * Other raw HTML has a closing tag, parsed as a separate node, which would take
+ * the caption inside the element.
+ */
 function isMedia(node: any): boolean {
-  if (node.type === 'image') return true;
+  if (node.type === 'image') return !YOUTUBE_URL.test(node.url);
   // `![[note]]` is an embed too, but renders as a link: not media
   if (node.type === 'embed') return MEDIA_TAGS.has(node.data?.hName);
   if (node.type === 'html') return MEDIA_HTML.test(node.value);
