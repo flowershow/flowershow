@@ -1,7 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { env } from '@/env.mjs';
 import { getInstallationToken } from '@/lib/github';
+import { githubAppInstallUrl } from '@/lib/github-install-url';
+import { syncInstallationRepositories } from '@/lib/installation-repositories';
 import { createTRPCRouter, protectedProcedure } from '@/server/api/trpc';
 
 /**
@@ -210,25 +211,11 @@ export const githubRouter = createTRPCRouter({
         page++;
       }
 
-      // Delete existing repositories
-      await ctx.db.gitHubInstallationRepository.deleteMany({
-        where: {
-          installationId: input.installationId,
-        },
-      });
-
-      // Insert new repositories
-      if (allRepositories.length > 0) {
-        await ctx.db.gitHubInstallationRepository.createMany({
-          data: allRepositories.map((repo) => ({
-            installationId: input.installationId,
-            repositoryId: BigInt(repo.id),
-            repositoryName: repo.name,
-            repositoryFullName: repo.full_name,
-            isPrivate: repo.private,
-          })),
-        });
-      }
+      await syncInstallationRepositories(
+        ctx.db,
+        input.installationId,
+        allRepositories,
+      );
 
       // Update installation's updatedAt timestamp
       await ctx.db.gitHubInstallation.update({
@@ -300,24 +287,9 @@ export const githubRouter = createTRPCRouter({
         suggestedTargetId: z.string().optional(),
       }),
     )
-    .mutation(async ({ input }) => {
-      // Points at our own /api/github-app/install route, which mints the
-      // single-use state and sets its nonce cookie on the cloud host before
-      // redirecting to GitHub. (A cookie set from this tRPC mutation would be
-      // lost: the client uses the streaming batch link.)
-      const secure =
-        env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
-        env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
-      const installUrl = new URL(
-        '/api/github-app/install',
-        `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`,
-      );
-      if (input.suggestedTargetId) {
-        installUrl.searchParams.set(
-          'suggested_target_id',
-          input.suggestedTargetId,
-        );
-      }
-      return { url: installUrl.toString() };
-    }),
+    .mutation(({ input }) => ({
+      // A plain route, because a cookie set from this mutation would be lost:
+      // the client uses the streaming batch link.
+      url: githubAppInstallUrl(input.suggestedTargetId),
+    })),
 });
