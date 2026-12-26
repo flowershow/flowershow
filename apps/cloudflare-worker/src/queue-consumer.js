@@ -812,16 +812,22 @@ export async function syncTags(sql, siteId, blobId, tags) {
   // would hold its locks over several round trips and make parallel publishes of
   // a site wait for each other. Tags that haven't changed aren't written.
   // The list goes as JSON because fetch_types:false breaks sql.array().
+  // `site` locks the site's row before any tag row is touched: deleting a site
+  // locks them in that order too, so the two wait instead of deadlocking.
   await sql`
-    WITH wanted AS (
+    WITH site AS MATERIALIZED (
+      SELECT id FROM "Site" WHERE id = ${siteId} FOR KEY SHARE
+    ), wanted AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb)
         AS t(id text, tag text, identity text, source text)
     ), stale AS (
       DELETE FROM "Tag"
-      WHERE blob_id = ${blobId} AND identity NOT IN (SELECT identity FROM wanted)
+      WHERE EXISTS (SELECT FROM site)
+        AND blob_id = ${blobId} AND identity NOT IN (SELECT identity FROM wanted)
     )
     INSERT INTO "Tag" (id, site_id, blob_id, tag, identity, source)
-    SELECT id, ${siteId}, ${blobId}, tag, identity, source::"TagSource" FROM wanted
+    -- With the site gone, new tags still fail the foreign key
+    SELECT id, COALESCE((SELECT id FROM site), ${siteId}), ${blobId}, tag, identity, source::"TagSource" FROM wanted
     ORDER BY identity
     ON CONFLICT (blob_id, identity)
     DO UPDATE SET tag = EXCLUDED.tag, source = EXCLUDED.source

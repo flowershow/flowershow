@@ -400,7 +400,8 @@ function createMockTagSql(initial = []) {
   let store = initial.map((r) => ({ ...r }));
   const sql = async (strings, ...values) => {
     expect(strings.join('?')).toContain('INSERT INTO "Tag"');
-    const [json, blobId, siteId, insertBlobId] = values;
+    const [lockedSiteId, json, blobId, siteId, insertBlobId] = values;
+    expect(lockedSiteId).toBe(siteId);
     expect(insertBlobId).toBe(blobId);
     const wanted = JSON.parse(json);
     store = store.filter(
@@ -509,7 +510,7 @@ test("syncTags - clearing all tags deletes the blob's existing rows", async () =
 
 test('syncTags - sends one row per identity, or Postgres rejects them all', async () => {
   let sent;
-  const sql = async (_strings, json) => {
+  const sql = async (_strings, _siteId, json) => {
     sent = JSON.parse(json);
   };
   await syncTags(sql, 's1', 'b1', [
@@ -528,6 +529,19 @@ test('syncTags - uses one statement, however many tags', async () => {
     ['a', 'b', 'c'].map((tag) => ({ tag, source: 'inline' })),
   );
   expect(sql.statements).toBe(1);
+});
+
+test("syncTags - locks the site's row before touching any tag", async () => {
+  let text;
+  const sql = async (strings) => {
+    text = strings.join('?').replace(/\s+/g, ' ');
+  };
+  await syncTags(sql, 's1', 'b1', [{ tag: 'a', source: 'inline' }]);
+  expect(text).toContain('SELECT id FROM "Site" WHERE id = ? FOR KEY SHARE');
+  // Both writes read `site`, which is what makes Postgres take the lock first.
+  const [, stale, insert] = text.split(/DELETE FROM "Tag"|INSERT INTO "Tag"/);
+  expect(stale).toContain('EXISTS (SELECT FROM site)');
+  expect(insert).toContain('(SELECT id FROM site)');
 });
 
 test('parseMarkdown - computes description from the opening sentence and flags it', async () => {
