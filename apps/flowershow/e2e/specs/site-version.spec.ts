@@ -43,6 +43,14 @@ test.describe('site version', () => {
 
     const writes: Record<string, () => Promise<unknown>> = {
       'add a file': () => db.blob.create({ data: file('c.md') }),
+      'add several files': () =>
+        db.blob.createMany({ data: [file('d.md'), file('e.md')] }),
+      'upsert a file': () =>
+        db.blob.upsert({
+          where: { siteId_path: { siteId, path: 'd.md' } },
+          create: file('d.md'),
+          update: { sha: 'z' },
+        }),
       'change a file': () =>
         db.blob.update({ where: { id: a.id }, data: { sha: 'y' } }),
       'add a tag': () =>
@@ -90,6 +98,66 @@ test.describe('site version', () => {
       data: { siteId, path: 'a.md', size: 1, sha: 'x', extension: 'md' },
     });
     await db.user.delete({ where: { id: userId } });
+    expect(await versionOf(siteId)).toBeUndefined();
+  });
+
+  test('stays the same when a write is rolled back or changes nothing', async () => {
+    const { siteId, userId } = await createSite(`version-e-${Date.now()}`);
+    const before = await versionOf(siteId);
+    await db
+      .$transaction(async (tx) => {
+        await tx.site.update({
+          where: { id: siteId },
+          data: { showSidebar: false },
+        });
+        throw new Error('roll back');
+      })
+      .catch(() => {});
+    await db.blob.updateMany({ where: { siteId }, data: { sha: 'none' } });
+    await db.user.update({ where: { id: userId }, data: { name: 'Name' } });
+    expect(await versionOf(siteId)).toBe(before);
+  });
+
+  // Without the site lock in renew_site_versions the first pair deadlocks and
+  // the second fails on the version row's foreign key.
+  test('writers of one site wait for each other instead of failing', async () => {
+    const run = Date.now();
+    const { siteId, userId } = await createSite(`version-f-${run}`);
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const file = (path: string) => ({
+      siteId,
+      path,
+      size: 1,
+      sha: 'x',
+      extension: 'md',
+    });
+
+    await Promise.all([
+      db.$transaction(async (tx) => {
+        await tx.blob.create({ data: file('a.md') });
+        await wait(300);
+        await tx.blob.create({ data: file('b.md') });
+      }),
+      wait(100).then(() =>
+        db.site.update({
+          where: { id: siteId },
+          data: { projectName: `renamed-${run}` },
+        }),
+      ),
+    ]);
+
+    await Promise.all([
+      db.$transaction(async (tx) => {
+        await tx.site.delete({ where: { id: siteId } });
+        await wait(300);
+      }),
+      wait(100).then(() =>
+        db.user.update({
+          where: { id: userId },
+          data: { username: `version-g-${run}` },
+        }),
+      ),
+    ]);
     expect(await versionOf(siteId)).toBeUndefined();
   });
 });
