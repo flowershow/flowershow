@@ -44,6 +44,10 @@ vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('@/lib/pr-previews/github', () => ({
+  canPush: vi.fn(),
+  getPreviewAccess: vi.fn(),
+}));
 vi.mock('@/lib/pr-previews/end-previews', () => ({
   endPreviews: vi.fn().mockResolvedValue([]),
 }));
@@ -83,6 +87,7 @@ import { revalidateTag } from 'next/cache';
 import { deleteProject, fetchFile } from '@/lib/content-store';
 import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
+import { canPush } from '@/lib/pr-previews/github';
 import { endPreviews } from '@/lib/pr-previews/end-previews';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { startedPublishing } from '@/lib/new-account';
@@ -3378,10 +3383,18 @@ describe('pull request previews', () => {
     ...over,
   });
   const connected = {
-    installationRepository: { installation: { installationId: BigInt(1) } },
+    installationRepository: {
+      repositoryFullName: 'acme/handbook',
+      installation: { installationId: BigInt(1) },
+    },
   };
-  const call = (site: unknown, enabled: boolean) => {
+  const call = (
+    site: unknown,
+    enabled: boolean,
+    accounts = [{ providerAccountId: '583231' }],
+  ) => {
     const db = {
+      account: { findMany: vi.fn().mockResolvedValue(accounts) },
       site: {
         findUnique: vi.fn().mockResolvedValue(site),
         update: vi.fn().mockResolvedValue({}),
@@ -3396,6 +3409,42 @@ describe('pull request previews', () => {
 
   beforeEach(() => {
     vi.mocked(endPreviews).mockClear();
+    vi.mocked(canPush).mockReset().mockResolvedValue(true);
+  });
+
+  it('can be turned on by an owner who can push to the repository', async () => {
+    const { db, result } = call(row(connected), true);
+    await expect(result).resolves.toEqual({ enabled: true });
+    expect(canPush).toHaveBeenCalledWith('1', 'acme/handbook', '583231');
+    // The signed-in user's own GitHub account, nobody else's.
+    expect(db.account.findMany.mock.calls[0]?.[0].where).toEqual({
+      userId: 'user-1',
+      provider: 'github',
+    });
+  });
+
+  it.each([
+    [
+      'cannot push',
+      () => vi.mocked(canPush).mockResolvedValue(false),
+      /Only someone who can push to acme\/handbook/,
+    ],
+    [
+      'cannot be checked',
+      () => vi.mocked(canPush).mockRejectedValue(new Error('502')),
+      /try again/,
+    ],
+  ])('stays off when the owner %s', async (_, arrange, message) => {
+    arrange();
+    const { db, result } = call(row(connected), true);
+    await expect(result).rejects.toThrow(message);
+    expect(db.site.update).not.toHaveBeenCalled();
+  });
+
+  it('stays off for an owner without a GitHub account', async () => {
+    const { db, result } = call(row(connected), true, []);
+    await expect(result).rejects.toThrow(/sign in to Flowershow with a GitHub/);
+    expect(db.site.update).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -3409,7 +3458,8 @@ describe('pull request previews', () => {
     expect(db.site.update).not.toHaveBeenCalled();
   });
 
-  it('turning it off ends the previews, on any plan', async () => {
+  it('can be turned off without push access, on any plan', async () => {
+    vi.mocked(canPush).mockResolvedValue(false);
     const { result } = call(row({ plan: 'FREE', prPreviews: true }), false);
     await expect(result).resolves.toEqual({ enabled: false });
     expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 'site-1' });

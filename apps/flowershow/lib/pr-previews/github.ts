@@ -135,6 +135,34 @@ export async function writeComment(
   );
 }
 
+/**
+ * May this GitHub user push to the repository, by any route (collaborator, team
+ * or organization)? Looked up by the numeric id, as a login can be renamed and
+ * then taken by someone else. Needs only the "Metadata" permission. Throws when
+ * GitHub can't say.
+ */
+export async function canPush(
+  installationId: string,
+  repository: string,
+  githubUserId: string,
+): Promise<boolean> {
+  try {
+    const { login } = await api(installationId, `/user/${githubUserId}`);
+    const { permission, user } = await api(
+      installationId,
+      `/repos/${repository}/collaborators/${encodeURIComponent(login)}/permission`,
+    );
+    return (
+      String(user?.id) === githubUserId &&
+      // "maintain" is reported as write, "triage" as read.
+      (permission === 'admin' || permission === 'write')
+    );
+  } catch (error) {
+    if (error instanceof GitHubApiError && error.status === 404) return false;
+    throw error;
+  }
+}
+
 /** Has the account approved the permission, and where can its owner do so? */
 export async function getPreviewAccess(
   installationId: string,

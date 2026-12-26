@@ -170,6 +170,7 @@ Where the code differs from the design above, and why:
 - **A lapsed plan** ends previews at the next nightly job, rather than letting them run out.
 - **A pull request moved to another base branch** loses its preview at the next push or nightly job.
 - **Umami and Google Analytics** set in `config.json` are off in previews too.
+- **Turning the switch on needs push access to the repository,** checked with GitHub at that moment, using the owner's own GitHub account. Connecting a repository only takes read access, and previews publish other people's branches. It is not checked again later, and turning it off needs no check.
 - **A preview refuses most site management:** its dashboard settings, read access, plan and GitHub connection can't be changed.
 - **An existing preview is always rebuilt on a push,** even if the pull request no longer changes a published file, so it never shows old content.
 

@@ -13,7 +13,10 @@ export const prPreviewSettingsSelect = {
   privacyMode: true,
   prPreviews: true,
   installationRepository: {
-    select: { installation: { select: { installationId: true } } },
+    select: {
+      repositoryFullName: true,
+      installation: { select: { installationId: true } },
+    },
   },
 } as const satisfies Prisma.SiteSelect;
 

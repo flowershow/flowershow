@@ -41,7 +41,8 @@ export default function PrPreviewsSwitch({ siteId }: { siteId: string }) {
       <span className="text-xs text-stone-500 dark:text-zinc-400">
         Publishes each pull request to its own address and posts the link on it.
         Anyone with the link can read the preview, even if your repository is
-        private, and anyone who can push a branch can publish one.{' '}
+        private, and anyone who can push a branch can publish one. To turn it
+        on, you need push access to the repository.{' '}
         <a
           href="https://flowershow.app/docs/reference/pull-request-previews"
           target="_blank"

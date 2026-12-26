@@ -96,7 +96,7 @@ import {
   SITE_NAME_MAX_LENGTH,
   validateSiteName,
 } from '@/lib/validate-site-name';
-import { getPreviewAccess } from '@/lib/pr-previews/github';
+import { canPush, getPreviewAccess } from '@/lib/pr-previews/github';
 import { endPreviews } from '@/lib/pr-previews/end-previews';
 import {
   prPreviewSettingsSelect,
@@ -2346,6 +2346,44 @@ export const siteRouter = createTRPCRouter({
       const blocked = input.enabled ? prPreviewsBlocked(site) : null;
       if (blocked) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: blocked });
+      }
+      // Previews publish other people's unmerged branches, and connecting a
+      // repository only takes read access to it.
+      if (input.enabled && site.installationRepository) {
+        const { repositoryFullName, installation } =
+          site.installationRepository;
+        const accounts = await ctx.db.account.findMany({
+          where: { userId: ctx.session.user.id, provider: 'github' },
+          select: { providerAccountId: true },
+        });
+        if (accounts.length === 0) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `To turn this on, sign in to Flowershow with a GitHub account that can push to ${repositoryFullName}`,
+          });
+        }
+        const checks = await Promise.all(
+          accounts.map((account) =>
+            canPush(
+              installation.installationId.toString(),
+              repositoryFullName,
+              account.providerAccountId,
+            ),
+          ),
+        ).catch((error: unknown) => {
+          console.error('Could not check push access', error);
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message:
+              "Couldn't check with GitHub whether you can push to the repository. Please try again.",
+          });
+        });
+        if (!checks.includes(true)) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `Only someone who can push to ${repositoryFullName} on GitHub can turn on pull request previews`,
+          });
+        }
       }
       await ctx.db.site.update({
         where: { id: input.siteId },

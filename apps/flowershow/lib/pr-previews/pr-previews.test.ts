@@ -39,6 +39,7 @@ import prisma from '@/server/db';
 import { previewSubdomain } from './address';
 import { readyComment } from './comment';
 import { endPreviews } from './end-previews';
+import { canPush } from './github';
 import { changesSite, handlePullRequestEvent } from './pull-request-event';
 import { endStalePreviews, reportBuild } from './worker-reports';
 
@@ -303,6 +304,45 @@ describe('pull request events', () => {
       .mockResolvedValueOnce({ id: 'preview-1' });
     await handlePullRequestEvent(event('opened'));
     expect(builds()).toHaveLength(1);
+  });
+});
+
+describe('canPush', () => {
+  const answer = (permission: string, id = 5, status = 200) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/user/5')
+          ? new Response('{"id":5,"login":"priya"}')
+          : new Response(JSON.stringify({ permission, user: { id } }), {
+              status,
+            }),
+      ),
+    );
+
+  it.each([
+    ['admin', true],
+    ['write', true],
+    ['read', false],
+    ['none', false],
+  ])('%s access: %s', async (permission, expected) => {
+    answer(permission);
+    await expect(canPush('99', 'acme/handbook', '5')).resolves.toBe(expected);
+    expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe(
+      'https://api.github.com/repos/acme/handbook/collaborators/priya/permission',
+    );
+  });
+
+  it('refuses when the login now belongs to someone else, or is unknown', async () => {
+    answer('admin', 6);
+    await expect(canPush('99', 'acme/handbook', '5')).resolves.toBe(false);
+    answer('', 5, 404);
+    await expect(canPush('99', 'acme/handbook', '5')).resolves.toBe(false);
+  });
+
+  it('throws rather than guess when GitHub fails', async () => {
+    answer('', 5, 502);
+    await expect(canPush('99', 'acme/handbook', '5')).rejects.toThrow('502');
   });
 });
 
