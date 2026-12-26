@@ -7,6 +7,7 @@
 - All of these take `--json`: one object on stdout with `ok`, and on failure `error` (the message), `code` (a stable code such as `premium_required` or `domain_in_use`) and any link a person has to open, such as `upgradeUrl` or `installUrl`.
 - `fl` no longer exits 0 while files are still being processed. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. A normal publish still finishes within seconds. Scripts with their own time limit: allow for the longer wait.
 - `fl` lists files the server couldn't delete and exits non-zero, instead of saying "Already in sync".
+- A `config.json` that can't be used (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths) stops the publish with a message and changes nothing on the site. Before, `fl` ignored it and published every file, also the ones it excludes. A folder without a `config.json` publishes as before.
 
 ## 2.12.0
 

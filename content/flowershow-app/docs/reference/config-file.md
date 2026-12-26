@@ -29,7 +29,7 @@ Every option is optional, and a site works without this file. A typical starter,
 
 Place `config.json` in the root of your published content folder. For most users that means the root of the repository. If you publish only a subfolder of your vault or repo, place the file inside that subfolder.
 
-If your site syncs from GitHub and `config.json` isn't valid JSON (saved as UTF-8), or `contentInclude` or `contentExclude` isn't a list of paths, the sync stops and your publish history shows what to fix. That sync changes no files; fix the file and push again.
+If your site syncs from GitHub and `config.json` isn't valid JSON (saved as UTF-8), or `contentInclude` or `contentExclude` isn't a list of paths, the sync stops and your publish history shows what to fix. That sync changes no files; fix the file and push again. `fl` checks the same (from version 2.13.0), and also asks you to save the file without a byte order mark: it says what is wrong and publishes nothing.
 
 ## Options
 

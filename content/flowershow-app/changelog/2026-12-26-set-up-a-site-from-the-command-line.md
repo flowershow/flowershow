@@ -30,3 +30,4 @@ You need `fl` 2.13.0 or later. More: [[publish-github-repo|Publishing a GitHub r
 - Domains typed with capital letters now work.
 - `fl` waits until your files are really published. If a file fails, can't be deleted or isn't confirmed in time, it says which and exits with an error, instead of reporting success.
 - Publishing again with `fl`, the Obsidian plugin or an AI assistant now retries files that failed last time, even if you didn't change them. Before, they were skipped as already published.
+- `fl` stops and tells you what is wrong when `config.json` has a mistake in it. Before, it ignored the file and published everything, including pages the file excludes. Nothing on your site changes until you fix the file and publish again; if pages it excludes were published, that publish removes them.

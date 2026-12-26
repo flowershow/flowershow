@@ -116,7 +116,11 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 	}
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
-	discovered = siteconfig.ApplyVisibility(discovered, absPath)
+	discovered, err = siteconfig.ApplyVisibility(discovered, absPath)
+	if err != nil {
+		sp.Fail("Can't use config.json")
+		return fail(err.Error())
+	}
 
 	if err := files.ValidateFiles(discovered); err != nil {
 		sp.Fail("Validation failed")

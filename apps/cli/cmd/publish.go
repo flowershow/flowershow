@@ -247,7 +247,11 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
 	if isFolderMode {
-		discovered = siteconfig.ApplyVisibility(discovered, folderPath)
+		discovered, err = siteconfig.ApplyVisibility(discovered, folderPath)
+		if err != nil {
+			sp.Fail("Can't use config.json")
+			return fail(err.Error())
+		}
 	}
 
 	if err := files.ValidateFiles(discovered); err != nil {
