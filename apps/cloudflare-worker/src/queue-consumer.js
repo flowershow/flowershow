@@ -593,7 +593,7 @@ function brokenBlockEntries(markdown, block) {
   const end = lines.findIndex((line) =>
     block
       ? /^(?:---[ \t]*$|```|~~~)/.test(line)
-      : !/^(?:\s+\S|- |["']?[\p{L}\p{N}_.-]+["']?\s*:(?:\s|$))/u.test(line),
+      : !/^(?:\s+(?!---)\S|- |["']?[\p{L}\p{N}_.-]+["']?\s*:(?:\s|$))/u.test(line),
   );
   const own = end === -1 ? lines : lines.slice(0, end);
   const indentOf = (line) => line.search(/[^\s#]/);

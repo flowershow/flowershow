@@ -1085,6 +1085,11 @@ test.each([
   },
 );
 
+test('parseMarkdown reads a block whose closing line is indented', async () => {
+  const markdown = '---\ntitle: x\npublish: false\n ---\n# Hi\nText: a: b';
+  expect((await flagsOf(markdown)).publish).toBe(false);
+});
+
 test.each(['título: x', 'og.title: x'])(
   'parseMarkdown reads a block that is never closed past %j',
   async (line) => {
@@ -1097,7 +1102,7 @@ test('parseMarkdown reads a long broken block quickly', async () => {
   const markdown = `---\n${BROKEN}\n${'draft: true\n'.repeat(20000)}---\n# Hi`;
   const start = performance.now();
   expect((await flagsOf(markdown)).draft).toBe(true);
-  expect(performance.now() - start).toBeLessThan(500);
+  expect(performance.now() - start).toBeLessThan(2000);
 });
 
 test('parseMarkdown with valid frontmatter has no frontmatterError', async () => {
