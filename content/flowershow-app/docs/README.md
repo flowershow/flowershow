@@ -12,7 +12,8 @@ Flowershow turns a folder of Markdown or HTML into a website: docs, blogs, knowl
 Paste this to Claude Code, Codex, Cursor or any agent with a terminal:
 
 ```text
-Set up Flowershow here, following https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+Set up Flowershow here, following
+https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
 ```
 
 That file is the Flowershow skill: the complete steps to install, publish, configure and connect a domain. [Install it](/docs/agents/skills) to have your agent use it every time.

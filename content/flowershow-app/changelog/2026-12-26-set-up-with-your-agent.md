@@ -7,7 +7,7 @@ authors:
 showToc: false
 ---
 
-With the [[skills|Flowershow skill]] installed, tell Claude Code, Codex or Cursor "Set up Flowershow here". In an empty folder it writes a few starter pages, publishes them to a temporary site and gives you the link, plus a claim link to keep the site. You don't need an account to start. Ask for your own domain and it gives you the steps.
+With the [[skills|Flowershow skill]] installed, tell Claude Code, Codex or Cursor "Set up Flowershow here". In an empty folder it writes a few starter pages, publishes them to a temporary site and gives you the link, plus a claim link to keep the site. You don't need an account to start. If you're logged in, it asks before creating a site in your account. Ask for your own domain and it gives you the steps.
 
 If the folder already has files, your agent still tells you what it is publishing, and asks first when something looks private.
 
