@@ -27,7 +27,7 @@ vi.mock('@/lib/server-posthog', () => {
 });
 vi.mock('@/server/db', () => ({
   default: {
-    site: { findUnique: vi.fn() },
+    site: { findUnique: vi.fn(), delete: vi.fn() },
     annotation: { count: vi.fn().mockResolvedValue(3) },
   },
 }));
@@ -150,5 +150,22 @@ describe('DELETE /api/sites/id/:siteId', () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('forbidden');
     expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it('keeps the site when its files could not be deleted, so it can be retried', async () => {
+    const call = () =>
+      DELETE(
+        new NextRequest('http://localhost/api/sites/id/site-1', {
+          method: 'DELETE',
+          headers: { authorization: 'Bearer fs_pat_x' },
+        }),
+        { params: Promise.resolve({ siteId: 'site-1' }) },
+      );
+    vi.mocked(deleteProject).mockRejectedValueOnce(new Error('storage'));
+    expect((await call()).status).toBe(500);
+    expect(prisma.site.delete).not.toHaveBeenCalled();
+
+    expect((await call()).status).toBe(200);
+    expect(prisma.site.delete).toHaveBeenCalledTimes(1);
   });
 });

@@ -2736,6 +2736,7 @@ describe('site router: publish vs admin', () => {
     const deleteRow = vi.fn();
     (db.site as any).delete = deleteRow;
     const { userId } = sharedSite();
+    const before = vi.mocked(deleteProject).mock.calls.length;
     vi.mocked(deleteProject).mockRejectedValueOnce(new Error('storage'));
 
     const remove = () =>
@@ -2746,6 +2747,8 @@ describe('site router: publish vs admin', () => {
     await remove();
     expect(deleteSiteCollection).toHaveBeenCalledWith('site-1');
     expect(deleteRow).toHaveBeenCalledTimes(1);
+    // The failed try, then once before and once after the row is deleted.
+    expect(vi.mocked(deleteProject).mock.calls.length - before).toBe(3);
   });
 
   it.each([

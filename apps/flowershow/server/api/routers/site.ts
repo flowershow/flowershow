@@ -40,7 +40,10 @@ import {
   fetchFile,
   generatePresignedUploadUrl,
 } from '@/lib/content-store';
-import { deleteSiteContent } from '@/lib/delete-site-content';
+import {
+  deleteSiteContent,
+  finishSiteDeletion,
+} from '@/lib/delete-site-content';
 import { pickBlobForSlug } from '@/lib/converted-blob';
 import {
   CUSTOM_CSS_PATH,
@@ -874,11 +877,8 @@ export const siteRouter = createTRPCRouter({
         where: { id: site.id },
       });
 
-      if (site.customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
-        await removeDomainAndVariantFromVercelProject(site.customDomain);
-      }
-
       const posthog = PostHogClient();
+      await finishSiteDeletion(site, posthog);
       posthog.capture({
         distinctId: site.userId,
         event: 'site_deleted',

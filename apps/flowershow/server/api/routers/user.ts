@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { AccountDeletedEmail } from '@/emails/account-deleted';
 import { isLiveSiteStatus } from '@/lib/account-plans';
-import { env } from '@/env.mjs';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
-import { deleteProject } from '@/lib/content-store';
-import { deleteSiteContent } from '@/lib/delete-site-content';
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import {
+  deleteSiteContent,
+  finishSiteDeletion,
+} from '@/lib/delete-site-content';
 import { fetchGitHubScopeRepositories, fetchGitHubScopes } from '@/lib/github';
 import PostHogClient from '@/lib/server-posthog';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
@@ -299,7 +299,6 @@ export const userRouter = createTRPCRouter({
             select: {
               id: true,
               projectName: true,
-              customDomain: true,
               subscription: {
                 select: { status: true },
               },
@@ -349,50 +348,35 @@ export const userRouter = createTRPCRouter({
 
       const posthog = PostHogClient();
 
-      // Before the user row: if this fails the account and its sites are still
-      // there, so the user can try again.
-      for (const { id: siteId } of user.sites) {
-        try {
-          await deleteSiteContent(siteId);
-        } catch (err) {
-          console.error(`Deleting content of site ${siteId} failed`, err);
-          posthog.captureException(err, 'system', {
-            operation: 'delete_account_site_content',
-            siteId,
-          });
-          await posthog.shutdown();
-          throw new TRPCError({
-            code: 'INTERNAL_SERVER_ERROR',
-            message:
-              "Couldn't delete all your site files, so your account is still here. Please try again.",
-          });
-        }
+      // Site content goes before the user row: if anything fails, the account
+      // and its sites are still there, so the user can try again.
+      let sites: { id: string; customDomain: string | null }[];
+      try {
+        for (const site of user.sites) await deleteSiteContent(site.id);
+        // Read again: a site may have been added meanwhile.
+        sites = await ctx.db.site.findMany({
+          where: { userId },
+          select: { id: true, customDomain: true },
+        });
+        // Delete user (cascades to all relations per schema)
+        await ctx.db.user.delete({
+          where: { id: userId },
+        });
+      } catch (err) {
+        console.error(`Deleting account ${userId} failed`, err);
+        posthog.captureException(err, 'system', {
+          operation: 'delete_account',
+          userId,
+        });
+        await posthog.shutdown();
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message:
+            "Couldn't finish deleting your account, so it is still here. Please try again.",
+        });
       }
 
-      // Delete user (cascades to all relations per schema)
-      await ctx.db.user.delete({
-        where: { id: userId },
-      });
-
-      // The account is gone, so from here on failures are reported, not thrown.
-      for (const { id: siteId, customDomain } of user.sites) {
-        const results = await Promise.allSettled([
-          // Again, for files that a publish still running added meanwhile.
-          deleteProject(siteId),
-          customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production'
-            ? removeDomainAndVariantFromVercelProject(customDomain)
-            : null,
-        ]);
-        for (const result of results) {
-          if (result.status === 'fulfilled') continue;
-          console.error(`Clean-up of site ${siteId} failed`, result.reason);
-          posthog.captureException(result.reason, 'system', {
-            operation: 'delete_account_cleanup',
-            siteId,
-            customDomain,
-          });
-        }
-      }
+      for (const site of sites) await finishSiteDeletion(site, posthog);
 
       posthog.capture({
         distinctId: userId,

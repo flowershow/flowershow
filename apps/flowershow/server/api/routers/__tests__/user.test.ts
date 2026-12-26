@@ -54,8 +54,9 @@ import { deleteSiteCollection } from '@/lib/typesense';
 
 // ── Helpers ───────────────────────────────────────────────────────
 
-function makeDb(user: unknown) {
+function makeDb(user: { sites: unknown[]; [key: string]: unknown }) {
   return {
+    site: { findMany: vi.fn().mockResolvedValue(user.sites) },
     user: {
       findUnique: vi.fn().mockResolvedValue(user),
       delete: vi.fn().mockResolvedValue({}),
@@ -141,17 +142,35 @@ describe('user.deleteAccount', () => {
 
         await expect(
           createCaller(db).user.deleteAccount({ confirm: 'ada' }),
-        ).rejects.toThrow(/account is still here. Please try again/);
+        ).rejects.toThrow(/still here. Please try again/);
 
         expect(db.user.delete).not.toHaveBeenCalled();
         expect(sendTransactionalEmail).not.toHaveBeenCalled();
         expect(PostHogClient().captureException).toHaveBeenCalledWith(
           expect.any(Error),
           'system',
-          expect.objectContaining({ siteId: 's2' }),
+          expect.objectContaining({ operation: 'delete_account' }),
         );
       },
     );
+
+    it('also cleans up a site added while the account was being deleted', async () => {
+      const db = makeSitesDb();
+      db.site.findMany.mockResolvedValue([{ id: 's3', customDomain: null }]);
+      await createCaller(db).user.deleteAccount({ confirm: 'ada' });
+
+      expect(deleteProject).toHaveBeenLastCalledWith('s3');
+      expect(deleteSiteCollection).toHaveBeenLastCalledWith('s3');
+    });
+
+    it('keeps quiet about the cause when deleting the account row fails', async () => {
+      const db = makeSitesDb();
+      db.user.delete.mockRejectedValue(new Error('internal detail'));
+      await expect(
+        createCaller(db).user.deleteAccount({ confirm: 'ada' }),
+      ).rejects.toThrow(/still here. Please try again/);
+      expect(sendTransactionalEmail).not.toHaveBeenCalled();
+    });
 
     it('reports a failure after the account is gone, and still finishes', async () => {
       const db = makeSitesDb();

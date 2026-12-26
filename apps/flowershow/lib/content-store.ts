@@ -85,41 +85,26 @@ const fetchS3Object = async (key: string) => {
   );
 };
 
+/** Deletes every object under `dir`. Tries them all, then throws if any is left. */
 const emptyS3Directory = async (dir: string) => {
-  const listedObjects = await s3Client.send(
-    new ListObjectsV2Command({
-      Bucket: S3_BUCKET_NAME,
-      Prefix: dir,
-    }),
-  );
-
-  // Return early if no contents or empty contents
-  if (!listedObjects.Contents || listedObjects.Contents.length === 0) return;
-
-  const objectsToDelete = listedObjects.Contents.map(({ Key }) => ({
-    Key: Key || '', // Ensure Key is never undefined
-  })).filter(({ Key }) => Key !== ''); // Filter out any empty keys
-
-  // Only send delete command if we have objects to delete
-  if (objectsToDelete.length > 0) {
-    const { Errors } = await s3Client.send(
+  const objects = await listAllObjects(dir);
+  const errors: string[] = [];
+  // A bulk delete takes at most 1,000 keys.
+  for (let i = 0; i < objects.length; i += 1000) {
+    const { Errors = [] } = await s3Client.send(
       new DeleteObjectsCommand({
         Bucket: S3_BUCKET_NAME,
-        Delete: {
-          Objects: objectsToDelete,
-          Quiet: false,
-        },
+        Delete: { Objects: objects.slice(i, i + 1000), Quiet: true },
       }),
     );
     // Per-key failures come back in a 200 response.
-    if (Errors?.length) {
-      throw new Error(
-        `Failed to delete ${Errors.length} objects under ${dir}: ${Errors[0]?.Code}`,
-      );
-    }
+    errors.push(...Errors.map(({ Code }) => Code ?? 'unknown'));
   }
-
-  if (listedObjects.IsTruncated) await emptyS3Directory(dir);
+  if (errors.length > 0) {
+    throw new Error(
+      `Failed to delete ${errors.length} objects under ${dir}: ${errors[0]}`,
+    );
+  }
 };
 
 export { getContentType };
