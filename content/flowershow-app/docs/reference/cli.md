@@ -31,7 +31,7 @@ Check it worked:
 fl --version
 ```
 
-**Using an AI agent?** Install the [Flowershow skill](/docs/agents/skills) and your agent can install and run `fl` for you. See [Supported agents](/docs/agents/supported-agents).
+**Using an AI agent?** The recommended way is the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md): one file with the complete steps to install `fl`, publish and configure. [Install it](/docs/agents/skills), or have the agent read it and follow it. See [Supported agents](/docs/agents/supported-agents).
 
 ### Manual installation
 

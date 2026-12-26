@@ -26,7 +26,7 @@ It doesn't ask you to confirm every publish. If you asked it to publish, it goes
 
 - a file looks private, such as a draft, personal notes, keys, or data with names or emails;
 - the publish would delete files from your site;
-- it's about to publish a new site you didn't ask for;
+- it's about to publish a new site you didn't ask for (the exception: asked to set up Flowershow in an empty folder, it puts the starter pages it wrote on a temporary site, which expires in 7 days and isn't indexed by search engines);
 - the files aren't the ones you asked for, for example the folder holds other files too.
 
 To leave a file out, tell it which one. It can add the file to a `.gitignore` in the folder, which `fl` skips.

@@ -36,7 +36,7 @@ scripts: /js/copy-lines.js
               <p>You get a live link that lasts 7 days, and a claim link to keep the site.</p>
             </li>
           </ol>
-          <p className="start-foot">Have an account? Run <code>fl login</code>, then <code>fl ./my-folder</code>. On Windows, <a href="/docs/reference/cli#installation">download the zip</a>.</p>
+          <p className="start-foot">Have an account? Run <code>fl login</code>, then <code>fl ./my-folder</code>. On Windows, <a href="/docs/reference/cli#installation">download the zip</a>. Using an AI agent? Have it read the <a href="https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md">Flowershow skill</a>.</p>
         </div>
       </div>
     </section>

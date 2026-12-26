@@ -14,6 +14,16 @@ Connect your own domain (e.g. `myblog.com` or `docs.mycompany.com`) to your Flow
 - A domain name you own (purchased from a registrar like GoDaddy, Namecheap, Cloudflare, etc.)
 - Access to your domain's DNS settings (usually through your registrar's control panel)
 
+## Before you start
+
+Publish the site first, to its free `flowershow.me` address. Then:
+
+1. If you published without an account (`fl --anon`), open the claim link to move the site into your account.
+2. Upgrade the site to Premium in the [dashboard](https://cloud.flowershow.app).
+3. Follow the setup below, in the dashboard and at your DNS provider. A domain can't be set in `config.json`.
+
+The DNS values are specific to your domain, so copy them from the dashboard once you've added it.
+
 ## Setup
 
 ### 1. Add your domain
