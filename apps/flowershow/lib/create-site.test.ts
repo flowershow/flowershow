@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/lib/site-create-limit', () => ({ siteCreateAllowed: vi.fn() }));
 vi.mock('@/lib/site-plans', () => ({ reconcileAfterSiteChange: vi.fn() }));
 vi.mock('@/lib/typesense', () => ({ createSiteCollection: vi.fn() }));
@@ -10,6 +11,7 @@ vi.mock('@/server/db', () => ({
 }));
 
 import { sendEmail } from '@/lib/email';
+import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { createSiteCollection } from '@/lib/typesense';
@@ -46,6 +48,7 @@ it('creates the site connected to GitHub and finishes its setup', async () => {
   });
   expect(createSiteCollection).toHaveBeenCalledWith('s1');
   expect(reconcileAfterSiteChange).toHaveBeenCalledWith('u1', 's1');
+  expect(startedPublishing).toHaveBeenCalledWith('u1');
   expect(sendEmail).toHaveBeenCalledTimes(1);
 });
 
@@ -53,4 +56,5 @@ it('creates nothing over the limit', async () => {
   m(siteCreateAllowed).mockResolvedValue(false);
   expect(await createUserSite(owner, 'notes')).toBeNull();
   expect(prisma.site.create).not.toHaveBeenCalled();
+  expect(startedPublishing).not.toHaveBeenCalled();
 });
