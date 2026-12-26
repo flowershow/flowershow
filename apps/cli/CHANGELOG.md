@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2.13.0
+
+- New `fl domain set <domain>`, `fl domain status` and `fl domain remove`: manage a site's custom domain without the dashboard. `set` and `status` print the exact DNS records to add and whether the domain is working yet. The site must be on Premium, and only its owner can change the domain.
+- These commands take `--json`: one object on stdout with `ok`, and on failure `error` (the message), `code` (a stable code such as `premium_required` or `domain_in_use`) and any link a person has to open, such as `upgradeUrl`.
+
 ## 2.12.0
 
 - Publishing to a site that syncs from GitHub is refused by the server, because the next push to the repository would overwrite it. `fl` prints the server's explanation (naming the repository) and how to go ahead: the new `--overwrite-github-sync` flag (on `fl` and `fl sync`) publishes anyway.

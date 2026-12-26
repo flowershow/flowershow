@@ -266,6 +266,28 @@ fl settings --name my-notes     # explicit site name
 
 If you have multiple sites and no `--name` is given, the command lists them and exits.
 
+#### `fl domain set|status|remove`
+
+Manage a site's custom domain. The site must be on Premium, and only its owner can change the domain.
+
+```bash
+fl domain set docs.example.com --name my-notes   # save it and print the DNS records to add
+fl domain status --name my-notes                 # check it now
+fl domain remove --name my-notes                 # the site stays at its flowershow.me address
+```
+
+`fl` doesn't touch your DNS: add the records it prints at your DNS provider, then run `fl domain status` until the status is `active`. Without `--name`, the site linked to the current folder is used, or your only site. Setting the same domain again is safe, and setting another one replaces it. A folder literally named `domain` must be published as `fl ./domain`.
+
+With `--json` the output is one object:
+
+- `ok`, `siteId`, `domain` (`null` when there is none), `url` (the address that works now) and `message` (what to do next).
+- `status`: `none`, `pending_verification` (add the TXT record that proves you own the domain), `pending_dns` (add or fix the A or CNAME record), `active` or `error`.
+- `verified`, `dnsConfigured`, and `live` (a page has been opened through the domain).
+- `records`: each with `type`, `name` (relative to your domain, `@` for the domain itself), `host` (the full name), `value`, `purpose` (`ownership` or `routing`) and `required`.
+- On failure (exit code 1): `ok: false`, `error`, `code` and, when a person has to act, a link. Codes: `usage` (wrong flags or arguments), `not_authenticated`, `site_not_found`, `site_name_required`, `forbidden`, `invalid_domain`, `domain_in_use`, `domain_busy` (try again in a minute), `domain_refused`, `premium_required` (with `upgradeUrl`).
+
+Behind a proxy such as Cloudflare, `dnsConfigured` stays `false` even when the domain works. Open the domain once in a browser and the status becomes `active`.
+
 #### `fl delete <project-name>`
 
 Delete a site and all its files.
@@ -403,7 +425,7 @@ The site is live, but some pages may not be ready yet. The Cloudflare worker pro
 All CLI commands communicate with the Flowershow API:
 
 - **Authentication**: OAuth device flow endpoints
-- **Site Management**: Create, list, and delete sites
+- **Site Management**: Create, list, and delete sites; set, check and remove a custom domain
 - **File Upload**: Presigned URL generation and status polling
 - **User Info**: Retrieve authenticated user details
 

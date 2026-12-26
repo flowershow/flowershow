@@ -70,6 +70,9 @@ type fakeAPI struct {
 
 	statusBlobs []map[string]interface{} // files returned by GET /api/sites/id/:id/status
 
+	// extra, when set, answers authenticated requests first; it reports whether it did.
+	extra func(w http.ResponseWriter, r *http.Request) bool
+
 	githubSynced map[string]string // site ID -> GitHub repo it syncs from (non-dry-run sync without the opt-in header gets 409)
 	syncOptIn    []string          // X-Flowershow-Allow-GitHub-Sync-Overwrite header of each sync request
 }
@@ -192,6 +195,8 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 		return
 	case !authed:
 		writeJSON(w, 401, map[string]string{"message": "unauthorized"})
+		return
+	case f.extra != nil && f.extra(w, r):
 		return
 	case strings.HasPrefix(path, "/api/sites/id/") && strings.HasSuffix(path, "/annotations") && r.Method == "GET":
 		f.mu.Lock()

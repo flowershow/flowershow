@@ -79,6 +79,45 @@ DNS changes can take up to 24 hours to propagate fully (depending on the previou
 
 Until then, the pages of a public site stay reachable at its Flowershow address, though images and files from your site may not load there until the domain works. Password-protected sites send visitors to the custom domain's login page as soon as you add it. Once someone opens your site through your custom domain, which shows the domain works, visitors to the Flowershow address are redirected to it.
 
+## From the command line or API
+
+Scripts and AI agents can do the same without the dashboard, using the [CLI](/docs/reference/cli) (`fl` 2.13.0 or later):
+
+```bash
+fl domain set docs.mycompany.com --name my-site --json
+```
+
+```json
+{
+  "ok": true,
+  "siteId": "cm…",
+  "domain": "docs.mycompany.com",
+  "status": "pending_dns",
+  "message": "Add the DNS records below, …",
+  "verified": true,
+  "dnsConfigured": false,
+  "live": false,
+  "url": "https://my-site-jane.flowershow.me",
+  "records": [
+    {
+      "type": "CNAME",
+      "name": "docs",
+      "host": "docs.mycompany.com",
+      "value": "384ef6fb3ff3c95f.vercel-dns-016.com.",
+      "purpose": "routing",
+      "required": true
+    }
+  ]
+}
+```
+
+Add every record with `"required": true` at your DNS provider, then run `fl domain status --name my-site --json` until `status` is `active`. `pending_verification` means the TXT record is still missing, `pending_dns` means the A or CNAME record is. `fl domain remove` takes the domain off again.
+
+The API is `GET`, `PUT` (`{"domain": "docs.mycompany.com"}`) and `DELETE` on `https://cloud.flowershow.app/api/sites/id/{siteId}/domain`, with a token from [cloud.flowershow.app/tokens](https://cloud.flowershow.app/tokens) as `Authorization: Bearer fs_pat_…`. It returns the same fields without `ok`. Only the site's owner can change the domain.
+
+> [!note]
+> Behind a proxy such as Cloudflare, Flowershow can't see that your DNS is right until someone opens the site through the domain. Open it once, then check the status again.
+
 ## Domain status
 
 - 🟡 **Pending Verification** — Add TXT record to verify ownership
@@ -89,6 +128,10 @@ Until then, the pages of a public site stay reachable at its Flowershow address,
 > The status only checks Vercel's SSL configuration. Your domain may show "Valid Configuration" while you're seeing SSL handshake errors in your browser — this can happen when your DNS provider (e.g. Cloudflare) is still provisioning its own SSL certificate. See the SSL section below.
 
 ## Troubleshooting
+
+### "Already used by another Flowershow site"
+
+A domain and its `www` version belong to one site at a time. Remove the domain from the other site first. If that site isn't yours, contact support@flowershow.app.
 
 ### "Invalid Configuration" won't clear
 
