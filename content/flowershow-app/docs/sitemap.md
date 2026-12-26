@@ -14,7 +14,7 @@ An index of all documentation pages. Fetch this file to discover available docs 
 ## Getting Started
 
 - [Getting Started](/docs/getting-started) — Go from markdown files to a live website in under a minute.
-- [Getting Started — Drag and Drop](/docs/getting-started/drag-and-drop) — Drop your markdown files and get a live site instantly — no account required.
+- [Getting Started — Paste or Drag and Drop](/docs/getting-started/drag-and-drop) — Paste your text or drop your files and get a live site instantly — no account required.
 - [Getting Started — From the Terminal (CLI)](/docs/getting-started/from-cli) — Publish any folder of markdown from the terminal. No repo required.
 - [Getting Started — From GitHub](/docs/getting-started/from-github) — Push to a repo, your site updates automatically.
 - [Getting Started — From Obsidian](/docs/getting-started/from-obsidian) — Publish directly from your Obsidian vault — no GitHub account needed.
