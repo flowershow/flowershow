@@ -459,7 +459,7 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		_ = linkFolder(folderPath, site, siteName)
 	}
 
-	processed := ui.WaitForSync(site.ID, site.URL)
+	processed := ui.WaitForSync(site.ID, site.URL, nil)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -690,7 +690,7 @@ func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
 	return nil
 }
 
-// processingError makes a publish whose files weren't all processed exit
+// processingError makes a publish whose changes aren't all confirmed exit
 // non-zero, so it never reports plain success while pages are missing
 // (flowershow-hi1, flowershow-uh6q). Call it once the rest of the publish
 // output has been printed.
@@ -701,6 +701,9 @@ func processingError(r ui.SyncResult) error {
 	}
 	if n := len(r.Pending); n > 0 {
 		problems = append(problems, fmt.Sprintf("%d file(s) were uploaded but not confirmed as published (listed above). If a page is still missing in a few minutes, publish again.", n))
+	}
+	if n := len(r.NotDeleted); n > 0 {
+		problems = append(problems, fmt.Sprintf("%d file(s) could not be deleted and are still on your site (listed above). Publish again to retry.", n))
 	}
 	if r.Unknown {
 		problems = append(problems, "Your files were uploaded, but their status couldn't be read, so the publish isn't confirmed. If a page is still missing in a few minutes, publish again.")
@@ -742,7 +745,7 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 			}
 			return failWith(err)
 		}
-		printAnonSuccess(saved.LiveURL, saved.ClaimURL, saved.ExpiresAt)
+		printAnonResult(processed, saved.LiveURL, saved.ClaimURL, saved.ExpiresAt)
 		return processingError(processed)
 	}
 	if saved != nil && canLink {
@@ -798,7 +801,7 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 		fmt.Printf("Claim link for this site: %s\n", created.ClaimURL)
 		return err
 	}
-	processed := ui.WaitForSync(site.ID, site.URL)
+	processed := ui.WaitForSync(site.ID, site.URL, nil)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -806,7 +809,7 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 		"duration_ms": time.Since(startTime).Milliseconds(),
 		"anon":        true,
 	})
-	printAnonSuccess(created.LiveURL, created.ClaimURL, created.ExpiresAt)
+	printAnonResult(processed, created.LiveURL, created.ClaimURL, created.ExpiresAt)
 	switch {
 	case !isFolderMode:
 		fmt.Println(anonNotLinkableNote)
@@ -816,10 +819,10 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 	return processingError(processed)
 }
 
-// printAnonSuccess prints the live URL and the claim link, each in full on
+// printAnonResult prints the live URL and the claim link, each in full on
 // its own line (agents relay the claim link to the user).
-func printAnonSuccess(liveURL, claimURL, expiresAt string) {
-	fmt.Printf("\n%s Published (no account): %s\n", ui.Green("✓"), liveURL)
+func printAnonResult(processed ui.SyncResult, liveURL, claimURL, expiresAt string) {
+	fmt.Printf("\n%s: %s\n", ui.PublishHeading(processed, ui.Green("✓")+" Published (no account)"), liveURL)
 	fmt.Printf("Claim it to keep it (expires %s): %s\n\n", formatExpiry(expiresAt), claimURL)
 }
 
@@ -903,7 +906,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 	sp.Stop()
 
 	// Nothing to do
-	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 {
+	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 && len(syncPlan.DeleteFailed) == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
 		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
 		fmt.Printf("%s Site: %s\n", ui.Gray(""), ui.Cyan(site.URL))
@@ -955,7 +958,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		fmt.Printf("%s Deleted %d file(s)\n", ui.Green("✓"), len(syncPlan.Deleted))
 	}
 
-	processed := ui.WaitForSync(site.ID, site.URL)
+	processed := ui.WaitForSync(site.ID, site.URL, syncPlan.DeleteFailed)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -963,7 +966,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		"duration_ms": time.Since(startTime).Milliseconds(),
 	})
 
-	fmt.Printf("\n%s\n", ui.PublishHeading(processed))
+	fmt.Printf("\n%s\n", ui.PublishHeading(processed, ui.Green("✅")+" Publish complete!"))
 	fmt.Printf("   Site: %s\n", ui.Cyan(site.URL))
 	fmt.Printf("   %s\n", ui.Gray(fmt.Sprintf(
 		"New: %d | Updated: %d | Deleted: %d | Unchanged: %d",

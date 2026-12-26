@@ -16,7 +16,7 @@ import (
 func fastWait(t *testing.T) {
 	t.Helper()
 	old := ui.ProcessingWait
-	ui.ProcessingWait = ui.WaitTimes{Poll: 2 * time.Millisecond, SlowPoll: 2 * time.Millisecond, Notice: 10 * time.Millisecond, GiveUp: 80 * time.Millisecond}
+	ui.ProcessingWait = ui.WaitTimes{Poll: 2 * time.Millisecond, SlowPoll: 2 * time.Millisecond, Notice: 10 * time.Millisecond, GiveUp: 300 * time.Millisecond}
 	t.Cleanup(func() { ui.ProcessingWait = old })
 }
 
@@ -59,7 +59,7 @@ func TestPublish_StillProcessing_Fails(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a publish that isn't confirmed must fail, got:\n%s", out)
 	}
-	for _, want := range []string{"slow.md", "bad.md: it broke", "still waiting", "not all are confirmed"} {
+	for _, want := range []string{"slow.md", "bad.md: it broke", "still waiting", "not all changes are confirmed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output should contain %q, got:\n%s", want, out)
 		}
@@ -93,7 +93,7 @@ func TestPublish_SlowButProgressing_Succeeds(t *testing.T) {
 	f := setupFakeAPI(t, true, "notes")
 	dir := makeFolder(t, "whatever", "notes")
 	start := time.Now()
-	const files, each = 6, 40 * time.Millisecond // 240 ms in all, past GiveUp
+	const files, each = 6, 100 * time.Millisecond // 600 ms in all, past GiveUp
 	serveStatus(f, func(int) []map[string]interface{} {
 		done := int(time.Since(start) / each)
 		blobs := []map[string]interface{}{}
@@ -165,12 +165,54 @@ func TestPublishJSON_StillProcessing_KeepsLinks(t *testing.T) {
 		return []map[string]interface{}{blob("slow.md", "uploading")}
 	})
 
-	res, _, err := runJSON(t, []string{dir}, true)
+	res, stderr, err := runJSON(t, []string{dir}, true)
 
 	if err == nil || res.OK || res.Error == "" {
 		t.Fatalf("want ok false with an error, got %+v", res)
 	}
+	if strings.Contains(stderr, "Published (no account)") {
+		t.Errorf("must not claim success, got:\n%s", stderr)
+	}
 	if res.URL != anonLiveURL || res.ClaimURL != anonClaimURL {
 		t.Fatalf("the links must not be lost, got %+v", res)
+	}
+}
+
+// With a login that is no longer valid the server gives its public answer,
+// which has no list of files.
+func TestPublish_StatusErrorWithoutFiles_Fails(t *testing.T) {
+	fastWait(t)
+	f := setupFakeAPI(t, true, "notes")
+	dir := makeFolder(t, "whatever", "notes")
+	f.extra = func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/status") {
+			return false
+		}
+		writeJSON(w, 200, map[string]interface{}{"status": "error", "errors": []map[string]string{{"path": "a.md", "error": "it broke"}}})
+		return true
+	}
+
+	out, err := captureOutput(t, func() error { return runPublish([]string{dir}, "", true, false, false) })
+
+	if err == nil || strings.Contains(out, "Publish complete!") {
+		t.Fatalf("want a failure, got err=%v:\n%s", err, out)
+	}
+}
+
+func TestPublish_DeleteFailed_Fails(t *testing.T) {
+	fastWait(t)
+	f := setupFakeAPI(t, true, "notes")
+	dir := makeFolder(t, "whatever", "notes")
+	f.syncAllUnchanged = true
+	f.deleteFailed = []string{"old.md"}
+	f.statusBlobs = []map[string]interface{}{blob("old.md", "error")}
+
+	out, err := captureOutput(t, func() error { return runPublish([]string{dir}, "", true, false, false) })
+
+	if err == nil || strings.Contains(out, "Already in sync") || strings.Contains(out, "may be missing") {
+		t.Fatalf("a file that couldn't be deleted is still public, got err=%v:\n%s", err, out)
+	}
+	if !strings.Contains(out, "old.md") {
+		t.Errorf("the file should be named, got:\n%s", out)
 	}
 }

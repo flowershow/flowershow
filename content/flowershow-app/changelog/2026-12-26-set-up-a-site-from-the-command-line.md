@@ -25,3 +25,4 @@ You need `fl` 2.13.0 or later. More: [[custom-domain|Custom domain]].
 - Switching between `www.example.com` and `example.com` no longer takes the site down.
 - A domain that another site already uses now gets a clear message, and its `www` version counts as in use too.
 - Domains typed with capital letters now work.
+- `fl` waits until your files are really published. If a file fails, can't be deleted or isn't confirmed in time, it says which and exits with an error, instead of reporting success.

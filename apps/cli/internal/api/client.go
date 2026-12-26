@@ -111,11 +111,13 @@ type UploadURL struct {
 }
 
 type SyncFilesResponse struct {
-	ToUpload  []UploadURL `json:"toUpload"`
-	ToUpdate  []UploadURL `json:"toUpdate"`
-	Deleted   []string    `json:"deleted"`
-	Unchanged []string    `json:"unchanged"`
-	Summary   struct {
+	ToUpload []UploadURL `json:"toUpload"`
+	ToUpdate []UploadURL `json:"toUpdate"`
+	Deleted  []string    `json:"deleted"`
+	// DeleteFailed files should have been deleted but are still on the site.
+	DeleteFailed []string `json:"deleteFailed,omitempty"`
+	Unchanged    []string `json:"unchanged"`
+	Summary      struct {
 		ToUpload  int `json:"toUpload"`
 		ToUpdate  int `json:"toUpdate"`
 		Deleted   int `json:"deleted"`

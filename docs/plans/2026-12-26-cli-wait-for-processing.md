@@ -12,6 +12,7 @@ After uploading, `fl` polls the site's status for 30 seconds. If files are still
 - **Say so after 30 seconds:** one line that files are still being processed, the site's address, that `fl` is waiting, and that stopping it doesn't stop the publish. From then on, poll every 2 seconds instead of twice a second.
 - **Giving up is a failure:** list the files that failed and those still pending, and exit 1 with "not confirmed as published … if a page is still missing in a few minutes, publish again". Pending files are re-sent by the next publish. The summary no longer says "Publish complete!" then.
 - A status that can't be read follows the same rule, except that a refusal (401, 403, 404, 410) ends the wait at once. A status without any files doesn't count as done. Read requests get a one-minute timeout.
+- A file the server couldn't delete is listed as still on the site, and the publish fails (added after the code review).
 - `--json`: `ok: false` and `error`, with `url`, `siteId` and the claim link as today. No new fields or flags.
 
 ## Not doing

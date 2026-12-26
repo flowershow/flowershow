@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -165,16 +166,18 @@ func DashboardURL(siteID string) string {
 }
 
 // SyncResult holds the outcome of WaitForSync. Pending files weren't confirmed
-// before it gave up. Unknown means the status couldn't be read.
+// before it gave up. NotDeleted files should be gone but are still on the site.
+// Unknown means the status couldn't be read.
 type SyncResult struct {
-	Errors  []api.BlobStatus
-	Pending []api.BlobStatus
-	Unknown bool
+	Errors     []api.BlobStatus
+	Pending    []api.BlobStatus
+	NotDeleted []string
+	Unknown    bool
 }
 
 // OK reports whether every file is known to be processed without an error.
 func (r SyncResult) OK() bool {
-	return len(r.Errors) == 0 && len(r.Pending) == 0 && !r.Unknown
+	return len(r.Errors) == 0 && len(r.Pending) == 0 && len(r.NotDeleted) == 0 && !r.Unknown
 }
 
 // WaitTimes are the timings of WaitForSync.
@@ -198,14 +201,14 @@ var ProcessingWait = WaitTimes{
 
 // WaitForSync waits until the site's files are processed, showing an inline
 // status line, and lists the files that failed. It keeps waiting as long as
-// files keep finishing.
-func WaitForSync(siteID, siteURL string) SyncResult {
+// files keep finishing. notDeleted are the files the server couldn't delete.
+func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
 	start := time.Now()
 	lastProgress := start
 	initialPending, lastPending := -1, -1
 	poll := ProcessingWait.Poll
 	noticed := false
-	result := SyncResult{Unknown: true}
+	result := SyncResult{Unknown: true, NotDeleted: notDeleted}
 
 	for {
 		status, err := api.GetSiteStatus(siteID)
@@ -214,14 +217,23 @@ func WaitForSync(siteID, siteURL string) SyncResult {
 			result.Unknown = true // asking again won't help
 			break
 		}
-		// "pending" without files: the server doesn't know this publish (yet).
-		if err == nil && !(len(status.Blobs) == 0 && status.Status == "pending") {
-			result = SyncResult{}
+		// Without a list of files only "complete" is good news: "pending" means
+		// the server doesn't know this publish (yet), and "error" is the public
+		// answer, given when the login is no longer valid.
+		if err == nil && len(status.Blobs) == 0 && status.Status == "error" {
+			result.Unknown = true
+			break
+		}
+		if err == nil && (len(status.Blobs) > 0 || status.Status == "complete") {
+			result = SyncResult{NotDeleted: notDeleted}
 			for _, b := range status.Blobs {
 				switch b.Status {
 				case "uploading":
 					result.Pending = append(result.Pending, b)
 				case "error", "expired":
+					if slices.Contains(notDeleted, b.Path) {
+						continue
+					}
 					result.Errors = append(result.Errors, b)
 				}
 			}
@@ -251,7 +263,7 @@ func WaitForSync(siteID, siteURL string) SyncResult {
 		if !noticed && time.Since(start) >= ProcessingWait.Notice {
 			noticed = true
 			poll = ProcessingWait.SlowPoll
-			fmt.Printf("\n%s Files are still being processed; still waiting for them.\n"+
+			fmt.Printf("\n%s Not all files are confirmed as published yet; still waiting.\n"+
 				"  Your files are uploaded, so stopping this command doesn't stop the publish.\n"+
 				"  Site: %s\n", yellow("⚠️"), cyan(siteURL))
 		}
@@ -268,6 +280,12 @@ func WaitForSync(siteID, siteURL string) SyncResult {
 			fmt.Printf("  %s %s: %s\n", yellow("-"), b.Path, errMsg)
 		}
 	}
+	if len(notDeleted) > 0 {
+		fmt.Printf("\n%s %d file(s) could not be deleted and are still on your site:\n", yellow("⚠️"), len(notDeleted))
+		for _, path := range notDeleted {
+			fmt.Printf("  %s %s\n", yellow("-"), path)
+		}
+	}
 	if len(result.Pending) > 0 {
 		fmt.Printf("\n%s %d file(s) still processing:\n", yellow("⚠️"), len(result.Pending))
 		for _, b := range result.Pending {
@@ -277,13 +295,13 @@ func WaitForSync(siteID, siteURL string) SyncResult {
 	return result
 }
 
-// PublishHeading is the heading of a publish summary: it says "complete" only
-// if everything was processed.
-func PublishHeading(r SyncResult) string {
+// PublishHeading is the heading of a publish summary: done, or, unless every
+// file is confirmed, that it isn't.
+func PublishHeading(r SyncResult, done string) string {
 	if r.OK() {
-		return green("✅") + " Publish complete!"
+		return done
 	}
-	return yellow("⚠️") + " Files uploaded, but not all are confirmed as published."
+	return yellow("⚠️") + " Files uploaded, but not all changes are confirmed as published"
 }
 
 // Cyan returns a cyan-colored string.
