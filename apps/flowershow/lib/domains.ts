@@ -75,10 +75,16 @@ export const getDomainVariant = (domain: string) =>
 export const removeDomainAndVariantFromVercelProject = async (
   domain: string,
 ) => {
-  return await Promise.all([
+  // Wait for both, even if one fails: callers hold a lock on the pair, and a
+  // removal still running after it is released could hit the next holder.
+  const results = await Promise.allSettled([
     removeDomainFromVercelProject(domain),
     removeDomainFromVercelProject(getDomainVariant(domain)),
   ]);
+  return results.map((result) => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
 };
 
 export const removeDomainFromVercelProject = async (domain: string) => {
