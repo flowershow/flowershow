@@ -17,8 +17,6 @@ interface Props extends React.PropsWithChildren {
   /** Pre-computed label, e.g. "8 min read". Omitted when reading time is off. */
   readingTime?: string;
   updated?: LastUpdated;
-  /** For the `updated` date. */
-  locale?: string;
   /** Trail shown above the title; the last crumb is the current page. */
   breadcrumbs?: Breadcrumb[];
   authors?: {
@@ -41,7 +39,6 @@ export const BlogLayout: React.FC<Props> = ({
   date,
   readingTime,
   updated,
-  locale = 'en-US',
   breadcrumbs,
   authors,
   tags,
@@ -167,7 +164,8 @@ export const BlogLayout: React.FC<Props> = ({
               </div>
             )}
 
-            {updated && <UpdatedDate updated={updated} locale={locale} />}
+            {/* en-US, as `date` beside it */}
+            {updated && <UpdatedDate updated={updated} locale="en-US" />}
 
             {readingTime && (
               <div className="page-header-reading-time">

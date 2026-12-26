@@ -67,7 +67,7 @@ date: 2024-03-06 # YYYY-MM-DD format
 
 ### Last updated
 
-Show "Updated <date>" in the page header, so readers know how fresh a page is.
+Show "Updated November 30, 2026" in the page header, so readers know how fresh a page is.
 
 It is off by default. Turn it on for the whole site under **Settings → Content → Show Last Updated** in the dashboard, or in `config.json`:
 
@@ -93,7 +93,8 @@ Flowershow never guesses:
 - Publishing or syncing an unchanged file does not move the date.
 - A computed date is hidden if it is not later than the page's `date`.
 - Any change to the file counts, including a frontmatter-only edit. So does switching between GitHub and the CLI if the two use different line endings.
-- A renamed or moved file is a new page, so it starts again without a date.
+- A renamed or moved file is a new page, so it starts again without a date. So does a site replaced with `overwrite: true` through the REST API.
+- Computed dates are days in UTC.
 
 ### Reading time
 

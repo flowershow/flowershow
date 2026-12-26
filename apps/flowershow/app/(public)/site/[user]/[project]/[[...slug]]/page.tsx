@@ -1216,7 +1216,6 @@ async function renderSitePage(
               <BlogLayout
                 {...pageHeaderProps}
                 updated={lastUpdated}
-                locale={locale}
                 actions={pageActions}
               >
                 {filePage ? (

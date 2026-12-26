@@ -515,7 +515,7 @@ Show an estimated reading time (e.g. "8 min read") in the page header. Pages can
 **Type:** `boolean`  
 **Default:** `false`
 
-Show "Updated <date>" in the page header. Pages can override it with `showLastUpdated` in frontmatter, and state the date with `updated`. [[page-headers#last-updated|Learn more →]]
+Show "Updated November 30, 2026" in the page header. Pages can override it with `showLastUpdated` in frontmatter, and state the date with `updated`. [[page-headers#last-updated|Learn more →]]
 
 ```json
 "showLastUpdated": true
