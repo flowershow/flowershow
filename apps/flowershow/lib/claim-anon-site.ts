@@ -47,22 +47,22 @@ export async function claimAnonSite(
     now = new Date(),
   } = input;
 
-  let anonymousUserId: string | null = null;
+  let ownerIds: string[];
   if (claimToken) {
     const claim = verifySiteClaimToken(claimToken);
     if (!claim || claim.siteId !== siteId) {
       return fail(403, 'Invalid claim link for this site');
     }
-    anonymousUserId = claim.anonymousUserId;
+    ownerIds = [claim.anonymousUserId];
   } else if (ownershipToken) {
-    anonymousUserId = verifyOwnershipToken(ownershipToken);
+    ownerIds = verifyOwnershipToken(ownershipToken);
   } else {
     return fail(
       400,
       'siteId and either claimToken or ownershipToken are required',
     );
   }
-  if (!anonymousUserId) return fail(403, 'Invalid ownership token');
+  if (ownerIds.length === 0) return fail(403, 'Invalid ownership token');
 
   const site = await prisma.site.findUnique({
     where: { id: siteId },
@@ -77,7 +77,8 @@ export async function claimAnonSite(
   if (site.userId !== ANONYMOUS_USER_ID) {
     return fail(409, 'This site has already been claimed');
   }
-  if (site.anonymousOwnerId !== anonymousUserId) {
+  const { anonymousOwnerId } = site;
+  if (!anonymousOwnerId || !ownerIds.includes(anonymousOwnerId)) {
     return fail(403, 'Ownership verification failed');
   }
   // Claim links stop working once the anonymous site has expired (the DB
@@ -95,7 +96,7 @@ export async function claimAnonSite(
     where: {
       id: siteId,
       userId: ANONYMOUS_USER_ID,
-      anonymousOwnerId: anonymousUserId,
+      anonymousOwnerId,
       ...(claimToken && {
         OR: [
           { isTemporary: false },

@@ -25,7 +25,7 @@ import { z } from 'zod';
 import type { SiteConfig } from '@/components/types';
 import { SiteCreatedEmail } from '@/emails/site-created';
 import { env } from '@/env.mjs';
-import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
+import { ANONYMOUS_USER_ID, hashAnonymousUserId } from '@/lib/anonymous-user';
 import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
@@ -144,7 +144,15 @@ async function narrowSiteForCaller(
     rest.id,
     ctx,
   );
-  if (access) return rest;
+  if (access) {
+    // Visitors get only a hash of the anonymous owner's ID: enough for the
+    // banner to recognise the owner's own browser.
+    return {
+      ...rest,
+      anonymousOwnerId:
+        rest.anonymousOwnerId && hashAnonymousUserId(rest.anonymousOwnerId),
+    };
+  }
   // No access to this restricted site: drop internal metadata, keep routing fields.
   const {
     ghRepository: _ghRepository,

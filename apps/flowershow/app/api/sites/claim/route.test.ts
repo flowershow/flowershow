@@ -171,7 +171,9 @@ describe('POST /api/sites/claim', () => {
   });
 
   it('still accepts a legacy ownershipToken', async () => {
-    const ownershipToken = generateOwnershipToken('anon-1');
+    const ownershipToken = generateOwnershipToken({
+      anonymousUserId: 'anon-1',
+    });
     const res = await POST(req({ siteId: 'site-1', ownershipToken }));
     expect(res.status).toBe(200);
     expect(update).toHaveBeenCalledWith({

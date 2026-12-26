@@ -11,7 +11,6 @@ vi.mock('posthog-js', () => ({ default: { capture: vi.fn() } }));
 // jsdom has no File.arrayBuffer
 vi.mock('@/lib/client-sha256', () => ({ sha256Hex: async () => 'sha' }));
 vi.mock('@/lib/client-anonymous-user', () => ({
-  getOrCreateAnonymousUserId: () => 'browser-id',
   setAnonymousToken: mocks.setAnonymousToken,
 }));
 vi.mock('@/providers/modal', () => ({
@@ -47,6 +46,7 @@ beforeEach(() => {
         files: [{ fileName: 'README.md', uploadUrl: 'https://r2.test/put' }],
         liveUrl,
         ownershipToken: 'token',
+        anonymousUserId: 'browser-id',
       });
     }
     if (url.endsWith('/status')) return Response.json(mocks.status);
@@ -76,9 +76,8 @@ describe('/dragndrop', () => {
     const request = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
     expect(request).toMatchObject({
       files: [{ fileName: 'README.md', fileSize: 4 }],
-      anonymousUserId: 'browser-id',
     });
-    expect(mocks.setAnonymousToken).toHaveBeenCalledWith('token');
+    expect(mocks.setAnonymousToken).toHaveBeenCalledWith('token', 'browser-id');
     fireEvent.click(screen.getByRole('button', { name: 'Publish another' }));
     expect(box()).toHaveValue('');
   });
@@ -89,7 +88,7 @@ describe('/dragndrop', () => {
     await screen.findByText('Published, with a problem');
     expect(screen.getByRole('alert')).toHaveTextContent('Bad frontmatter.');
     expect(screen.getByText(liveUrl)).toBeInTheDocument();
-    expect(mocks.setAnonymousToken).toHaveBeenCalledWith('token');
+    expect(mocks.setAnonymousToken).toHaveBeenCalledWith('token', 'browser-id');
     expect(localStorage.getItem('flowershow_site_ids')).toBe('["s1"]');
     fireEvent.click(
       screen.getByRole('button', { name: 'Edit and publish again' }),
