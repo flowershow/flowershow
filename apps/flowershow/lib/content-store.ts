@@ -102,7 +102,7 @@ const emptyS3Directory = async (dir: string) => {
 
   // Only send delete command if we have objects to delete
   if (objectsToDelete.length > 0) {
-    await s3Client.send(
+    const { Errors } = await s3Client.send(
       new DeleteObjectsCommand({
         Bucket: S3_BUCKET_NAME,
         Delete: {
@@ -111,6 +111,12 @@ const emptyS3Directory = async (dir: string) => {
         },
       }),
     );
+    // Per-key failures come back in a 200 response.
+    if (Errors?.length) {
+      throw new Error(
+        `Failed to delete ${Errors.length} objects under ${dir}: ${Errors[0]?.Code}`,
+      );
+    }
   }
 
   if (listedObjects.IsTruncated) await emptyS3Directory(dir);

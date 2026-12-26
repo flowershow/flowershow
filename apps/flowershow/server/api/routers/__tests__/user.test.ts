@@ -14,6 +14,10 @@ vi.mock('@/server/auth', () => ({
 vi.mock('@/server/db', () => ({ db: {} }));
 vi.mock('@/lib/stripe', () => ({ stripe: {} }));
 vi.mock('@/lib/typesense', () => ({ deleteSiteCollection: vi.fn() }));
+vi.mock('@/lib/content-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/content-store')>()),
+  deleteProject: vi.fn(),
+}));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -41,7 +45,12 @@ vi.mock('@/lib/transactional-email', () => ({
 // ── Imports ───────────────────────────────────────────────────────
 
 import { appRouter } from '@/server/api/root';
+import { env } from '@/env.mjs';
+import { deleteProject } from '@/lib/content-store';
+import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import PostHogClient from '@/lib/server-posthog';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
+import { deleteSiteCollection } from '@/lib/typesense';
 
 // ── Helpers ───────────────────────────────────────────────────────
 
@@ -91,6 +100,92 @@ describe('user.deleteAccount', () => {
         idempotencyKey: 'account-deleted:user-1',
       }),
     );
+  });
+
+  describe('with sites', () => {
+    const makeSitesDb = () =>
+      makeDb({
+        ...USER,
+        sites: [
+          { id: 's1', projectName: 'one', customDomain: null },
+          { id: 's2', projectName: 'two', customDomain: 'two.example.com' },
+        ],
+      });
+
+    it('deletes the files and search index of every site, before the account', async () => {
+      const db = makeSitesDb();
+      db.user.delete.mockImplementation(async () => {
+        for (const id of ['s1', 's2']) {
+          expect(deleteProject).toHaveBeenCalledWith(id);
+          expect(deleteSiteCollection).toHaveBeenCalledWith(id);
+        }
+        vi.mocked(deleteProject).mockClear();
+      });
+      await createCaller(db).user.deleteAccount({ confirm: 'ada' });
+
+      expect(db.user.delete).toHaveBeenCalledTimes(1);
+      // Once more after the account is gone.
+      expect(vi.mocked(deleteProject).mock.calls).toEqual([['s1'], ['s2']]);
+    });
+
+    it.each([
+      ['files', deleteProject],
+      ['search index', deleteSiteCollection],
+    ])(
+      'keeps the account when deleting the %s of a site fails',
+      async (_, fn) => {
+        vi.mocked(fn)
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new Error('internal detail'));
+        const db = makeSitesDb();
+
+        await expect(
+          createCaller(db).user.deleteAccount({ confirm: 'ada' }),
+        ).rejects.toThrow(/account is still here. Please try again/);
+
+        expect(db.user.delete).not.toHaveBeenCalled();
+        expect(sendTransactionalEmail).not.toHaveBeenCalled();
+        expect(PostHogClient().captureException).toHaveBeenCalledWith(
+          expect.any(Error),
+          'system',
+          expect.objectContaining({ siteId: 's2' }),
+        );
+      },
+    );
+
+    it('reports a failure after the account is gone, and still finishes', async () => {
+      const db = makeSitesDb();
+      db.user.delete.mockImplementation(async () => {
+        vi.mocked(deleteProject).mockRejectedValueOnce(new Error('storage'));
+      });
+      const result = await createCaller(db).user.deleteAccount({
+        confirm: 'ada',
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(PostHogClient().captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        'system',
+        expect.objectContaining({ siteId: 's1' }),
+      );
+      expect(deleteProject).toHaveBeenLastCalledWith('s2');
+      expect(sendTransactionalEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes custom domains in production', async () => {
+      const before = env.NEXT_PUBLIC_VERCEL_ENV;
+      (env as any).NEXT_PUBLIC_VERCEL_ENV = 'production';
+      try {
+        await createCaller(makeSitesDb()).user.deleteAccount({
+          confirm: 'ada',
+        });
+      } finally {
+        (env as any).NEXT_PUBLIC_VERCEL_ENV = before;
+      }
+      expect(
+        vi.mocked(removeDomainAndVariantFromVercelProject).mock.calls,
+      ).toEqual([['two.example.com']]);
+    });
   });
 
   it('does not delete or email when the confirmation does not match the username', async () => {

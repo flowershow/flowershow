@@ -40,6 +40,7 @@ import {
   fetchFile,
   generatePresignedUploadUrl,
 } from '@/lib/content-store';
+import { deleteSiteContent } from '@/lib/delete-site-content';
 import { pickBlobForSlug } from '@/lib/converted-blob';
 import {
   CUSTOM_CSS_PATH,
@@ -83,7 +84,7 @@ import {
   validateConfigPatch,
 } from '@/lib/site-config';
 import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
-import { createSiteCollection, deleteSiteCollection } from '@/lib/typesense';
+import { createSiteCollection } from '@/lib/typesense';
 import { extractWikiLinkTarget } from '@/lib/utils';
 import {
   SITE_NAME_MAX_LENGTH,
@@ -868,6 +869,7 @@ export const siteRouter = createTRPCRouter({
         });
       }
 
+      await deleteSiteContent(site.id);
       await ctx.db.site.delete({
         where: { id: site.id },
       });
@@ -875,9 +877,6 @@ export const siteRouter = createTRPCRouter({
       if (site.customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
         await removeDomainAndVariantFromVercelProject(site.customDomain);
       }
-
-      await deleteProject(site.id);
-      await deleteSiteCollection(site.id);
 
       const posthog = PostHogClient();
       posthog.capture({
