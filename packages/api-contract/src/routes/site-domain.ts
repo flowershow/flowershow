@@ -90,7 +90,7 @@ export function registerSiteDomainRoutes(registry: OpenAPIRegistry) {
         },
       },
       '409': error(
-        '`domain_in_use`: another Flowershow site uses this domain, or its www or bare twin',
+        '`domain_in_use`: another Flowershow site uses this domain, or its www or bare twin. `domain_busy`: it is being changed right now, so try again',
       ),
       '502': error(
         '`domain_refused`: our hosting provider would not add the domain. The site keeps the domain it had.',

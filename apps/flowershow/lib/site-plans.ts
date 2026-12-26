@@ -111,10 +111,9 @@ async function writeSiteDowngrade(
     data: {
       plan: 'FREE',
       planSource: null,
-      ...(site.customDomain && {
-        customDomain: null,
-        customDomainLiveAt: null,
-      }),
+      // Always: a domain may have been set since we read the site.
+      customDomain: null,
+      customDomainLiveAt: null,
       ...(storageAllowanceBytes !== undefined && { storageAllowanceBytes }),
     },
   });
@@ -126,15 +125,7 @@ async function removeDowngradedDomain(
   domain: string,
 ): Promise<void> {
   if (env.NEXT_PUBLIC_VERCEL_ENV !== 'production') return;
-  try {
-    await releaseCustomDomain(domain);
-  } catch (error) {
-    log('Vercel domain removal on downgrade failed', SeverityNumber.ERROR, {
-      siteId,
-      domain,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
+  await releaseCustomDomain(domain);
 }
 
 /**

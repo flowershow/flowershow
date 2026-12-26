@@ -173,6 +173,7 @@ const DOMAIN_ERROR_TRPC_CODE = {
   invalid_domain: 'BAD_REQUEST',
   premium_required: 'FORBIDDEN',
   domain_in_use: 'CONFLICT',
+  domain_busy: 'CONFLICT',
   domain_refused: 'INTERNAL_SERVER_ERROR',
 } as const satisfies Record<SetDomainErrorCode, TRPCError['code']>;
 

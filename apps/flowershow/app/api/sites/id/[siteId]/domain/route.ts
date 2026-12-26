@@ -22,6 +22,9 @@ import { siteAccessDenied } from '@/lib/site-auth';
 import { isSiteOwner, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import prisma from '@/server/db';
 
+// Setting a domain can take several slow calls to Vercel.
+export const maxDuration = 60;
+
 type Props = { params: Promise<{ siteId: string }> };
 
 const errorJson = (status: number, error: string, message: string) =>
@@ -31,6 +34,7 @@ const ERROR_STATUS: Record<SetDomainErrorCode, number> = {
   invalid_domain: 400,
   premium_required: 403,
   domain_in_use: 409,
+  domain_busy: 409,
   domain_refused: 502,
 };
 

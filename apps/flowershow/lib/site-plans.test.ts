@@ -450,7 +450,7 @@ describe('downgradeSiteToFree', () => {
     expect(data.storageAllowanceBytes).toBe(
       BigInt(Math.ceil((total * 11) / 10)),
     );
-    expect(data).not.toHaveProperty('customDomain');
+    expect(data).toHaveProperty('customDomain', null);
   });
 
   it('race lost: no Vercel call', async () => {
@@ -467,30 +467,6 @@ describe('downgradeSiteToFree', () => {
 
     expect(changed).toBe(false);
     expect(releaseCustomDomain).not.toHaveBeenCalled();
-  });
-
-  it('Vercel failure is logged at ERROR, not rethrown; the DB write stands', async () => {
-    vi.mocked(releaseCustomDomain).mockRejectedValueOnce(
-      new Error('vercel down'),
-    );
-
-    await expect(
-      downgradeSiteToFree(
-        {
-          id: 'site-1',
-          customDomain: 'example.com',
-          storageAllowanceBytes: null,
-        },
-        expected,
-      ),
-    ).resolves.toBe(true);
-
-    expect(prisma.site.updateMany).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      expect.any(String),
-      17,
-      expect.objectContaining({ siteId: 'site-1', domain: 'example.com' }),
-    );
   });
 });
 

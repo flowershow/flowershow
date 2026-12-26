@@ -2513,7 +2513,8 @@ describe('site.create rate limit', () => {
 
 /** Saving a domain locks the pair and checks that no other site holds it. */
 function allowDomainClaim(db: any) {
-  db.$executeRaw = vi.fn();
+  db.$executeRaw = vi.fn(async () => 1);
+  db.$queryRaw = vi.fn(async () => [{ locked: true }]);
   db.site.findFirst = vi.fn(async () => null);
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
 }

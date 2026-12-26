@@ -26,6 +26,7 @@ vi.mock('@/lib/domains', async (orig) => ({
 vi.mock('@/server/db', () => {
   const db: any = {
     $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
     site: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   };
   db.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(db));
@@ -40,6 +41,7 @@ import {
   removeDomainAndVariantFromVercelProject,
   setDomainRedirect,
 } from '@/lib/domains';
+import { log } from '@/lib/otel-logger';
 import prisma from '@/server/db';
 import {
   describeSiteDomain,
@@ -71,13 +73,33 @@ beforeEach(() => {
   env.NEXT_PUBLIC_VERCEL_ENV = 'production';
   m(prisma.$transaction).mockImplementation((fn: any) => fn(prisma));
   m(prisma.site.findFirst).mockResolvedValue(null);
+  m(prisma.$executeRaw).mockResolvedValue(1);
+  m(prisma.$queryRaw).mockResolvedValue([{ locked: true }]);
   m(addDomainToVercel).mockResolvedValue({ name: 'x' });
   m(getConfigResponse).mockResolvedValue(null);
   m(removeDomainAndVariantFromVercelProject).mockResolvedValue([]);
 });
 
 describe('setCustomDomain', () => {
+  it.each([
+    ['the site', () => m(prisma.$executeRaw).mockResolvedValue(0)],
+    [
+      'the pair',
+      () => m(prisma.$queryRaw).mockResolvedValue([{ locked: false }]),
+    ],
+  ])('does not queue behind another change of %s', async (_, arrange) => {
+    arrange();
+    expect(await setCustomDomain(site(), 'example.com')).toMatchObject({
+      code: 'domain_busy',
+    });
+    expect(addDomainToVercel).not.toHaveBeenCalled();
+    expect(prisma.site.update).not.toHaveBeenCalled();
+  });
+
   it('saves the domain in lowercase and adds it and its twin to Vercel', async () => {
+    m(prisma.site.findFirst)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ id: 's1' });
     const r = await setCustomDomain(site(), ' Docs.Example.com. ');
     expect(r).toEqual({
       ok: true,
@@ -96,12 +118,13 @@ describe('setCustomDomain', () => {
 
   it('takes the pair lock before checking who holds the domain', async () => {
     await setCustomDomain(site(), 'www.example.com');
-    const [row, pair] = m(prisma.$executeRaw).mock.calls;
-    expect(row![0].join('?')).toContain('FOR NO KEY UPDATE');
+    const [row] = m(prisma.$executeRaw).mock.calls;
+    const [pair] = m(prisma.$queryRaw).mock.calls;
+    expect(row![0].join('?')).toContain('FOR NO KEY UPDATE SKIP LOCKED');
     expect(row![1]).toBe('s1');
-    expect(pair![0].join('?')).toContain('pg_advisory_xact_lock');
+    expect(pair![0].join('?')).toContain('pg_try_advisory_xact_lock');
     expect(pair![1]).toBe('custom-domain:example.com');
-    expect(m(prisma.$executeRaw).mock.invocationCallOrder[1]!).toBeLessThan(
+    expect(m(prisma.$queryRaw).mock.invocationCallOrder[0]!).toBeLessThan(
       m(prisma.site.findFirst).mock.invocationCallOrder[0]!,
     );
   });
@@ -177,7 +200,7 @@ describe('setCustomDomain', () => {
       );
       // After the write this site holds the pair, so nothing is released.
       m(prisma.site.findFirst).mockImplementation(async (a: any) =>
-        a.where.id ? null : { id: 's1' },
+        a.where.id?.not ? null : { id: 's1' },
       );
       return redirects;
     };
@@ -202,6 +225,13 @@ describe('setCustomDomain', () => {
         'www.example.com': null,
       });
       expect(prisma.site.update).not.toHaveBeenCalled();
+    });
+
+    it('keeps the old name serving when the change is not saved', async () => {
+      const redirects = vercel();
+      m(prisma.site.update).mockRejectedValue({ code: 'P2028' });
+      expect(await change()).toMatchObject({ code: 'domain_refused' });
+      expect(redirects['www.example.com']).toBeNull();
     });
 
     it('keeps both names serving when only the redirect is refused', async () => {
@@ -279,8 +309,10 @@ describe('setCustomDomain', () => {
 });
 
 describe('removing a domain', () => {
-  it('clears the site, then releases the domain', async () => {
-    await removeCustomDomain(site({ customDomain: 'example.com' }));
+  it('clears the site, then releases the domain it had by then', async () => {
+    const stale = siteRow({ customDomain: 'old.com' });
+    site({ customDomain: 'example.com' });
+    await removeCustomDomain(stale);
     expect(m(prisma.site.update).mock.calls[0]![0].data).toEqual({
       customDomain: null,
       customDomainLiveAt: null,
@@ -301,6 +333,11 @@ describe('removing a domain', () => {
       new Error('down'),
     );
     await removeCustomDomain(site({ customDomain: 'example.com' }));
+    expect(log).toHaveBeenCalledWith(
+      'Vercel domain removal failed',
+      17,
+      expect.objectContaining({ domain: 'example.com', error: 'down' }),
+    );
   });
 });
 

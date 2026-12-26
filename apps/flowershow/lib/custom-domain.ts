@@ -1,5 +1,5 @@
 import type { SiteDomain, SiteDomainRecord } from '@flowershow/api-contract';
-import type { Plan, PrismaClient } from '@prisma/client';
+import type { Plan, Prisma, PrismaClient } from '@prisma/client';
 import { env } from '@/env.mjs';
 import {
   addDomainToVercel,
@@ -43,6 +43,7 @@ export type SetDomainErrorCode =
   | 'invalid_domain'
   | 'premium_required'
   | 'domain_in_use'
+  | 'domain_busy'
   | 'domain_refused';
 
 export type SetDomainResult =
@@ -85,6 +86,17 @@ function pairHeldWhere(domain: string, exceptSiteId?: string) {
 const lockKey = (domain: string) =>
   `custom-domain:${domain.startsWith('www.') ? domain.slice(4) : domain}`;
 
+/** Take the pair's lock, or say that someone else has it. */
+async function tryLockPair(
+  tx: Prisma.TransactionClient,
+  domain: string,
+): Promise<boolean> {
+  const [row] = await tx.$queryRaw<
+    { locked: boolean }[]
+  >`SELECT pg_try_advisory_xact_lock(hashtext(${lockKey(domain)})) AS locked`;
+  return row?.locked === true;
+}
+
 export async function setCustomDomain(
   site: DomainSite,
   rawDomain: string,
@@ -112,10 +124,18 @@ export async function setCustomDomain(
   try {
     result = await db.$transaction(
       async (tx): Promise<SetDomainResult> => {
-        // One change per site at a time, and work from what is saved now: the
-        // caller's copy may be stale. NO KEY keeps publishes unblocked.
-        await tx.$executeRaw`SELECT 1 FROM "Site" WHERE id = ${site.id} FOR NO KEY UPDATE`;
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey(domain)}))`;
+        // One change per site and per pair at a time. Don't queue: this
+        // holds a database connection while it talks to Vercel. NO KEY keeps
+        // publishes unblocked.
+        const rows =
+          await tx.$executeRaw`SELECT 1 FROM "Site" WHERE id = ${site.id} FOR NO KEY UPDATE SKIP LOCKED`;
+        if (rows === 0 || !(await tryLockPair(tx, domain))) {
+          return fail(
+            'domain_busy',
+            'This domain is being changed right now. Try again in a minute.',
+          );
+        }
+        // Work from what is saved now: the caller's copy may be stale.
         const current = await tx.site.findUnique({
           where: { id: site.id },
           select: {
@@ -139,8 +159,9 @@ export async function setCustomDomain(
         }
 
         // Vercel first, database second. The site keeps its old domain until
-        // the new one is in place, so a refusal needs nothing undone.
-        if (onVercel() && !(await provision(domain))) {
+        // the new one is in place, so a refusal needs nothing undone. When
+        // switching between www and bare, both names serve until the commit.
+        if (onVercel() && !(await ensureOnVercel(domain, null))) {
           return fail(
             'domain_refused',
             `Our hosting provider would not add ${domain}, so nothing was changed. Try again in a few minutes. If it keeps failing, contact support@flowershow.app.`,
@@ -162,8 +183,8 @@ export async function setCustomDomain(
         });
         return { ok: true, domain, previousDomain };
       },
-      // Up to six Vercel calls of at most 5 s each.
-      { maxWait: 5_000, timeout: 40_000 },
+      // Up to three Vercel calls of at most 5 s each.
+      { maxWait: 5_000, timeout: 20_000 },
     );
   } catch (error) {
     // P2028: the transaction could not start, or ran out of time.
@@ -174,14 +195,18 @@ export async function setCustomDomain(
     });
     return fail(
       'domain_refused',
-      `Setting ${domain} took too long, so nothing was changed. Try again in a minute.`,
+      `Setting ${domain} took too long. The site keeps the domain it had. Try again in a minute.`,
     );
   }
 
   // Release checks for holders itself, so a www/bare switch keeps both names.
-  if (result.ok && result.previousDomain && onVercel()) {
-    if (normalizeHost(result.previousDomain) !== domain) {
-      await releaseQuietly(result.previousDomain);
+  if (result.ok && onVercel()) {
+    await redirectTwin(site.id, domain);
+    if (
+      result.previousDomain &&
+      normalizeHost(result.previousDomain) !== domain
+    ) {
+      await releaseCustomDomain(result.previousDomain);
     }
   }
   return result;
@@ -189,14 +214,27 @@ export async function setCustomDomain(
 
 /** Remove the site's custom domain. Fine when it has none. */
 export async function removeCustomDomain(
-  site: Pick<DomainSite, 'id' | 'customDomain'>,
+  site: Pick<DomainSite, 'id'>,
   { db = prisma }: { db?: Db } = {},
 ): Promise<void> {
-  await db.site.update({
-    where: { id: site.id },
-    data: { customDomain: null, customDomainLiveAt: null },
-  });
-  if (site.customDomain && onVercel()) await releaseQuietly(site.customDomain);
+  const domain = await db.$transaction(
+    async (tx) => {
+      // Waits for a change in progress, so the domain that one saves is the
+      // one that goes.
+      await tx.$executeRaw`SELECT 1 FROM "Site" WHERE id = ${site.id} FOR NO KEY UPDATE`;
+      const current = await tx.site.findUnique({
+        where: { id: site.id },
+        select: { customDomain: true },
+      });
+      await tx.site.update({
+        where: { id: site.id },
+        data: { customDomain: null, customDomainLiveAt: null },
+      });
+      return current?.customDomain;
+    },
+    { timeout: 25_000 },
+  );
+  if (domain && onVercel()) await releaseCustomDomain(domain);
 }
 
 /**
@@ -204,7 +242,7 @@ export async function removeCustomDomain(
  * unless a site holds either of them now. Call it after the database write
  * that gave the domain up, and only in production.
  */
-export async function releaseCustomDomain(rawDomain: string): Promise<void> {
+async function releaseOrThrow(rawDomain: string): Promise<void> {
   const domain = normalizeHost(rawDomain);
   await prisma.$transaction(
     async (tx) => {
@@ -233,10 +271,13 @@ export async function releaseCustomDomain(rawDomain: string): Promise<void> {
   );
 }
 
-/** The database is already right, and a leftover on Vercel is harmless. */
-async function releaseQuietly(domain: string): Promise<void> {
+/**
+ * Same, but only log a failure: the database is already right, and a leftover
+ * on Vercel is harmless.
+ */
+export async function releaseCustomDomain(domain: string): Promise<void> {
   try {
-    await releaseCustomDomain(domain);
+    await releaseOrThrow(domain);
   } catch (error) {
     log('Vercel domain removal failed', SeverityNumber.ERROR, {
       domain,
@@ -245,12 +286,29 @@ async function releaseQuietly(domain: string): Promise<void> {
   }
 }
 
-/** Put the domain and its redirecting twin on the Vercel project. True when the domain is there. */
-async function provision(domain: string): Promise<boolean> {
-  const added = await ensureOnVercel(domain, null);
-  // The twin is a courtesy redirect: the site works without it.
-  if (added) await ensureOnVercel(getDomainVariant(domain), domain);
-  return added;
+/**
+ * Point the twin at the domain, once the site has it. A courtesy: the site
+ * works without it. Skipped when the site gave the domain up meanwhile.
+ */
+async function redirectTwin(siteId: string, domain: string): Promise<void> {
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        if (!(await tryLockPair(tx, domain))) return;
+        const holds = await tx.site.findFirst({
+          where: { id: siteId, customDomain: domain },
+          select: { id: true },
+        });
+        if (holds) await ensureOnVercel(getDomainVariant(domain), domain);
+      },
+      { timeout: 20_000 },
+    );
+  } catch (error) {
+    log('Redirecting the www or bare twin failed', SeverityNumber.ERROR, {
+      domain,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /**
