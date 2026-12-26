@@ -1,5 +1,6 @@
 'use client';
 
+import { isSkippedAgentPath } from '@flowershow/core';
 import { CheckCircleIcon, FileIcon, ImageIcon, UploadIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -35,6 +36,7 @@ export default function ImportFilesOnboardingModal({
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [skippedCount, setSkippedCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isContentFile = (file: File): boolean => {
@@ -141,9 +143,16 @@ export default function ImportFilesOnboardingModal({
   };
 
   const handleFilesSelected = (files: File[] | FileList | null) => {
-    if (!files || (files instanceof FileList && files.length === 0)) return;
-    const allFiles = files instanceof FileList ? Array.from(files) : files;
-    if (allFiles.length === 0) return;
+    if (!files || files.length === 0) return;
+    // Browsed files keep their folders in webkitRelativePath, dropped ones in name.
+    const allFiles = Array.from(files).filter(
+      (file) => !isSkippedAgentPath(file.webkitRelativePath || file.name),
+    );
+    setSkippedCount(files.length - allFiles.length);
+    if (allFiles.length === 0) {
+      setError("AI agent files (such as .claude) aren't published.");
+      return;
+    }
     const { valid, error: validationError } = validateFiles(allFiles);
     if (validationError) {
       setError(validationError);
@@ -334,6 +343,8 @@ export default function ImportFilesOnboardingModal({
               <p className="mt-2 text-xs text-stone-500 dark:text-zinc-400">
                 {selectedFiles.length} file
                 {selectedFiles.length !== 1 && 's'} selected
+                {skippedCount > 0 &&
+                  `, ${skippedCount} skipped (AI agent files such as .claude)`}
               </p>
             </div>
           )}

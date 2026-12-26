@@ -68,6 +68,22 @@ Hidden pages are still synced, published, and accessible by URL — they just wo
 | **In search** | No | No |
 | **Can be linked to** | No | Yes |
 
+## AI agent files
+
+Folders and files that AI coding tools keep in a project, such as `.claude`, `.agents`, `.cursor`, `.codex` and `.mcp.json`, aren't published. They can hold private notes, chat logs and keys. `CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published as usual.
+
+To publish one on purpose, name it in `contentInclude` in `config.json`:
+
+- **No `contentInclude` yet:** list `/` too, which means everything else. Without it, only the folder you name is published.
+
+  ```json
+  { "contentInclude": ["/", "/.claude/skills"] }
+  ```
+
+- **Already have a list:** only add the path, such as `"/.claude/skills"`. Don't add `/`, or the whole folder gets published.
+
+This works for GitHub sync and `fl`. Files uploaded in the dashboard are always skipped.
+
 ## Page-level control
 
 Exclude a specific page using `publish: false` in its frontmatter:

@@ -182,7 +182,7 @@ func normalizePath(path string) string {
 // directory is walked as if it were a real directory. A directory that is
 // already walked (a symlink cycle, or a second link to the same place) is
 // skipped with a warning, as are broken symlinks.
-func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
+func scanDirectory(dirPath, baseDir string, ig *ignoreList, agents *agentFilter) ([]string, error) {
 	var files []string
 
 	realRoot, err := filepath.EvalSymlinks(dirPath)
@@ -219,7 +219,7 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 			}
 			isDir := info.IsDir()
 
-			if ig.ignores(relPath, isDir) {
+			if ig.ignores(relPath, isDir) || agents.skips(relPath, isDir) {
 				continue
 			}
 
@@ -327,6 +327,7 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 
 	var allFiles []FileInfo
 	var projectName string
+	var skippedAgentPaths []string
 	fileRoot := commonFileRoot(inputPaths)
 
 	for i, inputPath := range inputPaths {
@@ -360,10 +361,12 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 				projectName = filepath.Base(inputPath)
 			}
 			ig := loadIgnore(inputPath)
-			filePaths, err := scanDirectory(inputPath, inputPath, ig)
+			agents := newAgentFilter(inputPath)
+			filePaths, err := scanDirectory(inputPath, inputPath, ig, agents)
 			if err != nil {
 				return nil, err
 			}
+			skippedAgentPaths = append(skippedAgentPaths, agents.skipped...)
 			for _, filePath := range filePaths {
 				content, err := os.ReadFile(filePath)
 				if err != nil {
@@ -386,6 +389,10 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 		} else {
 			return nil, fmt.Errorf("invalid path: %s is neither a file nor a directory", inputPath)
 		}
+	}
+
+	if err := reportSkippedAgentPaths(skippedAgentPaths, allFiles); err != nil {
+		return nil, err
 	}
 
 	if len(allFiles) > 0 && projectName != "" {

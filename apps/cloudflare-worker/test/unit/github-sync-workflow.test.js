@@ -499,6 +499,64 @@ describe('GitHubSyncWorkflow', () => {
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
   });
 
+  it('leaves out AI agent folders and removes ones already on the site', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('.claude/settings.json', 's2'),
+      ]),
+      blobs: [{ path: '.claude/settings.json', sha: 's2' }],
+      bucketKeys: ['site1/main/raw/.claude/settings.json'],
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
+  });
+
+  it('publishes an AI agent folder that contentInclude names', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('.claude/settings.json', 's2'),
+        makeItem('.claude/skills/a.md', 's3'),
+      ]),
+      fetchConfig: async () => ({ contentInclude: ['/', '/.claude/skills'] }),
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+      'site1/main/raw/page.md',
+    ]);
+  });
+
+  it('publishes an AI agent folder used as the root directory', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([makeItem('.claude/skills/a.md', 's1')]),
+      rootDir: '.claude/skills',
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/a.md']);
+  });
+
+  it('changes no files when only AI agent files are left', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('config.json', 's1'),
+        makeItem('.claude/a.md', 's2'),
+      ]),
+      blobs: [{ path: 'old.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/old.md'],
+    });
+
+    await expect(run).rejects.toThrow(/except AI agent files/);
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/old.md']);
+    expect(
+      queries.filter((q) => q.text.includes('INSERT INTO "PublishFile"')),
+    ).toHaveLength(1);
+  });
+
   it('reads config.json from the root directory', async () => {
     const fetchConfig = vi.fn(async () => ({}));
     const tree = makeTree([makeItem('site/page.md', 's1')]);

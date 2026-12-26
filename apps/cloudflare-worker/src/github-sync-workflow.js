@@ -16,6 +16,7 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
+import { isSkippedAgentPath } from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -132,6 +133,24 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           includes,
           excludes,
         ).map((blob) => blob.path);
+
+        // Never empty a site because all that is left are skipped agent files.
+        const sitePaths = gitHubTree.tree
+          .filter(
+            ({ path, type }) =>
+              type !== 'tree' && path.startsWith(normalizedRoot),
+          )
+          .map(({ path }) => path.replace(normalizedRoot, ''))
+          .filter((path) => path !== 'config.json' && path !== 'custom.css');
+        if (
+          sitePaths.length > 0 &&
+          sitePaths.every((path) => isSkippedAgentPath(path, includes))
+        ) {
+          return {
+            configError:
+              'The repository has nothing to publish except AI agent files such as .claude, which are skipped, so nothing was published. To publish them, list them in contentInclude in config.json.',
+          };
+        }
 
         const upsertBatches = createBatches(toUpsert, BATCH_SIZE);
         const deleteBatches = createBatches(toDelete, BATCH_SIZE);
@@ -414,7 +433,8 @@ export function computeFilesToUpsert(
           item.path.replace(normalizedRootDir, ''),
           includes,
           excludes,
-        ),
+        ) &&
+        !isSkippedAgentPath(item.path.replace(normalizedRootDir, ''), includes),
     )
     .map((item) => {
       const filePath = item.path.replace(normalizedRootDir, '');
@@ -453,6 +473,10 @@ export function computeFilesToDelete(
             item.path.replace(normalizedRootDir, ''),
             includes,
             excludes,
+          ) &&
+          !isSkippedAgentPath(
+            item.path.replace(normalizedRootDir, ''),
+            includes,
           ),
       )
       .map((item) => item.path.replace(normalizedRootDir, '')),

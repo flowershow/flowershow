@@ -307,6 +307,7 @@ The CLI automatically ignores common non-content files and directories:
 - `.next/`, `.vercel/`, `.turbo/`
 - `coverage/`, `.nyc_output/`
 - `.gitignore`, `.flowershow`
+- Files of AI coding tools: `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar ([how to publish them](https://flowershow.app/docs/reference/content-filtering#ai-agent-files))
 
 If a `.gitignore` file is present in the published folder, the Flowershow CLI will also ignore files matched by it.
 

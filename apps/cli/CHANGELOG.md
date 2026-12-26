@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Publishing a folder skips the files of AI coding tools (`.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar), and says so. If your site already has some, the next publish removes them from the site, not from your folder. To publish one on purpose, name it in `contentInclude` in `config.json`: `["/", "/.claude/skills"]`. If you already have a `contentInclude` list, only add the path to it. Files you name on the command line are always published.
+
 ## 2.12.0
 
 - Publishing to a site that syncs from GitHub is refused by the server, because the next push to the repository would overwrite it. `fl` prints the server's explanation (naming the repository) and how to go ahead: the new `--overwrite-github-sync` flag (on `fl` and `fl sync`) publishes anyway.
