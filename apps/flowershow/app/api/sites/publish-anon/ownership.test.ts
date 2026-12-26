@@ -50,6 +50,7 @@ vi.mock('@/server/db', () => {
     },
   };
 });
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/lib/site-plans', () => ({ reconcileAfterSiteChange: vi.fn() }));
 vi.mock('@/lib/typesense', () => ({ createSiteCollection: vi.fn() }));
 vi.mock('@/lib/cloudflare-worker', () => ({
