@@ -1,30 +1,22 @@
 'use client';
 
+import { pageSlugFromPath } from '@flowershow/core';
 import { CheckCircleIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { readApiError } from '@/lib/api-error';
+import { sha256Hex } from '@/lib/client-sha256';
+import {
+  HOME_PAGE_FILE,
+  hasPermalink,
+  pageSlugFromName,
+  pastedFile,
+  suggestPageName,
+  unpublishableReason,
+} from '@/lib/pasted-page';
+import { waitForPublish } from '@/lib/wait-for-publish';
 import Modal from '@/providers/modal';
 import { api } from '@/trpc/react';
-import { readApiError } from '@/lib/api-error';
-
-const calculateSHA256 = async (content: string): Promise<string> => {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(content);
-  if (typeof crypto.subtle?.digest === 'function') {
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < data.length; i++) {
-    hash ^= data[i] ?? 0;
-    hash = (hash * 0x01000193) >>> 0;
-  }
-  return (
-    hash.toString(16).padStart(8, '0') +
-    data.length.toString(16).padStart(16, '0')
-  );
-};
 
 type State = 'idle' | 'publishing' | 'processing' | 'success' | 'error';
 
@@ -33,6 +25,11 @@ interface PasteMarkdownModalProps {
   siteUrl: string;
   showModal: boolean;
   setShowModal: (show: boolean) => void;
+  /**
+   * `home` (a new site): the text becomes the home page. `page` (a site with
+   * content): it becomes a new page with a name.
+   */
+  target?: 'home' | 'page';
 }
 
 export default function PasteMarkdownModal({
@@ -40,26 +37,50 @@ export default function PasteMarkdownModal({
   siteUrl,
   showModal,
   setShowModal,
+  target = 'home',
 }: PasteMarkdownModalProps) {
   const router = useRouter();
   const [state, setState] = useState<State>('idle');
   const [error, setError] = useState<string | null>(null);
   const [markdown, setMarkdown] = useState('');
+  // null until typed in: the name then follows the text's first heading.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const utils = api.useUtils();
 
-  const { data: publishState } = api.site.getLatestPublishState.useQuery(
-    { id: siteId },
-    { enabled: state === 'processing', refetchInterval: 3000 },
-  );
+  const isPage = target === 'page';
+  const name = typedName ?? suggestPageName(markdown);
+  const slug = isPage ? pageSlugFromName(name) : null;
+  const path = isPage ? slug && `${slug}.md` : HOME_PAGE_FILE;
+  // The address the file will get, as the publish pipeline computes it.
+  const address = path && pageSlugFromPath(path);
+  const pageUrl = isPage ? `${siteUrl.replace(/\/$/, '')}${address}` : siteUrl;
 
-  useEffect(() => {
-    if (state === 'processing' && publishState && !publishState.isInProgress) {
-      setState('success');
+  /** Whether the site already serves something at `address`. */
+  const isTaken = async (address: string): Promise<boolean> => {
+    try {
+      await utils.site.getBlob.fetch(
+        { siteId, slug: address },
+        { staleTime: 0 },
+      );
+      return true;
+    } catch (err) {
+      const code = (err as { data?: { code?: string } | null }).data?.code;
+      if (code === 'NOT_FOUND') return false;
+      // Never publish on a failed check: it could replace a page.
+      throw new Error('Could not check that address. Please try again.');
     }
-  }, [publishState, state]);
+  };
 
   const handlePublish = async () => {
-    if (!markdown.trim()) {
-      setError('Please paste some markdown content');
+    if (!markdown.trim() || !path || !address) return;
+
+    const reason =
+      unpublishableReason(markdown) ??
+      (hasPermalink(markdown)
+        ? 'This text sets its own address with "permalink" at the top. Remove that line and publish again.'
+        : null);
+    if (reason) {
+      setError(reason);
       return;
     }
 
@@ -67,15 +88,20 @@ export default function PasteMarkdownModal({
     setError(null);
 
     try {
-      const encoder = new TextEncoder();
-      const bytes = encoder.encode(markdown);
-      const sha = await calculateSHA256(markdown);
+      if (await isTaken(address)) {
+        throw new Error(
+          isPage
+            ? `Your site already has a page at ${address}. Choose another name.`
+            : 'Your site already has a home page. To add a page, use "Paste a page" on the site dashboard.',
+        );
+      }
+      const file = pastedFile(markdown, path);
 
       const res = await fetch(`/api/sites/id/${siteId}/files`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          files: [{ path: 'README.md', size: bytes.length, sha }],
+          files: [{ path, size: file.size, sha: await sha256Hex(file) }],
         }),
       });
       if (!res.ok)
@@ -85,10 +111,9 @@ export default function PasteMarkdownModal({
       await Promise.all(
         uploadTargets.map(
           async (target: { path: string; uploadUrl: string }) => {
-            const blob = new Blob([markdown], { type: 'text/markdown' });
             const uploadResponse = await fetch(target.uploadUrl, {
               method: 'PUT',
-              body: blob,
+              body: file,
               headers: { 'x-amz-meta-publish-id': publishId },
             });
             if (!uploadResponse.ok) throw new Error('Failed to upload content');
@@ -97,6 +122,9 @@ export default function PasteMarkdownModal({
       );
 
       setState('processing');
+      await waitForPublish(siteId);
+      void utils.site.getLatestPublishState.invalidate({ id: siteId });
+      setState('success');
     } catch (err) {
       console.error('Publish error:', err);
       setError(
@@ -109,13 +137,14 @@ export default function PasteMarkdownModal({
   const handleClose = () => {
     if (state === 'publishing' || state === 'processing') return;
     if (state === 'success') {
-      router.push(`/site/${siteId}/settings`);
+      if (!isPage) router.push(`/site/${siteId}/settings`);
       router.refresh();
     }
     setShowModal(false);
     setTimeout(() => {
       setState('idle');
       setMarkdown('');
+      setTypedName(null);
       setError(null);
     }, 200);
   };
@@ -129,13 +158,14 @@ export default function PasteMarkdownModal({
       <div className="w-full md:max-w-lg overflow-hidden rounded-md bg-white md:border md:border-stone-200 md:shadow dark:bg-zinc-950 dark:md:border-zinc-700">
         <div className="relative flex flex-col space-y-2 p-5 md:p-10 md:pb-0">
           <div className="flex items-center gap-3">
-            <h2 className="font-dashboard-heading text-2xl">Paste Markdown</h2>
-            <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-950/40 dark:text-purple-400">
-              Experimental
-            </span>
+            <h2 className="font-dashboard-heading text-2xl">
+              {isPage ? 'Paste a page' : 'Paste Markdown'}
+            </h2>
           </div>
           <p className="text-left text-sm text-stone-500 dark:text-zinc-400">
-            Paste your markdown content and publish it as a page on your site.
+            {isPage
+              ? 'Paste Markdown or plain text to publish it as a new page.'
+              : 'Paste Markdown or plain text to publish it as your home page.'}
           </p>
         </div>
 
@@ -156,6 +186,31 @@ export default function PasteMarkdownModal({
                 rows={12}
                 className="w-full resize-none rounded-md border border-stone-200 px-3 py-2 font-mono text-sm text-stone-900 placeholder-stone-400 focus:border-stone-400 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder-zinc-500 dark:focus:border-zinc-500"
               />
+              {isPage && (
+                <div className="mt-4 text-left">
+                  <label
+                    htmlFor="paste-page-name"
+                    className="mb-1 block text-xs font-medium text-stone-700 dark:text-zinc-200"
+                  >
+                    Page name
+                  </label>
+                  <input
+                    id="paste-page-name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setTypedName(e.target.value)}
+                    placeholder="My page"
+                    className="w-full rounded-md border border-stone-200 px-3 py-2 text-sm text-stone-900 placeholder-stone-400 focus:border-stone-400 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder-zinc-500 dark:focus:border-zinc-500"
+                  />
+                  <p className="mt-1 break-all text-xs text-stone-500 dark:text-zinc-400">
+                    {address
+                      ? `Address: ${decodeURI(address)}`
+                      : name.trim()
+                        ? 'That name can’t be used as a page address. Choose another.'
+                        : 'The name sets the page’s address.'}
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -221,7 +276,7 @@ export default function PasteMarkdownModal({
               <button
                 type="button"
                 onClick={handlePublish}
-                disabled={!markdown.trim()}
+                disabled={!markdown.trim() || !path}
                 className="flex h-10 items-center justify-center rounded-md border border-black bg-black px-4 text-sm text-white transition-all hover:bg-white hover:text-black dark:border-white dark:bg-white dark:text-black dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:border-stone-200 disabled:bg-stone-100 disabled:text-stone-400 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
               >
                 Publish
@@ -242,19 +297,19 @@ export default function PasteMarkdownModal({
           {state === 'success' && (
             <>
               <a
-                href={siteUrl}
+                href={pageUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="flex h-10 flex-1 items-center justify-center rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-700 transition-all hover:bg-stone-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
-                View site
+                {isPage ? 'View page' : 'View site'}
               </a>
               <button
                 type="button"
                 onClick={handleClose}
                 className="flex h-10 flex-1 items-center justify-center rounded-md border border-black bg-black px-4 text-sm text-white transition-all hover:bg-white hover:text-black dark:border-white dark:bg-white dark:text-black dark:hover:bg-zinc-200"
               >
-                Go to site settings
+                {isPage ? 'Done' : 'Go to site settings'}
               </button>
             </>
           )}

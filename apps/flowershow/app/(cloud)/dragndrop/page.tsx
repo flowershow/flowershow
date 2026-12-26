@@ -3,17 +3,21 @@
 import { useRouter } from 'next/navigation';
 import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
-import { DropZone } from '@/components/home/drop-zone';
+import { PublishBox } from '@/components/home/publish-box';
 import { PublishModal } from '@/components/home/publish-modal';
 import {
   getOrCreateAnonymousUserId,
   setAnonymousToken,
 } from '@/lib/client-anonymous-user';
+import { sha256Hex } from '@/lib/client-sha256';
 import { getSiteUrl } from '@/lib/get-site-url';
+import { pastedFile, unpublishableReason } from '@/lib/pasted-page';
+import { waitForPublish } from '@/lib/wait-for-publish';
 import Modal from '@/providers/modal';
 import { api } from '@/trpc/react';
 
 type State = 'idle' | 'uploading' | 'published' | 'error';
+type PublishMethod = 'paste' | 'files';
 
 interface FileUploadInfo {
   fileName: string;
@@ -31,10 +35,14 @@ interface PublishResult {
 
 const MAX_STORED_SITES = 10;
 const STORAGE_KEY = 'flowershow_site_ids';
+const FALLBACK_EXAMPLE =
+  '# My first page\n\nThis page was published with **Flowershow**.\n';
+const EXAMPLE_URL = 'https://r2-assets.flowershow.app/README.md';
 
 export default function HomePage() {
   const router = useRouter();
   const [state, setState] = useState<State>('idle');
+  const [text, setText] = useState('');
   const [liveUrl, setLiveUrl] = useState<string>('');
   const [siteId, setSiteId] = useState<string>('');
   const [error, setError] = useState<string>('');
@@ -83,7 +91,7 @@ export default function HomePage() {
     }
   };
 
-  const handleFileSelect = async (files: File[]) => {
+  const publish = async (files: File[], method: PublishMethod) => {
     const startTime = Date.now();
     setState('uploading');
     setError('');
@@ -98,7 +106,7 @@ export default function HomePage() {
         files.map(async (file) => ({
           fileName: file.name,
           fileSize: file.size,
-          sha: await calculateSHA256(file),
+          sha: await sha256Hex(file),
         })),
       );
 
@@ -143,12 +151,12 @@ export default function HomePage() {
       );
 
       // Wait for processing to complete
-      await waitForProcessing(result.siteId);
+      await waitForPublish(result.siteId);
 
       // Track success with time to publish
       const timeToPublishMs = Date.now() - startTime;
       const totalSize = files.reduce((sum, f) => sum + f.size, 0);
-      trackPublishSuccess(result.siteId, totalSize, timeToPublishMs);
+      trackPublishSuccess(result.siteId, totalSize, timeToPublishMs, method);
 
       // Track that user sees the claim prompt
       trackClaimPromptShown(result.siteId, 'modal');
@@ -171,7 +179,7 @@ export default function HomePage() {
       console.error('Publish error:', err);
       const errorMessage =
         err instanceof Error ? err.message : 'Failed to publish';
-      trackPublishFailed(errorMessage);
+      trackPublishFailed(errorMessage, method);
       setError(errorMessage);
       setState('error');
     }
@@ -200,7 +208,31 @@ export default function HomePage() {
     trackVisitSiteClicked(siteId);
   };
 
+  const handlePublishText = () => {
+    const reason = unpublishableReason(text);
+    if (reason) {
+      setError(reason);
+      setState('error');
+      setShowPublishModal(true);
+      return;
+    }
+    publish([pastedFile(text)], 'paste');
+  };
+
+  const handleExample = async () => {
+    try {
+      const response = await fetch(EXAMPLE_URL);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setText(await response.text());
+    } catch (err) {
+      console.error('Failed to load the example:', err);
+      setText(FALLBACK_EXAMPLE);
+    }
+  };
+
   const handlePublishAnother = () => {
+    // After a failure this is "Try again": keep the pasted text.
+    if (state === 'published') setText('');
     setState('idle');
     setShowPublishModal(false);
     setLiveUrl('');
@@ -229,7 +261,7 @@ export default function HomePage() {
             <div className="mx-auto max-w-7xl px-6 lg:px-8">
               <div className="mx-auto max-w-2xl text-center">
                 <h1 className="text-balance text-5xl font-semibold tracking-tight text-gray-900 dark:text-zinc-100 sm:text-6xl">
-                  Drop markdown.
+                  Paste markdown.
                   <br />
                   <span className="bg-clip-text text-transparent bg-gradient-to-r from-[#7EB75B] to-[#A8D48A]">
                     Get a website.
@@ -237,13 +269,19 @@ export default function HomePage() {
                 </h1>
                 <p className="mt-6 text-pretty text-md font-medium text-gray-800 dark:text-zinc-100 sm:text-lg">
                   The fastest way to publish real content on the web. No account
-                  needed. No setup. Just drag and drop.
+                  needed. No setup. Just paste and publish.
                 </p>
               </div>
 
-              {/* Drop Zone - Primary interaction */}
+              {/* Paste first, files second */}
               <div className="mt-8 sm:mt-12 max-w-3xl mx-auto">
-                <DropZone onFileSelect={handleFileSelect} />
+                <PublishBox
+                  text={text}
+                  onTextChange={setText}
+                  onPublishText={handlePublishText}
+                  onPublishFiles={(files) => publish(files, 'files')}
+                  onExample={handleExample}
+                />
                 <p className="text-center text-sm text-gray-400 dark:text-zinc-500 mt-3">
                   Publishing a GitHub repo or many pages?{' '}
                   <a
@@ -252,27 +290,6 @@ export default function HomePage() {
                   >
                     Sign in →
                   </a>
-                </p>
-                <p className="text-center text-sm text-gray-400 dark:text-zinc-500 mt-2">
-                  No file handy?{' '}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const response = await fetch(
-                        'https://r2-assets.flowershow.app/README.md',
-                      );
-                      const blob = await response.blob();
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = 'README.md';
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }}
-                    className="underline hover:text-gray-600 dark:hover:text-zinc-300"
-                  >
-                    Try an example
-                  </button>
                 </p>
               </div>
             </div>
@@ -377,10 +394,10 @@ export default function HomePage() {
               </svg>
             </div>
             <h3 className="mt-6 text-lg font-semibold text-gray-900 dark:text-zinc-100">
-              1. Drop your files
+              1. Paste or drop
             </h3>
             <p className="mt-2 text-sm text-gray-500 dark:text-zinc-400">
-              Drag in your Markdown files. No sign-up. No config.
+              Paste your Markdown, or drop in files. No sign-up. No config.
             </p>
           </div>
           <div className="text-center">
@@ -443,7 +460,7 @@ export default function HomePage() {
               Need more power?
             </h2>
             <p className="mt-6 text-lg text-gray-600 dark:text-zinc-300">
-              Drag and drop is the fastest start. When you&apos;re ready, pick a
+              Pasting is the fastest start. When you&apos;re ready, pick a
               workflow that fits.
             </p>
           </div>
@@ -576,8 +593,8 @@ export default function HomePage() {
                     Shareable in seconds
                   </h3>
                   <p className="mt-2 max-w-lg text-sm/6 text-gray-600 dark:text-zinc-300">
-                    Get a live, public URL the moment your files are uploaded.
-                    Share drafts, landing pages, or docs with anyone instantly.
+                    Get a live, public URL the moment you publish. Share drafts,
+                    landing pages, or docs with anyone instantly.
                   </p>
                 </div>
               </div>
@@ -775,8 +792,9 @@ export default function HomePage() {
               </dt>
               <dd className="mt-4 lg:col-span-7 lg:mt-0">
                 <p className="text-base/7 text-gray-600 dark:text-zinc-300">
-                  No. Drop your files and get a live URL instantly. Your site is
-                  temporary (7 days) unless you create an account to save it.
+                  No. Paste your text or drop your files and get a live URL
+                  instantly. Your site is temporary (7 days) unless you create
+                  an account to save it.
                 </p>
               </dd>
             </div>
@@ -798,8 +816,9 @@ export default function HomePage() {
               </dt>
               <dd className="mt-4 lg:col-span-7 lg:mt-0">
                 <p className="text-base/7 text-gray-600 dark:text-zinc-300">
-                  Markdown (.md), MDX (.mdx), Word (.docx) and PDF (.pdf) files,
-                  plus images and assets. Up to 5 files without an account.
+                  Paste Markdown or plain text, or drop Markdown (.md), MDX
+                  (.mdx), Word (.docx) and PDF (.pdf) files, plus images and
+                  assets. Up to 5 files without an account.
                 </p>
               </dd>
             </div>
@@ -885,80 +904,24 @@ export default function HomePage() {
   );
 }
 
-/**
- * Wait for site processing to complete
- */
-async function waitForProcessing(siteId: string): Promise<void> {
-  const maxAttempts = 60; // 60 seconds max
-  const pollInterval = 1000; // 1 second
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const response = await fetch(`/api/sites/id/${siteId}/status`);
-
-    if (!response.ok) {
-      throw new Error('Failed to check processing status');
-    }
-
-    const status = await response.json();
-
-    if (status.status === 'complete') {
-      return; // Processing complete
-    }
-
-    if (status.status === 'error') {
-      const errorMessage = status.errors?.[0]?.error || 'Processing failed';
-      throw new Error(errorMessage);
-    }
-
-    // Wait before polling again
-    await new Promise((resolve) => setTimeout(resolve, pollInterval));
-  }
-
-  throw new Error('Processing timeout - please refresh to check your site');
-}
-
-/**
- * Calculate SHA-256 hash of a file
- * Falls back to a simple hash in non-secure contexts (HTTP development)
- */
-async function calculateSHA256(file: File): Promise<string> {
-  const buffer = await file.arrayBuffer();
-
-  // crypto.subtle requires HTTPS - use fallback for HTTP development
-  if (typeof crypto.subtle?.digest === 'function') {
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  // Simple fallback hash for non-secure contexts (dev only)
-  const bytes = new Uint8Array(buffer);
-  let hash = 0x811c9dc5; // FNV offset basis
-  for (let i = 0; i < bytes.length; i++) {
-    hash ^= bytes[i]!;
-    hash = (hash * 0x01000193) >>> 0; // FNV prime, keep as 32-bit
-  }
-  return (
-    hash.toString(16).padStart(8, '0') +
-    file.size.toString(16).padStart(16, '0')
-  );
-}
-
 function trackPublishSuccess(
   siteId: string,
   fileSize: number,
   timeToPublishMs: number,
+  method: PublishMethod,
 ) {
   posthog.capture('anon_publish_succeeded', {
     site_id: siteId,
     file_size: fileSize,
     time_to_publish_ms: timeToPublishMs,
+    method,
   });
 }
 
-function trackPublishFailed(errorMessage: string) {
+function trackPublishFailed(errorMessage: string, method: PublishMethod) {
   posthog.capture('anon_publish_failed', {
     error_message: errorMessage,
+    method,
   });
 }
 

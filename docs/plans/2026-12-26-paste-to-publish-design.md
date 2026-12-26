@@ -43,7 +43,7 @@ Paste text into a box on Flowershow and get a live page, with no files and no ac
 
 1. **Signed in or not, the public page behaves the same.** It always makes a temporary site, then "Save" claims it. For someone signed in, the claim page skips the login and saves the site in one click. This needs no new route and no site picker. Signed-in people who want a page on a particular site use the dashboard.
 2. **Paste is a one-file publish.** The browser turns the text into a `README.md` file and sends it through the same code as dropped files, so limits, expiry, the anonymous-site safety headers, the abuse-report link and claiming all apply unchanged.
-3. **The page now uses the same creation limits as the CLI.** `publish-anon` had its own in-memory limit and ignored the switch that turns anonymous publishing off. Since paste makes this page easier to use, it now creates sites through `createAnonSite()`, like the CLI: 10 sites an hour per network, counted in the database, and the switch applies. The page and the CLI share that count. Saving a site to an account takes it out of the count.
+3. **The page now uses the same creation limits as the CLI.** `publish-anon` had its own in-memory limit and ignored the switch that turns anonymous publishing off. Since paste makes this page easier to use, it now creates sites through `createAnonSite()`, like the CLI: 10 sites an hour per network, counted in the database, and the switch applies. The page and the CLI share that count. Saving a site to an account takes it out of the count. The trade-off: the old limit was loose in practice, so a workshop on one network can now reach 10 in an hour. The error says to sign in, which has no such limit.
 4. **Format: Markdown or plain text only.** HTML inside Markdown works as it does in a file. Whole HTML documents and rich text (keeping Google Docs formatting) are not in v1.
 5. **No live preview in v1.** It was optional, and an accurate one means running the full page renderer. Publishing takes seconds, so the live page is the preview.
 6. **No editing after publishing in v1.** Publishing again makes a new link.
@@ -52,8 +52,10 @@ Paste text into a box on Flowershow and get a live page, with no files and no ac
 
 A **Paste a page** button in the site header, next to Visit, opens the existing modal with one more field, **Page name**. It fills in from the first heading until you change it, and the modal shows the resulting address (`/my-page`).
 
-- It never replaces a page. Before uploading, the modal looks the address up; if it is taken, or the lookup fails, it stops and asks for another name. The welcome screen gets the same check for the home page.
-- Names that mean the home page (`readme`, `index`) are refused.
+- It checks before replacing anything. Before uploading, the modal looks the address up; if it is taken, or the lookup fails, it stops and asks for another name. The welcome screen gets the same check for the home page, and points to **Paste a page** instead. The check runs in the browser, so two people pasting the same name within seconds could still collide. That is accepted for v1.
+- Refused names: the home page (`readme`, `index`) and addresses the site builds itself (`tags`, `changelog`, `blog`, `posts`).
+- Text with a `permalink` is refused, since that overrides the page name and could take over another page. Text with `publish: false` is refused here and on the public page, since it would never go live.
+- Success is shown only when this publish has been processed, and errors are shown. Closing the dialog stays on the current tab, because editors can't open Settings.
 - Hidden on sites that sync from GitHub, because the next sync would remove the page, and on sites with nothing published yet, which have the welcome screen.
 - Access is enforced by the server as it is today: `POST /api/sites/id/:id/files` needs the publish role.
 
@@ -71,3 +73,9 @@ A **Paste a page** button in the site header, next to Visit, opens the existing 
 ## Later
 
 Live preview, edit and republish to the same link, HTML and rich-text paste, and a paste box on the front page (also asked for in #1155).
+
+Known v1 gap: text without a heading or title gets "README" as its browser-tab title, as any untitled `README.md` does today.
+
+## Review
+
+Reviewed independently on 2026-12-26: approve with changes. All points about this feature are folded in above; renamed-by-redirect addresses are left out, since they can hide a new page but not replace one.

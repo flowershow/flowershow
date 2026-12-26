@@ -2,6 +2,7 @@
 
 import {
   CircleCheckIcon,
+  ClipboardPasteIcon,
   LoaderCircleIcon,
   RocketIcon,
   SquareArrowOutUpRight,
@@ -9,7 +10,9 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 
+import PasteMarkdownModal from '@/components/dashboard/onboarding/paste-markdown-modal';
 import { GithubIcon } from '@/components/icons';
 import { getRepoFullName } from '@/lib/get-repo-full-name';
 import { getSiteUrl } from '@/lib/get-site-url';
@@ -38,6 +41,12 @@ export default function SiteSettingsHeader({ site }: { site: FullSite }) {
 
   const url = getSiteUrl(site);
   const repoFullName = getRepoFullName(site);
+  const [showPaste, setShowPaste] = useState(false);
+  // Not on sites that sync from GitHub: the next sync would remove the page.
+  const canPaste =
+    !!data?.hasLiveContent &&
+    !site.ghRepository &&
+    !site.installationRepository;
 
   return (
     <div className="rounded-xl border border-stone-200 dark:border-zinc-700 bg-stone-50/60 dark:bg-zinc-950/60 p-4">
@@ -116,6 +125,16 @@ export default function SiteSettingsHeader({ site }: { site: FullSite }) {
         </div>
 
         <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+          {canPaste && (
+            <button
+              type="button"
+              onClick={() => setShowPaste(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:text-stone-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              <ClipboardPasteIcon className="h-4 w-4" aria-hidden="true" />
+              Paste a page
+            </button>
+          )}
           {!visitDisabled && (
             <a
               // Owner sign-in handshake: cloud checks the session, the site sets its own owner cookie.
@@ -158,6 +177,15 @@ export default function SiteSettingsHeader({ site }: { site: FullSite }) {
           )}
         </div>
       </div>
+      {canPaste && (
+        <PasteMarkdownModal
+          target="page"
+          siteId={site.id}
+          siteUrl={url}
+          showModal={showPaste}
+          setShowModal={setShowPaste}
+        />
+      )}
     </div>
   );
 }
