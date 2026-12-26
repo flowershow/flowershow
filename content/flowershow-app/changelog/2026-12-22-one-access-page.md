@@ -17,6 +17,7 @@ Your site has a new **Access** tab. It shows the people you've invited and, belo
 **Fixes**
 
 - Opening an email sign-in link more than 10 minutes after you started, or in a different browser, now takes you on to the site instead of stopping at a "link has expired" page.
+- If your email sign-in link has expired or was already used, Flowershow now remembers which site you were opening. Sign in again and you go there, not to the dashboard.
 - To cut down on spam sites, new accounts can't be created with a temporary email address. Existing accounts aren't affected.
 
 See [[password-protection|Password protection]] and [[collaborators|Invite people to a site]].

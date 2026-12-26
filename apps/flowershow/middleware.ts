@@ -5,6 +5,7 @@ import { getToken } from 'next-auth/jwt';
 import type { PostHog } from 'posthog-node';
 import { env } from '@/env.mjs';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
+import { signedInLoginTarget } from './lib/auth-redirect';
 import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
 import type { InternalSite } from './lib/db/internal';
 import { getSiteUrl } from './lib/get-site-url';
@@ -137,7 +138,17 @@ export default async function middleware(req: NextRequest) {
     if (pathname === '/login') {
       if (session) {
         return withPHBootstrapCookie(
-          NextResponse.redirect(new URL('/', req.url)),
+          NextResponse.redirect(
+            signedInLoginTarget({
+              params: req.nextUrl.searchParams,
+              baseUrl: new URL(req.url).origin,
+              allowedHosts: [
+                env.NEXT_PUBLIC_HOME_DOMAIN,
+                env.NEXT_PUBLIC_CLOUD_DOMAIN,
+                env.NEXT_PUBLIC_ROOT_DOMAIN,
+              ],
+            }),
+          ),
           phBootstrap,
         );
       }
