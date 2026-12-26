@@ -308,7 +308,6 @@ export const siteRouter = createTRPCRouter({
       });
 
       await createSiteCollection(created.id);
-      await startedPublishing(ctx.session.user.id);
 
       if (creator?.email) {
         const siteUrl = `https://${created.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
@@ -329,6 +328,7 @@ export const siteRouter = createTRPCRouter({
       await posthog.shutdown();
 
       await reconcileAfterSiteChange(ctx.session.user.id, created.id);
+      await startedPublishing(ctx.session.user.id);
 
       const fresh = await ctx.db.site.findUnique({
         where: { id: created.id },

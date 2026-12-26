@@ -71,9 +71,21 @@ describe('startedPublishing', () => {
     expect(post).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ email: 'sam@x.com' }),
-      expect.anything(),
+      expect.objectContaining({ timeout: 5000 }),
     );
     expect(sendEmail).not.toHaveBeenCalled();
+    expect(user.update).not.toHaveBeenCalled();
+  });
+
+  it('tries again with the next site when the list could not be reached', async () => {
+    user.updateMany.mockResolvedValue({ count: 1 });
+    user.findUnique.mockResolvedValue({ email: 'sam@x.com', name: null });
+    post.mockRejectedValueOnce(new Error('timeout'));
+    await startedPublishing('u1');
+    expect(user.update).toHaveBeenCalledWith({
+      where: { id: 'u1' },
+      data: { signedUpToRead: true },
+    });
   });
 
   it('does nothing for everyone else', async () => {

@@ -6,7 +6,8 @@ import prisma from '@/server/db';
 
 type Contact = { email: string; name?: string | null };
 
-async function addToContactList({ email, name }: Contact) {
+/** Never throws. False when the person may not be on the list. */
+async function addToContactList({ email, name }: Contact): Promise<boolean> {
   try {
     await axios.post(
       'https://api.brevo.com/v3/contacts',
@@ -21,13 +22,16 @@ async function addToContactList({ email, name }: Contact) {
           'api-key': `${env.BREVO_API_KEY}`,
           'Content-Type': 'application/json',
         },
+        // Sign-in and site creation wait for this.
+        timeout: 5000,
       },
     );
+    return true;
   } catch (error: any) {
     // Ignore duplicate contact error
-    if (error.response?.data?.code !== 'duplicate_parameter') {
-      console.error('Issue adding contact to Brevo:', error.message);
-    }
+    if (error.response?.data?.code === 'duplicate_parameter') return true;
+    console.error('Issue adding contact to Brevo:', error.message);
+    return false;
   }
 }
 
@@ -74,9 +78,13 @@ export async function startedPublishing(userId: string) {
       where: { id: userId },
       select: { email: true, name: true },
     });
-    if (user?.email) {
-      await addToContactList({ email: user.email, name: user.name });
-    }
+    if (!user?.email) return;
+    const added = await addToContactList({
+      email: user.email,
+      name: user.name,
+    });
+    // Try again with their next site.
+    if (!added) await markSignedUpToRead(userId);
   } catch (error) {
     console.error('Could not add new publisher to the contact list:', error);
   }
