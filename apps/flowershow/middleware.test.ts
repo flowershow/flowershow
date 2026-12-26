@@ -11,6 +11,7 @@ import { ownerCookieName, STATE_PATTERN } from './lib/site-owner-session';
 import {
   ensureSiteAccess,
   fetchSite,
+  fetchSiteByDomain,
   type LookedUpSite,
   legacyDashboardRedirect,
   rewriteRawIfNeeded,
@@ -437,6 +438,48 @@ describe('fetchSite — forwards the site session to the lookup (PR 2)', () => {
     expect(headers.get('x-flowershow-site-host')).toBe(
       'notes-bob.test.localhost',
     );
+  });
+});
+
+describe('fetchSiteByDomain', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const saved = (domain: string | null) => {
+    const fetch = vi.fn(async (url: URL, _init: { headers: Headers }) => ({
+      ok: true,
+      json: async () =>
+        url.pathname === `/api/sites/_domain/${domain}` ? { id: 's1' } : null,
+    }));
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  };
+
+  it('finds a site by its own domain with one lookup', async () => {
+    const fetch = saved('example.com');
+    expect(await fetchSiteByDomain(makeReq('/'), 'example.com')).toEqual({
+      site: { id: 's1' },
+      domain: 'example.com',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['example.com', 'www.example.com'],
+    ['www.example.com', 'example.com'],
+  ])('serves %s from the site saved as %s', async (host, domain) => {
+    const fetch = saved(domain);
+    expect(await fetchSiteByDomain(makeReq('/'), host)).toEqual({
+      site: { id: 's1' },
+      domain,
+    });
+    // A site session is still checked against the host it was made for.
+    for (const [, init] of fetch.mock.calls) {
+      expect(init.headers.get('x-flowershow-site-host')).toBe(host);
+    }
+  });
+
+  it('finds nothing when neither name is saved', async () => {
+    saved(null);
+    expect(await fetchSiteByDomain(makeReq('/'), 'example.com')).toBeNull();
   });
 });
 

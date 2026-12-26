@@ -269,7 +269,8 @@ export async function releaseCustomDomainOrThrow(
         }
       }
     },
-    { timeout: 15_000 },
+    // Up to 20 s for a change that holds the lock, then two Vercel calls of 5 s.
+    { timeout: 32_000 },
   );
 }
 
