@@ -247,9 +247,12 @@ function PublishRow({
                     canceled
                   </span>
                 )}
-                {file.error && (
-                  <span className="basis-full break-words pl-3.5 text-xs text-red-600 dark:text-red-400">
-                    {file.error}
+                {(file.error || file.status === 'error') && (
+                  <span className="min-w-0 basis-full break-words pl-3.5 text-xs text-red-600 dark:text-red-400">
+                    {file.error ??
+                      (file.changeType === 'deleted'
+                        ? "This file couldn't be deleted. Publish again to retry."
+                        : 'This file failed to publish.')}
                   </span>
                 )}
               </li>

@@ -222,16 +222,23 @@ After adding a featured image:
 
 ## If your frontmatter has a mistake
 
-Flowershow still publishes the page, but without its frontmatter: the title falls back to the first heading or the file name, and the description, image and other fields are missing. (`publish: false` and `draft: true` still work.)
+Flowershow still publishes the page, but without its frontmatter: the title falls back to the first heading or the file name, and the description, image and other fields are missing.
 
-You see the error in three places: next to **Published** at the top of your site's dashboard, under the file in **History**, and in the output of `fl`.
+`fl` prints the error when you publish. In your site's dashboard, a warning next to **Published** links to **History**, where the error is shown under the file. The warning is about your latest publish only. If your site syncs from GitHub, it goes away with your next push even if the page isn't fixed yet; the error stays in **History** under the push that caused it.
 
-The most common cause is a colon followed by a space inside a value. Put the value in quotes:
+The most common cause is a colon followed by a space inside a value. This doesn't work:
 
 ```yaml
 ---
-description: Our position on AI: slow down # doesn't work
-description: "Our position on AI: slow down" # works
+description: Our position on AI: slow down
+---
+```
+
+Put the value in quotes:
+
+```yaml
+---
+description: "Our position on AI: slow down"
 ---
 ```
 
