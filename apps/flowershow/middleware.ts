@@ -153,7 +153,8 @@ export default async function middleware(req: NextRequest) {
         );
       }
       return withPHBootstrapCookie(
-        NextResponse.rewrite(new URL(`/login`, req.url)),
+        // With the query: the page names the site in `callbackUrl`.
+        NextResponse.rewrite(new URL(`/login${req.nextUrl.search}`, req.url)),
         phBootstrap,
       );
     }

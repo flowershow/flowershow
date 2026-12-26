@@ -39,6 +39,7 @@ vi.mock('@/lib/site-create-limit', async (orig) => ({
   ...(await orig<typeof import('@/lib/site-create-limit')>()),
   siteCreateAllowed: vi.fn().mockResolvedValue(true),
 }));
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
@@ -79,6 +80,7 @@ import { revalidateTag } from 'next/cache';
 import { fetchFile } from '@/lib/content-store';
 import { customCssVersion } from '@/lib/custom-css';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
+import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { appRouter } from '@/server/api/root';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
@@ -2420,6 +2422,7 @@ describe('site.create rate limit', () => {
     });
     expect(siteCreateAllowed).toHaveBeenCalledWith('user-1');
     expect(db.site.create).toHaveBeenCalled();
+    expect(startedPublishing).toHaveBeenCalledWith('user-1');
   });
 
   it('throws TOO_MANY_REQUESTS with the message and does not create', async () => {

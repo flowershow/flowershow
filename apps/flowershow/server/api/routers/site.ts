@@ -75,6 +75,7 @@ import {
 } from '@/lib/changelog';
 import { filePageYieldsTo } from '@/lib/file-page';
 import { resolveContentLink } from '@/lib/resolve-link';
+import { startedPublishing } from '@/lib/new-account';
 import PostHogClient from '@/lib/server-posthog';
 import {
   deepMerge,
@@ -307,6 +308,7 @@ export const siteRouter = createTRPCRouter({
       });
 
       await createSiteCollection(created.id);
+      await startedPublishing(ctx.session.user.id);
 
       if (creator?.email) {
         const siteUrl = `https://${created.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;

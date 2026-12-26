@@ -2,15 +2,27 @@ import type { NextRequest } from 'next/server';
 import NextAuth from 'next-auth';
 import { env } from '@/env.mjs';
 import { failedEmailLinkLogin } from '@/lib/auth-redirect';
-import { authOptions } from '@/server/auth';
+import {
+  parseSignInDestination,
+  requestCallbackUrl,
+} from '@/lib/sign-in-destination';
+import { authOptions, readerAuthOptions } from '@/server/auth';
 
-const handler = NextAuth(authOptions);
+type Context = { params: Promise<{ nextauth: string[] }> };
+
+const publisherHandler = NextAuth(authOptions);
+const readerHandler = NextAuth(readerAuthOptions);
+
+function handler(request: NextRequest, context: Context): Promise<Response> {
+  const toRead = parseSignInDestination(requestCallbackUrl(request)) !== null;
+  return (toRead ? readerHandler : publisherHandler)(request, context);
+}
 
 export async function GET(
   request: NextRequest,
-  context: { params: Promise<{ nextauth: string[] }> },
+  context: Context,
 ): Promise<Response> {
-  const response: Response = await handler(request, context);
+  const response = await handler(request, context);
   const location = response.headers.get('location');
   if (!location) return response;
   const login = failedEmailLinkLogin({
