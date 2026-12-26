@@ -3489,7 +3489,7 @@ describe('pull request previews', () => {
         'fetch',
         vi.fn(async () => new Response('{}')),
       );
-      vi.mocked(checkIfBranchExists).mockResolvedValue(true);
+      vi.mocked(checkIfBranchExists).mockResolvedValue(new Response());
       const connecting = action === 'connectGitHub';
       const update = vi.fn().mockResolvedValue({ id: 'site-1' });
       const caller = createAuthenticatedCaller({
