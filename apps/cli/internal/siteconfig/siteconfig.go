@@ -26,10 +26,12 @@ type Config struct {
 // or it is empty, and an error if the file is there but can't be used: going on
 // without its rules would publish files it excludes.
 func Read(dirPath string) (*Config, error) {
-	data, err := os.ReadFile(filepath.Join(dirPath, FileName))
-	if errors.Is(err, fs.ErrNotExist) {
+	path := filepath.Join(dirPath, FileName)
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
 		return nil, nil
 	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't read config.json, so nothing was published: %w", err)
 	}

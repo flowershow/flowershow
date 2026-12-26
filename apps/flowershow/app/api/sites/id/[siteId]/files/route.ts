@@ -122,9 +122,7 @@ export async function POST(
 
     const existingBlobMap = new Map(existingBlobs.map((b) => [b.path, b]));
 
-    const applied = await applyContentSettings(siteId, files, existingBlobMap, {
-      replacing: false,
-    });
+    const applied = await applyContentSettings(siteId, files, existingBlobMap);
     if (!applied.ok) return applied.error;
     files = applied.files;
     const { excluded } = applied;

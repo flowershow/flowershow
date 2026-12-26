@@ -33,6 +33,16 @@ func TestRead_MissingFile(t *testing.T) {
 	}
 }
 
+func TestRead_FolderNamedConfigJSON(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, FileName), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Read(dir); cfg != nil || err != nil {
+		t.Fatalf("expected a folder to be ignored, got %+v, %v", cfg, err)
+	}
+}
+
 func TestRead_UnusableFile(t *testing.T) {
 	for _, body := range []string{
 		"{not json",

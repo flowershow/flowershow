@@ -11,6 +11,7 @@ describe('isPathVisible', () => {
     ['blog/a.md', ['/blog'], [], true],
     ['about.md', ['/blog'], [], false],
     ['blog/_archive/a.md', ['/blog'], ['/blog/_archive'], false],
+    ['prive\u0301/a.md', [], ['/priv\u00e9'], false],
     ['config.json', ['/blog'], ['/config.json'], true],
     ['custom.css', ['/blog'], [], true],
   ])('%s with include %j and exclude %j: %s', (path, inc, exc, visible) => {

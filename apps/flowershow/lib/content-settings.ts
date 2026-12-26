@@ -16,10 +16,11 @@ const ALWAYS_PUBLISHED = new Set([CONFIG_PATH, 'custom.css']);
  * A key set in the site's config.json wins over the setting. The stored copy
  * tells which keys it sets. When this publish changes config.json, only its sha
  * is known, so files the settings leave out are held back unless they are
- * already published; the next publish has the full picture.
+ * already published; the next publish has the full picture. When it removes
+ * config.json, only the settings count.
  *
  * `published` holds at least those of `files` that are on the site. `replacing`
- * means every other file is removed from it.
+ * means every other file is removed from it, `deleting` lists files to remove.
  */
 export async function applyContentSettings<
   T extends { path: string; sha: string },
@@ -27,7 +28,10 @@ export async function applyContentSettings<
   siteId: string,
   files: T[],
   published: Map<string, { sha: string }>,
-  { replacing }: { replacing: boolean },
+  {
+    replacing = false,
+    deleting = [],
+  }: { replacing?: boolean; deleting?: string[] } = {},
 ): Promise<
   | { ok: true; files: T[]; excluded: string[] }
   | { ok: false; error: NextResponse }
@@ -56,7 +60,8 @@ export async function applyContentSettings<
     });
     configChanged = !!uploading;
   }
-  if (!configChanged) {
+  const configRemoved = !sent && (replacing || deleting.includes(CONFIG_PATH));
+  if (!configChanged && !configRemoved) {
     const fileRules = await readStoredRules(siteId);
     includes = fileRules.contentInclude ? [] : includes;
     excludes = fileRules.contentExclude ? [] : excludes;
@@ -79,7 +84,10 @@ export async function applyContentSettings<
   // setting that matches nothing (or everything).
   if (
     excluded.length > 0 &&
-    kept.every((file) => replacing && ALWAYS_PUBLISHED.has(file.path))
+    (kept.length === 0 ||
+      (replacing &&
+        !configChanged &&
+        kept.every((file) => ALWAYS_PUBLISHED.has(file.path))))
   ) {
     return {
       ok: false,
@@ -101,7 +109,8 @@ function readRules(
   config: unknown,
 ): Pick<SiteConfig, 'contentInclude' | 'contentExclude'> {
   const { contentInclude, contentExclude } = sanitizeSiteConfig(config);
-  const clean = (rules?: string[] | null) => rules?.filter((r) => r.trim());
+  const clean = (rules?: string[] | null) =>
+    rules?.map((rule) => rule.trim()).filter(Boolean);
   return {
     contentInclude: clean(contentInclude),
     contentExclude: clean(contentExclude),
@@ -111,7 +120,8 @@ function readRules(
 async function readStoredRules(siteId: string) {
   const text = await fetchFile({ projectId: siteId, path: CONFIG_PATH });
   try {
-    return readRules(text ? JSON.parse(text) : null);
+    // fl and GitHub sync accept a byte order mark too.
+    return readRules(text ? JSON.parse(text.replace(/^\uFEFF/, '')) : null);
   } catch {
     return {}; // invalid config.json: it sets nothing
   }

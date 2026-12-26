@@ -160,7 +160,7 @@ export async function POST(
         siteId,
         files,
         existingBlobMap,
-        { replacing: mode === 'replace' },
+        { replacing: mode === 'replace', deleting: deleteList },
       );
       if (!applied.ok) return applied.error;
       ({ files, excluded } = applied);

@@ -216,6 +216,60 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
       },
     );
 
+    it.each([
+      ['a full publish without it', { files: [page, draft] }],
+      [
+        'a merge that deletes it',
+        { files: [page, draft], mode: 'merge', delete: ['config.json'] },
+      ],
+    ])(
+      'does not use the rules of a config.json removed by %s',
+      async (_name, body) => {
+        vi.mocked(fetchFile).mockResolvedValue('{"contentExclude":[]}');
+        onSite(file('config.json'));
+        const res = await POST(makeRequest(body), makeParams(SITE_ID));
+        expect((await res.json()).excluded).toEqual(['drafts/a.md']);
+      },
+    );
+
+    it('reads a published config.json that starts with a byte order mark', async () => {
+      vi.mocked(fetchFile).mockResolvedValue('\uFEFF{"contentExclude":[]}');
+      const config = file('config.json');
+      onSite(config, draft);
+      const { body } = await sync([config, page, draft]);
+      expect(body.deleted).toEqual([]);
+      expect(body.excluded).toBeUndefined();
+    });
+
+    it.each([['{not json'], ['{"contentExclude":null}']])(
+      'uses the settings when config.json has no usable rules: %s',
+      async (text) => {
+        vi.mocked(fetchFile).mockResolvedValue(text);
+        const config = file('config.json');
+        onSite(config);
+        const { body } = await sync([config, page, draft]);
+        expect(body.excluded).toEqual(['drafts/a.md']);
+      },
+    );
+
+    it('publishes a new config.json even when the settings leave out the rest', async () => {
+      withSettings({ contentInclude: ['*.md'] });
+      const { status, body } = await sync([file('config.json'), page]);
+      expect(status).toBe(200);
+      expect(paths(body.toUpload)).toEqual(['config.json']);
+      expect(body.excluded).toEqual(['page.md']);
+    });
+
+    it('changes nothing when the published config.json cannot be read', async () => {
+      vi.mocked(fetchFile).mockRejectedValue(new Error('storage down'));
+      const config = file('config.json');
+      onSite(config, page, draft);
+      const { status } = await sync([config, page, draft]);
+      expect(status).toBe(500);
+      expect(deleteFile).not.toHaveBeenCalled();
+      expect(prisma.publish.create).not.toHaveBeenCalled();
+    });
+
     it('merge publishes what is left without removing anything', async () => {
       onSite(draft);
       const res = await POST(

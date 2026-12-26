@@ -11,7 +11,7 @@ Include and exclude rules apply each time your site is published: on a GitHub sy
 
 Your own files are never touched: to bring a page back, change the rule and publish again.
 
-If `config.json` sets `contentInclude` or `contentExclude`, it replaces the dashboard's setting of the same name. If the dashboard's rules would leave out every file, nothing is published and you get a message instead.
+If `config.json` sets `contentInclude` or `contentExclude`, it replaces the dashboard's setting of the same name. When you publish a changed `config.json` directly (not through GitHub), its new rules take full effect from the publish after that; until then, new files that the dashboard's rules leave out are held back. If the dashboard's rules would leave out every file, nothing is published and you get a message instead.
 
 Rules are paths to files or folders. Wildcards such as `*.md` are not supported.
 

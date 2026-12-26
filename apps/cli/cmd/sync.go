@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/flowershow/publish/internal/api"
@@ -256,6 +257,11 @@ func printExcluded(plan *api.SyncFilesResponse) {
 	fmt.Printf("\n%s %d file(s) not published, because of the site's Content Include / Content Exclude settings:\n", ui.Yellow("⚠️"), len(plan.Excluded))
 	for _, p := range plan.Excluded {
 		fmt.Printf("    %s %s\n", ui.Yellow("-"), p)
+	}
+	for _, f := range append(slices.Clone(plan.ToUpload), plan.ToUpdate...) {
+		if f.Path == siteconfig.FileName {
+			fmt.Println("  config.json changed in this publish. If its own rules allow these files, run the command again to publish them.")
+		}
 	}
 }
 

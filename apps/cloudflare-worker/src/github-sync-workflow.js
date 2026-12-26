@@ -377,7 +377,10 @@ function normalizeRootDir(rootDir) {
 /** Rules saved in the site settings; malformed or blank ones count as not set. */
 function cleanRules(rules) {
   if (!Array.isArray(rules)) return [];
-  return rules.filter((rule) => typeof rule === 'string' && rule.trim());
+  return rules
+    .filter((rule) => typeof rule === 'string')
+    .map((rule) => rule.trim())
+    .filter(Boolean);
 }
 
 function createBatches(items, batchSize) {

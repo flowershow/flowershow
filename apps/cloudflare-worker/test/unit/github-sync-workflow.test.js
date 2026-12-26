@@ -524,7 +524,7 @@ describe('GitHubSyncWorkflow', () => {
     const WITHOUT_DRAFTS = ['config.json', 'page.md'];
 
     it.each([
-      ['exclude', { contentExclude: ['drafts/'] }, {}, WITHOUT_DRAFTS],
+      ['exclude', { contentExclude: [' drafts/'] }, {}, WITHOUT_DRAFTS],
       ['include', { contentInclude: ['page.md'] }, {}, WITHOUT_DRAFTS],
       [
         'null in config.json',

@@ -18,8 +18,11 @@ export function isPathVisible(
   return !includes[0];
 }
 
+/** NFC: macOS may spell `é` in a file name as two characters. */
 function normalize(path: string): string {
-  return (path.startsWith('/') ? path : `/${path}`).replace(/\/$/, '');
+  return (path.startsWith('/') ? path : `/${path}`)
+    .replace(/\/$/, '')
+    .normalize('NFC');
 }
 
 function matches(path: string, rules: string[]): boolean {
