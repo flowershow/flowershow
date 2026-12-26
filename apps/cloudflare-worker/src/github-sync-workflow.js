@@ -367,7 +367,12 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         }
       }
 
-      await step.do('delete-sync-plan', () => plan.delete());
+      await step
+        .do('delete-sync-plan', () => plan.delete())
+        .catch((err) => {
+          // A preview goes away with its whole folder; its build is done.
+          if (!previewPublishId) throw err;
+        });
     } catch (err) {
       if (previewPublishId) {
         await settleFailedPreview({

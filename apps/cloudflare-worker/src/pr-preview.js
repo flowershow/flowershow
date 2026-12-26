@@ -118,7 +118,7 @@ export async function settleFailedPreview({
         publishId,
         failure: message.includes(TOO_LARGE)
           ? 'too_large'
-          : message.includes(BAD_CONFIG)
+          : message.includes('config.json')
             ? 'bad_config'
             : 'failed',
       });

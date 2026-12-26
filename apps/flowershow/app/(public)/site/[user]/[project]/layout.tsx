@@ -6,6 +6,7 @@ import { notFound, redirect } from 'next/navigation';
 import Script from 'next/script';
 import { cache, type ReactNode } from 'react';
 import { AnonSiteNotice } from '@/components/public/anon-site-notice';
+import { isPrPreview } from '@/lib/pr-previews/is-preview';
 import BuiltWithFloatingButton from '@/components/public/built-with-floating-button';
 import { CustomHead } from '@/components/public/custom-head';
 import Footer from '@/components/public/footer';
@@ -327,7 +328,7 @@ export default async function PublicLayout(props: {
             crossOrigin="anonymous"
           />
         </noscript>
-        {siteConfig?.umami && (
+        {!isPrPreview(site) && siteConfig?.umami && (
           <Script
             defer
             src={siteConfig.umami.src ?? 'https://cloud.umami.is/script.js'}
@@ -341,7 +342,7 @@ export default async function PublicLayout(props: {
         )}
       </head>
       <body>
-        {siteConfig?.analytics && (
+        {!isPrPreview(site) && siteConfig?.analytics && (
           <GoogleAnalytics gaId={siteConfig.analytics} />
         )}
         <TRPCReactProvider>

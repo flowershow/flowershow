@@ -62,13 +62,21 @@ export default {
 
           // Before touching anything: a preview build never runs on a live site.
           const [site] = await sql`
-            SELECT preview_pr_number FROM "Site" WHERE id = ${siteId}
+            SELECT preview_pr_number, preview_publish_id FROM "Site" WHERE id = ${siteId}
           `;
           if (!site) return new Response('Site not found', { status: 404 });
           try {
             assertSyncMatchesSite(site, previewPublishId);
           } catch (err) {
             return new Response(err.message, { status: 409 });
+          }
+          // A newer build took over while this request was on its way: don't
+          // stop that one below.
+          if (
+            previewPublishId &&
+            site.preview_publish_id !== previewPublishId
+          ) {
+            return Response.json({ superseded: true });
           }
 
           // Supersede prior in-progress publishes for this site: cancel their

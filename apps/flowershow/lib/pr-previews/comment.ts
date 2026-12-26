@@ -8,11 +8,15 @@ export type PreviewFailure = 'failed' | 'too_large' | 'bad_config';
 /** A file name as inline code. File names are untrusted: no backticks or line breaks. */
 const code = (name: string) => `\`${name.replace(/[`\r\n]/g, '')}\``;
 
-/** `appPath` is a URL path with `+` for spaces; encode what could end the link. */
+/**
+ * `appPath` is already percent-encoded (encodeSlug), except for the characters
+ * below, which could end or break a Markdown link.
+ */
 const pageUrl = (siteUrl: string, appPath: string) =>
-  `${siteUrl}${encodeURI(appPath)
-    .replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))
-    .replace(/[?#]/g, encodeURIComponent)}`;
+  `${siteUrl}${appPath.replace(
+    /[()<>\s\\]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+  )}`;
 
 const more = (total: number) =>
   total > MAX_PAGES ? [`- and ${total - MAX_PAGES} more`] : [];
@@ -57,7 +61,8 @@ export function readyComment(preview: {
 const FAILURE_REASONS: Record<PreviewFailure, string> = {
   failed: 'Something went wrong. Push again to retry.',
   too_large: 'The site is too large to preview (over 5,000 files or 1 GB).',
-  bad_config: '`config.json` could not be read. Check that it is valid JSON.',
+  bad_config:
+    '`config.json` could not be read. Check that it is valid JSON, then push again.',
 };
 
 export function failedComment(preview: {
@@ -78,4 +83,4 @@ export function failedComment(preview: {
 export const LIMIT_COMMENT = `**No Flowershow preview:** this site already has ${MAX_OPEN_PREVIEWS} open previews. Close a pull request, then push again.`;
 
 export const REMOVED_COMMENT =
-  '**Flowershow preview removed.** Reopen this pull request to build it again.';
+  '**Flowershow preview removed.** If previews are still on for this site, reopening this pull request builds it again.';

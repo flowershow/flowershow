@@ -388,7 +388,12 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canAdminSite(ctx.session.user.id, site)) {
+      // A pull request preview takes its settings from the live site.
+      if (
+        !site ||
+        site.previewPrNumber != null ||
+        !canAdminSite(ctx.session.user.id, site)
+      ) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -614,7 +619,12 @@ export const siteRouter = createTRPCRouter({
         include: { members: siteAuthzSelect(ctx.session.user.id).members },
       });
 
-      if (!site || !canAdminSite(ctx.session.user.id, site)) {
+      // A pull request preview takes its settings from the live site.
+      if (
+        !site ||
+        site.previewPrNumber != null ||
+        !canAdminSite(ctx.session.user.id, site)
+      ) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',

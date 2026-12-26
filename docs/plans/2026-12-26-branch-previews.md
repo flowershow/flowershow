@@ -157,7 +157,7 @@ GitHub does not resend an event we accepted but failed to process. So the nightl
 3. Turn it on for one of our own sites, approve the permission there, and run the real test.
 4. Announce it: remove `publish: false` from the changelog entry.
 
-To turn it off, disable the `pull_request` handler and run the end-preview action on every open preview.
+To turn it off, set `pr_previews` to false on every site. No new builds start, and the next nightly job ends every open preview.
 
 ## As built
 
@@ -168,6 +168,9 @@ Where the code differs from the design above, and why:
 - **Ended previews become members-only** as well as expired. Every existing access check then refuses them, so search, social cards and public reads by id needed no new expiry checks, and the marker script keeps their marker. A preview that reaches its 30 days closes at the next nightly job.
 - **Headers:** file responses carry `noindex` and the referrer policy as headers; pages carry both as meta tags. The middleware and the site lookup did not change.
 - **A lapsed plan** ends previews at the next nightly job, rather than letting them run out.
+- **A pull request moved to another base branch** loses its preview at the next push or nightly job.
+- **Umami and Google Analytics** set in `config.json` are off in previews too.
+- **A preview row can't be managed as a site:** its settings, access and plan can't be changed.
 - **An existing preview is always rebuilt on a push,** even if the pull request no longer changes a published file, so it never shows old content.
 
 ## Not in v1

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
+import { fetchFile } from '@/lib/content-store';
 import { isPathVisible } from '@/lib/path-validator';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { createSiteCollection } from '@/lib/typesense';
@@ -16,6 +17,7 @@ import {
   type PullRequestRef,
   writeComment,
 } from './github';
+import { reportBuild } from './worker-reports';
 import {
   MAX_OPEN_PREVIEWS,
   PREVIEW_TTL_MS,
@@ -105,15 +107,24 @@ export async function handlePullRequestEvent(event: PullRequestEvent) {
       site.ghBranch === pr.baseBranch &&
       prPreviewsBlocked(site) === null,
   );
+  // Moved to another base branch since: pushes no longer update the preview.
+  await settleAll(
+    sites.filter(
+      (site) => site.previews.length > 0 && site.ghBranch !== pr.baseBranch,
+    ),
+    (site) => removePreview(site.id, ref),
+  );
   if (buildable.length === 0) return;
   const changed = await listChangedFiles(ref);
-  await settleAll(
+  await settleAll(buildable, async (site) => {
     // An existing preview is always updated, even if its content changes are gone.
-    buildable.filter(
-      (site) => site.previews.length > 0 || changesSite(changed, site),
-    ),
-    (site) => buildPreview(site, ref, pr),
-  );
+    if (
+      site.previews.length > 0 ||
+      changesSite(changed, site.rootDir, await readLiveConfig(site.id))
+    ) {
+      await buildPreview(site, ref, pr);
+    }
+  });
 }
 
 /** One site's failure must not stop the others; the first error is reported. */
@@ -123,15 +134,29 @@ async function settleAll<T>(items: T[], run: (item: T) => Promise<void>) {
   if (failed) throw failed.reason;
 }
 
+/**
+ * The published config.json: the only place the sync takes contentInclude and
+ * contentExclude from. Unreadable counts as empty, so the pull request is built.
+ */
+async function readLiveConfig(siteId: string): Promise<unknown> {
+  try {
+    const file = await fetchFile({ projectId: siteId, path: 'config.json' });
+    return file ? JSON.parse(file) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Does any changed file belong to the site, going by its live config? */
 export function changesSite(
   changed: string[],
-  site: { rootDir: string | null; configJson: unknown },
+  rootDir: string | null,
+  liveConfig: unknown,
 ) {
   if (changed.length >= MAX_LISTED_FILES) return true; // the list may be cut
-  const root = (site.rootDir ?? '').replace(/^(.?\/)+|\/+$/g, '');
+  const root = (rootDir ?? '').replace(/^(.?\/)+|\/+$/g, '');
   const prefix = root ? `${root}/` : '';
-  const config = (site.configJson ?? {}) as Record<string, unknown>;
+  const config = (liveConfig ?? {}) as Record<string, unknown>;
   const list = (value: unknown) =>
     Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [];
   return changed.some(
@@ -178,6 +203,7 @@ async function buildPreview(
   await createSiteCollection(previewId).catch((error: unknown) =>
     console.error(`No search for preview ${previewId}`, error),
   );
+  let startError: unknown;
   await triggerGitHubSyncWorkflow({
     siteId: previewId,
     ghRepository: ref.repository,
@@ -187,6 +213,8 @@ async function buildPreview(
     gitCommitMessage: `Pull request #${ref.number}`,
     githubInstallationId: ref.installationId,
     previewPublishId: publishId,
+  }).catch((error: unknown) => {
+    startError = error;
   });
 
   // It may have closed, or the site changed, while we were setting this up.
@@ -202,6 +230,9 @@ async function buildPreview(
   } else if (now.headSha !== pr.headSha) {
     // A newer push came in, and its event may have run before this one's.
     await buildPreview(site, ref, now);
+  } else if (startError) {
+    await reportBuild({ siteId: previewId, publishId, failure: 'failed' });
+    throw startError;
   }
 }
 

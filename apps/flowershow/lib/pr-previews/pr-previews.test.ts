@@ -9,6 +9,7 @@ vi.mock('@/lib/github', () => ({
 vi.mock('@/lib/cloudflare-worker', () => ({
   triggerGitHubSyncWorkflow: vi.fn(),
 }));
+vi.mock('@/lib/content-store', () => ({ fetchFile: vi.fn() }));
 vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn(async () => undefined),
 }));
@@ -30,7 +31,9 @@ vi.mock('@/server/db', () => ({
   },
 }));
 
+import { encodeSlug } from '@flowershow/core';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
+import { fetchFile } from '@/lib/content-store';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import prisma from '@/server/db';
 import { previewSubdomain } from './address';
@@ -115,6 +118,8 @@ beforeEach(() => {
       return json(github.prReads.shift() ?? github.pr);
     }),
   );
+  vi.mocked(fetchFile).mockResolvedValue(null);
+  vi.mocked(triggerGitHubSyncWorkflow).mockResolvedValue(undefined as never);
   db.site.findMany.mockResolvedValue([liveSite()]);
   db.site.findUnique.mockResolvedValue(liveSite());
   db.site.findFirst.mockResolvedValue({ id: 'preview-1' });
@@ -171,14 +176,45 @@ describe('pull request events', () => {
     ['restricted', { privacyMode: 'PASSWORD' }],
     ['switched off', { prPreviews: false }],
     ['untouched', { rootDir: 'docs' }],
-    [
-      'touched only in excluded files',
-      { configJson: { contentExclude: ['/policies'] } },
-    ],
   ])('does not build for a site that is %s', async (_, over) => {
     db.site.findMany.mockResolvedValue([liveSite(over)]);
     await handlePullRequestEvent(event('opened'));
     expect(builds()).toEqual([]);
+  });
+
+  it("goes by the published config.json, not the dashboard's filters", async () => {
+    // The sync ignores the dashboard's, so the file is published.
+    db.site.findMany.mockResolvedValue([
+      liveSite({ configJson: { contentExclude: ['/policies'] } }),
+    ]);
+    await handlePullRequestEvent(event('opened'));
+    expect(builds()).toHaveLength(1);
+
+    vi.mocked(triggerGitHubSyncWorkflow).mockClear();
+    vi.mocked(fetchFile).mockResolvedValue('{"contentExclude":["/policies"]}');
+    await handlePullRequestEvent(event('opened'));
+    expect(builds()).toEqual([]);
+  });
+
+  it('ends the preview when the pull request moved to another base', async () => {
+    github.pr = pullRequest({ base: { ref: 'dev', repo: { id: 7 } } });
+    db.site.findMany
+      .mockResolvedValueOnce([liveSite({ previews: [{ id: 'preview-1' }] })])
+      .mockResolvedValueOnce([{ id: 'preview-1' }]);
+    await handlePullRequestEvent(event('synchronize'));
+    expect(builds()).toEqual([]);
+    expect(setSiteRestricted).toHaveBeenCalledWith('preview-1', true);
+  });
+
+  it('a build that cannot start still ends the preview of a closed pull request', async () => {
+    vi.mocked(triggerGitHubSyncWorkflow).mockRejectedValue(new Error('down'));
+    github.prReads = [pullRequest()];
+    github.pr = pullRequest({ state: 'closed' });
+    db.site.findMany
+      .mockResolvedValueOnce([liveSite()])
+      .mockResolvedValueOnce([{ id: 'preview-1' }]);
+    await handlePullRequestEvent(event('opened'));
+    expect(setSiteRestricted).toHaveBeenLastCalledWith('preview-1', true);
   });
 
   it('updates an existing preview even when no site file differs any more', async () => {
@@ -258,11 +294,10 @@ describe('pull request events', () => {
 });
 
 describe('changesSite', () => {
-  const site = { rootDir: '/docs/', configJson: null };
   it('matches whole folder names, and builds when the list may be cut', () => {
-    expect(changesSite(['docs/a.md'], site)).toBe(true);
-    expect(changesSite(['docs-old/a.md'], site)).toBe(false);
-    expect(changesSite(Array(3000).fill('src/a.ts'), site)).toBe(true);
+    expect(changesSite(['docs/a.md'], '/docs/', {})).toBe(true);
+    expect(changesSite(['docs-old/a.md'], '/docs/', {})).toBe(false);
+    expect(changesSite(Array(3000).fill('src/a.ts'), '/docs/', {})).toBe(true);
   });
 });
 
@@ -309,6 +344,7 @@ describe('build reports', () => {
       plan: 'PREMIUM',
       privacyMode: 'PUBLIC',
       prPreviews: true,
+      ghBranch: 'main',
       installationRepository: {
         repositoryFullName: 'acme/handbook',
         installation: { installationId: BigInt(99) },
@@ -342,6 +378,17 @@ describe('build reports', () => {
     expect(body).not.toContain('x.md');
   });
 
+  it('says so when the build could not be started', async () => {
+    vi.mocked(triggerGitHubSyncWorkflow).mockRejectedValue(new Error('down'));
+    db.site.findUnique
+      .mockResolvedValueOnce(liveSite())
+      .mockResolvedValue({ expiresAt: new Date(Date.now() + 1e6) });
+    await expect(handlePullRequestEvent(event('opened'))).rejects.toThrow(
+      'down',
+    );
+    expect(github.comments[0].body).toContain('could not build');
+  });
+
   it('says nothing for a build that is no longer current', async () => {
     db.site.findFirst.mockResolvedValue(null);
     await reportBuild(build);
@@ -367,6 +414,12 @@ describe('build reports', () => {
   it.each([
     ['closed', { pr: pullRequest({ state: 'closed' }) }, {}, 1],
     ['open', {}, {}, 0],
+    [
+      'moved to another base',
+      { pr: pullRequest({ base: { ref: 'dev', repo: { id: 7 } } }) },
+      {},
+      1,
+    ],
     ['gone (404)', { status: 404 }, {}, 1],
     ['unknown, as GitHub is down', { status: 502 }, {}, 0],
     ['of a deleted site', {}, { previewOf: null }, 1],
@@ -386,12 +439,15 @@ describe('the comment', () => {
       siteUrl: 'https://p.flowershow.me',
       headSha: HEAD,
       pages: [
-        { path: 'a`](https://evil.example)\n@team.md', appPath: '/a)?x=(1)#y' },
+        {
+          path: 'a`](https://evil.example)\n@team.md',
+          appPath: `${encodeSlug('/café?#')}(1) x`,
+        },
       ],
       failedPaths: ['b`<img src=x>`.md'],
     });
     expect(body).toContain(
-      '- [`a](https://evil.example)@team.md`](https://p.flowershow.me/a%29%3Fx=%281%29%23y)',
+      '- [`a](https://evil.example)@team.md`](https://p.flowershow.me/caf%C3%A9%3F%23%281%29%20x)',
     );
     expect(body).toContain('- `b<img src=x>.md`');
   });

@@ -51,4 +51,4 @@ A site can have 10 open previews at a time, each up to 5,000 files or 1 GB. They
 
 ## What's different in a preview
 
-A preview shows the branch as it is, not the result of merging it. Page comments, annotations and "Edit this page" links are off.
+A preview shows the branch as it is, not the result of merging it. Page comments, annotations, analytics and "Edit this page" links are off.

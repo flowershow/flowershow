@@ -31,6 +31,7 @@ const previewSelect = {
       plan: true,
       privacyMode: true,
       prPreviews: true,
+      ghBranch: true,
       installationRepository: {
         select: {
           repositoryFullName: true,
@@ -155,6 +156,13 @@ export async function endStalePreviews(): Promise<{ ended: number }> {
     if (!(await isStale(preview))) continue;
     await endPreviews({ id: preview.id });
     ended++;
+    const ref = pullRequestRef(preview);
+    if (!ref || !preview.previewOfId) continue;
+    await writeComment(ref, preview.previewOfId, REMOVED_COMMENT, {
+      onlyIfExists: true,
+    }).catch((error: unknown) =>
+      console.error(`Could not update the comment of ${preview.id}`, error),
+    );
   }
   return { ended };
 }
@@ -165,7 +173,8 @@ async function isStale(preview: Preview): Promise<boolean> {
   if (!live?.prPreviews || !ref || prPreviewsBlocked(live) !== null)
     return true;
   try {
-    return !(await getPullRequest(ref)).open;
+    const pr = await getPullRequest(ref);
+    return !pr.open || pr.baseBranch !== live.ghBranch;
   } catch (error) {
     // Gone or out of reach: end it. Anything else (an outage): check tomorrow.
     return error instanceof GitHubApiError && error.status === 404;
