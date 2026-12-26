@@ -621,6 +621,54 @@ export const DomainVerificationSchema = z.object({
 export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
 
 // ---------------------------------------------------------------------------
+// Billing
+// POST /api/billing/checkout
+// ---------------------------------------------------------------------------
+export const CreateCheckoutRequestSchema = z
+  .object({
+    plan: z
+      .enum(['premium', 'unlimited', 'ultra'])
+      .describe(
+        '`premium` covers one site (`siteId`); `unlimited` and `ultra` cover every site in the account',
+      ),
+    interval: z.enum(['month', 'year']),
+    siteId: z.string().min(1).optional().describe('Required for `premium`'),
+  })
+  .refine((v) => (v.plan === 'premium') === (v.siteId !== undefined), {
+    message: 'siteId is required for premium, and only for premium',
+    path: ['siteId'],
+  });
+export type CreateCheckoutRequest = z.infer<typeof CreateCheckoutRequestSchema>;
+
+export const CreateCheckoutResponseSchema = z.object({
+  plan: z.enum(['premium', 'unlimited', 'ultra']),
+  interval: z.enum(['month', 'year']),
+  siteId: z.string().nullable(),
+  /** True when the site or account already has this. Then there is no link. */
+  alreadyPremium: z.boolean(),
+  /** Stripe's page, where a person sees the price and confirms the payment. */
+  checkoutUrl: z.string().nullable(),
+  /** List price per interval, before tax. Stripe's page may show it in the buyer's own currency. Null if it couldn't be read. */
+  amount: z.number().nullable(),
+  currency: z.string().nullable(),
+  /** When the link stops working. */
+  expiresAt: z.string().nullable(),
+  /** When a plan that is already on ends, if it was cancelled. */
+  endsAt: z.string().nullable(),
+});
+export type CreateCheckoutResponse = z.infer<
+  typeof CreateCheckoutResponseSchema
+>;
+
+/** Body of the 409 when a subscription exists that has to be changed or fixed in Billing. */
+export const ManageBillingErrorSchema = ErrorSchema.extend({
+  error: z.literal('subscription_exists'),
+  message: z.string(),
+  billingUrl: z.string(),
+});
+export type ManageBillingError = z.infer<typeof ManageBillingErrorSchema>;
+
+// ---------------------------------------------------------------------------
 // Sites from GitHub repositories
 // POST /api/sites/github
 // GET /api/user/github-installations
@@ -644,7 +692,9 @@ export const CreateSiteFromGitHubRequestSchema = z.object({
     .trim()
     .max(500)
     .optional()
-    .describe('Folder to publish, e.g. `docs`. Defaults to the whole repository'),
+    .describe(
+      'Folder to publish, e.g. `docs`. Defaults to the whole repository',
+    ),
   name: z
     .string()
     .optional()

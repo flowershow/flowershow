@@ -95,7 +95,13 @@ func runDomain(action string, call func(siteID string) (*api.SiteDomain, error))
 		result, err := call(site.ID)
 		sp.Stop()
 		if err != nil {
-			return nil, failAPI(err)
+			err = failAPI(err)
+			// Only the owner gets an upgradeUrl, and only the owner can pay.
+			var he *api.HTTPError
+			if errors.As(err, &he) && he.Links["upgradeUrl"] != "" {
+				fmt.Printf("Or get a payment link with: fl upgrade --name %s\n", site.ProjectName)
+			}
+			return nil, err
 		}
 		return result, nil
 	}
