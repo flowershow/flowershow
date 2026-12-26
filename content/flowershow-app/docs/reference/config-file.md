@@ -447,7 +447,7 @@ Enable or disable the comments section on pages. To fully set up comments, you m
 **Type:** `boolean`  
 **Default:** `false`
 
-Let anyone who can view a Markdown page select text and leave a note, with no account. When it's off, annotations are off on every page; when it's on, a page can opt out with `annotations: false` in frontmatter. Pages with annotations on aren't indexed by search engines. [[annotations|Learn more →]]
+Let anyone who can view a Markdown page select text and leave a note, with no account. On a [[private-sites|private site]], which only invited people can open, only commenters and above can, signed in to their account. When it's off, annotations are off on every page; when it's on, a page can opt out with `annotations: false` in frontmatter. Pages with annotations on aren't indexed by search engines. [[annotations|Learn more →]]
 
 ```json
 "annotations": true

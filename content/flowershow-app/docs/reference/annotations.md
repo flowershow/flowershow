@@ -3,9 +3,9 @@ title: Annotations
 description: Let colleagues select text on your published pages and leave notes, with no account. Then give the open notes to your AI agent with fl annotations pull.
 ---
 
-Annotations let anyone with the link to your site select text on a page and leave a note. Reviewers don't need an account: they select, type, and add their name if they like. You read the notes on the page, in your dashboard, or with the `fl` CLI, which prints them in a form you can give straight to an AI agent to revise your Markdown.
+Annotations let anyone who can open your site select text on a page and leave a note. Reviewers don't need an account: they select, type, and add their name if they like. The exception is a [[private-sites|private site]], which only invited people can open: there, only commenters and above can leave notes, signed in to their account. You read the notes on the page, in your dashboard, or with the `fl` CLI, which prints them in a form you can give straight to an AI agent to revise your Markdown.
 
-Annotations are made for sharing drafts with colleagues and friends, for example a review site you send to a few people. Everyone who can open the page can read and add annotations, so think twice before turning them on for a public site. Pages with annotations on are hidden from search engines (`noindex, nofollow`).
+Annotations are made for sharing drafts with colleagues and friends, for example a review site you send to a few people. Everyone who can open the page can read the annotations, and on a public site anyone can add them, so think twice before turning them on for a public site. Pages with annotations on are hidden from search engines (`noindex, nofollow`).
 
 > [!note]
 > On the page, annotations are called **comments**: they're attached to the exact words. They're not the same as [[comments|reader comments]], which are public discussions at the bottom of a page, powered by Giscus and GitHub.
