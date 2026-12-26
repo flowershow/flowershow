@@ -175,9 +175,18 @@ describe('user.deleteAccount', () => {
     it('keeps quiet about the cause when deleting the account row fails', async () => {
       const db = makeSitesDb();
       db.user.delete.mockRejectedValue(new Error('internal detail'));
-      await expect(
-        createCaller(db).user.deleteAccount({ confirm: 'ada' }),
-      ).rejects.toThrow(/still here. Please try again/);
+      // The delete is tried several times, with pauses
+      vi.useFakeTimers();
+      try {
+        const refused = expect(
+          createCaller(db).user.deleteAccount({ confirm: 'ada' }),
+        ).rejects.toThrow(/still here. Please try again/);
+        await vi.runAllTimersAsync();
+        await refused;
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(db.user.delete.mock.calls.length).toBeGreaterThan(1);
       expect(sendTransactionalEmail).not.toHaveBeenCalled();
     });
 
