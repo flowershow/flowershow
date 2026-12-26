@@ -1,6 +1,6 @@
 # MDX pages: put the content in the HTML (flowershow-mds5)
 
-**Status: built behind a per-site switch that is off for every site.** See "What was built" at the end.
+**Status: built behind a per-site switch (#1660). flowershow.app is the first site on it (#1667).** See the last two sections.
 
 **Problem.** An MDX page's HTML has navbar and footer but no body. The body appears only after JavaScript runs, so AI agents and search engines without JavaScript see a blank page. This affects `.mdx` files, and `.md` files on sites or pages with `syntaxMode: mdx`. Ordinary `.md` pages (the default) are fine.
 
@@ -90,7 +90,7 @@ Build the swap design with the reviewer's fixes, behind a per-site switch that s
 
 A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap design was built, off by default.
 
-**The switch** is a list of site ids in `lib/mdx-static-sites.ts`. It holds only one e2e test site, so merging changes nothing for real sites. To turn a site on or off, edit the list and deploy. It covers `.md` pages rendered as MDX too.
+**The switch** is a list of site ids in `lib/mdx-static-sites.ts`. In #1660 it held only one e2e test site, so merging that changed nothing for real sites. To turn a site on or off, edit the list and deploy. It covers `.md` pages rendered as MDX too.
 
 | Problem from the review | Answer |
 | --- | --- |
@@ -99,7 +99,7 @@ A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap desi
 | Annotations lose their highlights | The swap sends an event, and annotations place their highlights again. |
 | Sites whose `.md` pages render as MDX | Only listed sites change, whatever they use. |
 | Limits | No static version over 300,000 characters, or over 100,000 nodes counted with their nesting depth. Checked before and after the HTML parser, which can multiply elements. |
-| Switch, our own site first | The list. Next step: add flowershow.app's site id, in its own PR. |
+| Switch, our own site first | The list. flowershow.app came first, in its own PR. |
 
 **Differences from the design above:** frames, video, `<style>` and buttons are left out until the browser renders the page. Pictures and code blocks use the same components as `.md` pages.
 
@@ -121,7 +121,7 @@ Two pages use MDX: `/uses/data-stories` and `/uses/obsidian/bases`. The other 21
 | Comment placed again after a reload | yes | yes |
 | Console errors | none | none |
 
-The loaded pages have the same text, links and height either way.
+The loaded pages have the same text, links and height either way. Screenshots: [slow phone](assets/2026-12-26-mdx-slow-phone.webp), [without JavaScript](assets/2026-12-26-mdx-without-javascript.webp), [fully loaded](assets/2026-12-26-mdx-fully-loaded.webp).
 
 **Fixed on the way:** a `<pre>` the author wrote got the copy button and lost its styling until the browser took over, which moved the page by 56 px. Some icons lost their fill rule.
 
