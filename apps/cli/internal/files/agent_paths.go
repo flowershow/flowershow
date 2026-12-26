@@ -44,11 +44,13 @@ var agentNames = map[string]bool{
 type agentFilter struct {
 	// contentInclude entries that name such a path, which publishes it
 	allowed []string
+	// config.json's rules, to tell whether a file will be published
+	includes, excludes []string
 	// what was skipped, for the message
 	skipped []string
 }
 
-// newAgentFilter reads contentInclude from baseDir's config.json. A config.json
+// newAgentFilter reads contentInclude and contentExclude from baseDir's config.json. A config.json
 // that can't be used allows nothing here.
 func newAgentFilter(baseDir string) *agentFilter {
 	f := &agentFilter{}
@@ -58,10 +60,12 @@ func newAgentFilter(baseDir string) *agentFilter {
 	}
 	var cfg struct {
 		ContentInclude []string `json:"contentInclude"`
+		ContentExclude []string `json:"contentExclude"`
 	}
 	if json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &cfg) != nil {
 		return f
 	}
+	f.includes, f.excludes = cfg.ContentInclude, cfg.ContentExclude
 	for _, entry := range cfg.ContentInclude {
 		if rule := strings.Trim(entry, "/"); hasAgentName(rule) {
 			f.allowed = append(f.allowed, rule)
@@ -96,7 +100,8 @@ func hasAgentName(path string) bool {
 }
 
 // reportSkippedAgentPaths says what was left out. It returns an error when
-// that leaves no site: publishing would then delete every page already online.
+// that leaves nothing but settings files: publishing would then delete every
+// page already online.
 func reportSkippedAgentPaths(skipped []string, kept []FileInfo) error {
 	if len(skipped) == 0 {
 		return nil

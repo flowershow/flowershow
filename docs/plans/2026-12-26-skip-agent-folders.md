@@ -36,13 +36,13 @@ Older `fl` versions keep publishing them until upgraded. The server can't tell t
 
 ## Sites that already have such files up
 
-The next `fl` publish or GitHub sync removes them from the site, like any file no longer in the folder. `fl` lists them among the deleted files. The originals stay in the folder or repository. Someone who links to such a file on purpose gets a 404 after their next publish, until they add the `contentInclude` line. The changelog says so. If agent files are all that is left, `fl` and GitHub sync stop with a message instead of emptying the site. Dashboard uploads never remove files, so those stay until deleted.
+The next `fl` publish or GitHub sync removes them from the site, like any file no longer in the folder. `fl sync` lists the deleted files and `fl` prints how many. The originals stay in the folder or repository. Someone who links to such a file on purpose gets a 404 after their next publish, until they add the `contentInclude` line. The changelog says so. If agent files are all that is left, `fl` and GitHub sync stop with a message instead of emptying the site. Dashboard uploads never remove files, so those stay until deleted.
 
 ## Code
 
 - `packages/core/src/agent-paths.ts`: `isSkippedAgentPath(path, includes)`, used by the worker and the dashboard.
 - `apps/cli/internal/files/agent_paths.go`: the same in Go, with the same test cases, plus a folder check so the scan can stop early. It reads `contentInclude` from each published folder's `config.json` itself, because the scan runs before the existing config code.
-- Docs: content-filtering, CLI README, skills page; CLI and site changelog.
+- Docs: content-filtering, publish from the terminal, CLI README; CLI and site changelog.
 
 ## Conflicts
 

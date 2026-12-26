@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Publishing a folder skips the files of AI coding tools (`.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar), and says so. If your site already has some, the next publish removes them from the site, not from your folder. To publish one on purpose, name it in `contentInclude` in `config.json`: `["/", "/.claude/skills"]`. If you already have a `contentInclude` list, only add the path to it. Files you name on the command line are always published.
+- Publishing a folder skips the files of AI coding tools (`.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar), and says so. If your site already has some, the next publish removes them from the site, not from your folder. To publish one on purpose, name it in `contentInclude` in `config.json`: `["/", "/.claude/skills"]`. If you already have an include list, in `config.json` or in the dashboard, follow https://flowershow.app/docs/reference/content-filtering#ai-agent-files instead, because `/` would publish everything. Files you name on the command line are always published.
 
 ## 2.12.0
 

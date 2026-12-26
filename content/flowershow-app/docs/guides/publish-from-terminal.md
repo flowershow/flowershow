@@ -143,6 +143,7 @@ The CLI is smart about what it includes:
 
 - If your folder has a `.gitignore`, those patterns are respected
 - Without a `.gitignore`, common clutter is ignored automatically: `node_modules/`, `.git/`, `.env` files, build output (`dist/`, `build/`, `.next/`), and OS files (`.DS_Store`, `Thumbs.db`)
+- The files of AI coding tools (`.claude/`, `.cursor/`, `.mcp.json` and similar) are skipped. You can [[content-filtering#ai-agent-files|publish them on purpose]]
 - Symlinks are followed: a symlink to a folder publishes that folder's files at the link's path. Loops and broken links are skipped with a warning
 
 Your folder needs at least one `.md`, `.mdx`, or `.html` file — if it doesn't have any, publish will stop with an error.

@@ -74,15 +74,16 @@ Folders and files that AI coding tools keep in a project, such as `.claude`, `.a
 
 To publish one on purpose, name it in `contentInclude` in `config.json`:
 
-- **No `contentInclude` yet:** list `/` too, which means everything else. Without it, only the folder you name is published.
+- **No include list yet** (in `config.json` or under **Settings → Content**): list `/` too, which means everything else. Without it, only the folder you name is published.
 
   ```json
   { "contentInclude": ["/", "/.claude/skills"] }
   ```
 
-- **Already have a list:** only add the path, such as `"/.claude/skills"`. Don't add `/`, or the whole folder gets published.
+- **Already have a list in `config.json`:** only add the path, such as `"/.claude/skills"`. Don't add `/`, or the whole folder gets published.
+- **Have a list under Settings → Content:** copy that list into `config.json` first, then add the path. A list in `config.json` replaces the one in the settings.
 
-This works for GitHub sync and `fl`. Files uploaded in the dashboard are always skipped.
+This works for GitHub sync and `fl`. Versions of `fl` up to 2.12.0 still publish agent files, so [update it](/docs/reference/cli). Files uploaded in the dashboard are always skipped.
 
 ## Page-level control
 

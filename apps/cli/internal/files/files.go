@@ -327,6 +327,7 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 
 	var allFiles []FileInfo
 	var projectName string
+	var agents *agentFilter
 	var skippedAgentPaths []string
 	fileRoot := commonFileRoot(inputPaths)
 
@@ -361,7 +362,7 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 				projectName = filepath.Base(inputPath)
 			}
 			ig := loadIgnore(inputPath)
-			agents := newAgentFilter(inputPath)
+			agents = newAgentFilter(inputPath)
 			filePaths, err := scanDirectory(inputPath, inputPath, ig, agents)
 			if err != nil {
 				return nil, err
@@ -391,7 +392,12 @@ func DiscoverFiles(inputPaths []string) ([]FileInfo, error) {
 		}
 	}
 
-	if err := reportSkippedAgentPaths(skippedAgentPaths, allFiles); err != nil {
+	left := allFiles
+	if len(inputPaths) == 1 && agents != nil {
+		// config.json's rules are applied after this, to a single folder only.
+		left = FilterVisible(allFiles, agents.includes, agents.excludes)
+	}
+	if err := reportSkippedAgentPaths(skippedAgentPaths, left); err != nil {
 		return nil, err
 	}
 

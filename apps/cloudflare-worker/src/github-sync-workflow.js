@@ -16,7 +16,7 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
-import { isSkippedAgentPath } from '@flowershow/core';
+import { isSkippedAgentPath, pageSlugFromPath } from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -134,21 +134,31 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           excludes,
         ).map((blob) => blob.path);
 
-        // Never empty a site because all that is left are skipped agent files.
-        const sitePaths = gitHubTree.tree
+        // Skipping AI agent files must never take the last page off a site.
+        const visible = gitHubTree.tree
           .filter(
             ({ path, type }) =>
               type !== 'tree' && path.startsWith(normalizedRoot),
           )
           .map(({ path }) => path.replace(normalizedRoot, ''))
-          .filter((path) => path !== 'config.json' && path !== 'custom.css');
+          .filter((path) => isPathVisible(path, includes, excludes));
+        const kept = visible.filter(
+          (path) =>
+            path !== 'config.json' &&
+            path !== 'custom.css' &&
+            !isSkippedAgentPath(path, includes),
+        );
+        const removesPages = toDelete.some(
+          (path) => isPage(path) && !isSkippedAgentPath(path, includes),
+        );
         if (
-          sitePaths.length > 0 &&
-          sitePaths.every((path) => isSkippedAgentPath(path, includes))
+          visible.some((path) => isSkippedAgentPath(path, includes)) &&
+          !kept.some(isPage) &&
+          (kept.length === 0 || removesPages)
         ) {
           return {
             configError:
-              'The repository has nothing to publish except AI agent files such as .claude, which are skipped, so nothing was published. To publish them, list them in contentInclude in config.json.',
+              'The repository has no pages left to publish except in AI agent folders such as .claude, which are skipped, so nothing was changed. To publish them, see https://flowershow.app/docs/reference/content-filtering#ai-agent-files',
           };
         }
 
@@ -357,6 +367,10 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
 
 function normalizeRootDir(rootDir) {
   return rootDir ? `${rootDir.replace(/^(.?\/)+|\/+$/g, '')}/` : '';
+}
+
+function isPage(path) {
+  return pageSlugFromPath(path) !== null;
 }
 
 function createBatches(items, batchSize) {

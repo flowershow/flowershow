@@ -155,7 +155,11 @@ export default function ImportFilesOnboardingModal({
     }
     const { valid, error: validationError } = validateFiles(allFiles);
     if (validationError) {
-      setError(validationError);
+      setError(
+        allFiles.length < files.length
+          ? `${validationError}. AI agent files (such as .claude) were skipped.`
+          : validationError,
+      );
       return;
     }
     if (valid) {

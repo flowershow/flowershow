@@ -29,7 +29,7 @@ func TestAgentPaths(t *testing.T) {
 		{".claude/skills/a.md", `["/", "/.claude/skills"]`, false},
 		{".claude/skills/a.md", `[".claude/skills/"]`, false},
 		{".claude/settings.json", `["/", "/.claude/skills"]`, true},
-		{".claude/skills-old/a.md", `["/.claude/skills"]`, true},
+		{".claude/skills-old/a.md", `["/index.md", "/.claude/skills"]`, true},
 		{"app/.claude/a.md", `["/app"]`, true},
 	}
 	for _, c := range cases {
@@ -60,12 +60,17 @@ func TestAgentFolderItselfIsPublished(t *testing.T) {
 }
 
 func TestOnlyAgentFilesStopsThePublish(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "config.json"), "{}")
-	write(t, filepath.Join(dir, ".claude", "a.md"), "x")
-	_, err := DiscoverFiles([]string{dir})
-	if err == nil || !strings.Contains(err.Error(), "AI agent files") {
-		t.Fatalf("got %v", err)
+	for _, config := range []string{`{}`, `{"contentExclude": ["/drafts"]}`} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "config.json"), config)
+		write(t, filepath.Join(dir, ".claude", "a.md"), "x")
+		if strings.Contains(config, "drafts") {
+			write(t, filepath.Join(dir, "drafts", "a.md"), "x")
+		}
+		_, err := DiscoverFiles([]string{dir})
+		if err == nil || !strings.Contains(err.Error(), "AI agent files") {
+			t.Fatalf("config %s: got %v", config, err)
+		}
 	}
 }
 

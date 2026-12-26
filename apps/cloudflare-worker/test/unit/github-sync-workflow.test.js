@@ -471,34 +471,6 @@ describe('GitHubSyncWorkflow', () => {
     expect(publishFiles).toHaveLength(8000);
   });
 
-  it('stops before deleting anything when GitHub cuts the file list', async () => {
-    const { run, bucket, downloads } = await runSync({
-      tree: { ...makeTree([makeItem('page.md', 'sha1')]), truncated: true },
-      blobs: [{ path: 'old.md', sha: 'x' }],
-      bucketKeys: ['site1/main/raw/old.md'],
-    });
-
-    await expect(run).rejects.toThrow(/only part of the file list/);
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/old.md']);
-    expect(downloads).toEqual([]);
-  });
-
-  it('leaves out the paths that config.json excludes', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([
-        makeItem('page.md', 's1'),
-        makeItem('drafts/a.md', 's2'),
-      ]),
-      fetchConfig: async () => ({
-        contentInclude: null,
-        contentExclude: ['/drafts'],
-      }),
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
-  });
-
   it('leaves out AI agent folders and removes ones already on the site', async () => {
     const { run, bucket } = await runSync({
       tree: makeTree([
@@ -540,21 +512,85 @@ describe('GitHubSyncWorkflow', () => {
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/a.md']);
   });
 
-  it('changes no files when only AI agent files are left', async () => {
+  it.each([
+    ['only settings files', ['config.json'], {}],
+    ['no pages', ['.gitignore', 'LICENSE'], {}],
+    [
+      'only excluded pages',
+      ['config.json', 'drafts/a.md'],
+      { contentExclude: ['/drafts'] },
+    ],
+  ])('changes no files when agent files leave %s', async (_, paths, config) => {
     const { run, bucket, queries } = await runSync({
+      tree: makeTree(
+        [...paths, '.claude/skills/a.md'].map((p) => makeItem(p, p)),
+      ),
+      blobs: [{ path: 'old.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/old.md'],
+      fetchConfig: async () => config,
+    });
+
+    await expect(run).rejects.toThrow(/no pages left to publish/);
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/old.md']);
+    expect(
+      queries.filter((q) => q.text.includes('INSERT INTO "PublishFile"')),
+    ).toHaveLength(1);
+  });
+
+  it('counts HTML files as pages', async () => {
+    const { run, bucket } = await runSync({
       tree: makeTree([
-        makeItem('config.json', 's1'),
+        makeItem('index.html', 's1'),
         makeItem('.claude/a.md', 's2'),
       ]),
       blobs: [{ path: 'old.md', sha: 'x' }],
       bucketKeys: ['site1/main/raw/old.md'],
     });
+    await run;
 
-    await expect(run).rejects.toThrow(/except AI agent files/);
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/index.html']);
+  });
+
+  it('still syncs a site that has files but no pages', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('logo.png', 's1'),
+        makeItem('.claude/a.md', 's2'),
+      ]),
+      blobs: [{ path: '.claude/a.md', sha: 's2' }],
+      bucketKeys: ['site1/main/raw/.claude/a.md'],
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
+  });
+
+  it('stops before deleting anything when GitHub cuts the file list', async () => {
+    const { run, bucket, downloads } = await runSync({
+      tree: { ...makeTree([makeItem('page.md', 'sha1')]), truncated: true },
+      blobs: [{ path: 'old.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/old.md'],
+    });
+
+    await expect(run).rejects.toThrow(/only part of the file list/);
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/old.md']);
-    expect(
-      queries.filter((q) => q.text.includes('INSERT INTO "PublishFile"')),
-    ).toHaveLength(1);
+    expect(downloads).toEqual([]);
+  });
+
+  it('leaves out the paths that config.json excludes', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('drafts/a.md', 's2'),
+      ]),
+      fetchConfig: async () => ({
+        contentInclude: null,
+        contentExclude: ['/drafts'],
+      }),
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
   });
 
   it('reads config.json from the root directory', async () => {
