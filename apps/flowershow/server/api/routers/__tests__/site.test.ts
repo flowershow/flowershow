@@ -64,6 +64,11 @@ vi.mock('@/lib/github', () => ({
   checkIfBranchExists: vi.fn(),
   fetchGitHubRepoTree: vi.fn(),
 }));
+vi.mock('@/lib/github-site-source', async (orig) => ({
+  ...(await orig<typeof import('@/lib/github-site-source')>()),
+  checkRepoSource: vi.fn(),
+}));
+vi.mock('@/lib/running-sync', () => ({ isSyncRunning: vi.fn() }));
 vi.mock('@/lib/cloudflare-worker', () => ({
   triggerGitHubSyncWorkflow: vi.fn(),
 }));
@@ -81,6 +86,8 @@ import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { revalidateTag } from 'next/cache';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
+import { checkRepoSource } from '@/lib/github-site-source';
+import { isSyncRunning } from '@/lib/running-sync';
 import { deleteProject, fetchFile } from '@/lib/content-store';
 import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
@@ -3411,7 +3418,7 @@ describe('site.disconnectGitHub keeps comments working', () => {
 
 describe('changing the root directory', () => {
   const sync = vi.mocked(triggerGitHubSyncWorkflow);
-  const change = (over: Record<string, unknown> = {}) => {
+  const change = (over: Record<string, unknown> = {}, value = '/docs/') => {
     const update = vi.fn().mockResolvedValue({});
     const site = {
       id: 'site-1',
@@ -3422,14 +3429,14 @@ describe('changing the root directory', () => {
       rootDir: 'old',
       installationRepository: {
         repositoryFullName: 'acme/handbook',
-        installation: { installationId: BigInt(77) },
+        installation: { id: 'inst', installationId: BigInt(77) },
       },
       ...over,
     };
     const result = createAuthenticatedCaller({
       site: { findUnique: vi.fn().mockResolvedValue(site), update },
     } as any)
-      .site.update({ id: 'site-1', key: SiteUpdateKey.rootDir, value: 'docs' })
+      .site.update({ id: 'site-1', key: SiteUpdateKey.rootDir, value })
       .then(
         () => null,
         (error: Error) => error,
@@ -3440,6 +3447,45 @@ describe('changing the root directory', () => {
   beforeEach(() => {
     sync.mockReset();
     vi.mocked(deleteProject).mockClear();
+    vi.mocked(isSyncRunning).mockReset().mockResolvedValue(false);
+    vi.mocked(checkRepoSource)
+      .mockReset()
+      .mockResolvedValue({ ok: true, branch: 'main', isPrivate: false });
+  });
+
+  it.each([
+    ['is not in the repository', 'root_dir_not_found', /no folder "dcos"/],
+    ['cannot be checked', 'github_unavailable', /nothing was changed/],
+  ] as const)('is refused when the folder %s', async (_, code, message) => {
+    vi.mocked(checkRepoSource).mockResolvedValue({
+      ok: false,
+      code,
+      message: 'acme/handbook has no folder "dcos"',
+    });
+    const { update, result } = change({}, 'dcos');
+    expect((await result)?.message).toMatch(message);
+    expect(checkRepoSource).toHaveBeenCalledWith(
+      { fullName: 'acme/handbook', installationDbId: 'inst' },
+      'main',
+      'dcos',
+    );
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each(['../secret', 'a/docs'])('refuses the path %s', async (value) => {
+    const { update, result } = change({}, value);
+    expect((await result)?.message).toMatch(/path inside the repository/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('waits for a running sync', async () => {
+    vi.mocked(isSyncRunning).mockResolvedValue(true);
+    const { update, result } = change();
+    expect((await result)?.message).toMatch(/still syncing/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('syncs the new folder and saves it, without emptying the site', async () => {

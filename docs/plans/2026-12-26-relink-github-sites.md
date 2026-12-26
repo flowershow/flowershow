@@ -19,7 +19,7 @@ Checked on a local Postgres 16 with the real route handlers and Prisma. Only Git
 
 **Not covered by #1641, and not this bug:** when access to the repository is really removed and later given back (or the app is uninstalled and reinstalled), the site stays unlinked until someone clicks "Restore connection" in the settings, or runs `fl create --from-github` for it again. That is how it was built.
 
-**Found on the way (`flowershow-u7hp`):** changing the root directory of an unlinked site deleted all its files, and the sync that should replace them was refused. Fixed in the PR that adds this document.
+**Found on the way (`flowershow-u7hp`):** changing the root directory of an unlinked site deleted all its files, and the sync that should replace them was refused. A mistyped folder emptied linked sites too. Fixed in the PR that adds this document.
 
 ## Step 1: count (read-only)
 
@@ -52,7 +52,8 @@ WITH lost AS (           -- names a repository, but has no link to it
            WHERE p.site_id = l.id AND p.source = 'github_webhook'
              AND p.started_at >= k.created_at AND p.started_at < r.created_at)) AS synced_before,
          bool_or((SELECT count(*) FROM "GitHubInstallationRepository" x
-           WHERE x.installation_id = k.id) = 1) AS only_repo
+           WHERE x.installation_id = k.id
+             AND x.created_at < k.oldest_repo + interval '1 minute') = 1) AS only_repo
   FROM lost l
   JOIN link k ON k.user_id = l.user_id
   JOIN "GitHubInstallationRepository" r
@@ -84,10 +85,11 @@ SELECT coalesce(grp, 'all') AS "group",
   -- what step 2 would link
   count(*) FILTER (WHERE grp LIKE '1 %' AND NOT published_directly AND NOT private_repo
     AND NOT suspended AND gh_branch IS NOT NULL) AS relinkable,
-  -- the same, where the repository is the only one: could also be a swap and back
+  -- the same, where no other repository was recreated with it: could also be a swap and back
   count(*) FILTER (WHERE grp LIKE '1 %' AND NOT published_directly AND NOT private_repo
-    AND NOT suspended AND gh_branch IS NOT NULL AND only_repo) AS relinkable_only_repo,
+    AND NOT suspended AND gh_branch IS NOT NULL AND only_repo) AS relinkable_alone,
   count(*) FILTER (WHERE published_directly) AS published_directly,
+  count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM "Blob" b WHERE b.site_id = sorted.id)) AS empty,
   count(*) FILTER (WHERE private_repo) AS private_repo,
   count(*) FILTER (WHERE suspended) AS suspended,
   count(*) FILTER (WHERE gh_branch IS NULL) AS no_branch
@@ -106,7 +108,9 @@ ROLLBACK;
 
 `relinkable` is exactly what step 2 would link: group 1 without the exclusions below.
 
-**The trace is strong evidence, not proof.** It looks the same if the owner took the installation's only repository out and later put it back; `relinkable_only_repo` shows how many could be that. The same goes for a repository removed, restored and then refreshed.
+`empty` counts sites with no pages at all, for example after the root directory bug above. Those owners should click "Restore connection", since linking alone leaves the site blank until the next push.
+
+**The trace is strong evidence, not proof.** It looks the same if the owner took the installation's only repository out and later put it back; `relinkable_alone` shows how many could be that. The same goes for a repository removed, restored and then refreshed.
 
 ## Step 2: restore the links
 

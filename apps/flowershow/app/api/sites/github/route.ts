@@ -22,6 +22,7 @@ import {
   type RepoAccess,
   type SourceCheck,
 } from '@/lib/github-site-source';
+import { isSyncRunning } from '@/lib/running-sync';
 import PostHogClient from '@/lib/server-posthog';
 import { SITE_CREATE_LIMIT_MESSAGE } from '@/lib/site-create-limit';
 import { siteApiUrl } from '@/lib/site-host';
@@ -49,10 +50,6 @@ function sourceError(source: Extract<SourceCheck, { ok: false }>) {
 
 type GrantedRepo = Extract<RepoAccess, { ok: true }>;
 
-/** A sync lists its files within this time, unless it crashed first. */
-const PLANNING_MS = 2 * 60 * 1000;
-/** Waiting out GitHub's rate limits can take hours. */
-const UPLOADING_MS = 6 * 60 * 60 * 1000;
 const RESYNCS_PER_HOUR = 20;
 
 /** What the caller asked for; undefined where they left it to us. */
@@ -279,21 +276,7 @@ async function resumeExistingSite(
 
   // Starting a sync ends the one in progress, so repeating the request while
   // waiting would keep a large repository from ever finishing.
-  const running = await prisma.publish.findFirst({
-    where: {
-      siteId: site.id,
-      completedAt: null,
-      // A crashed sync can stay open without ever listing files.
-      OR: [
-        { startedAt: { gt: new Date(Date.now() - PLANNING_MS) } },
-        {
-          startedAt: { gt: new Date(Date.now() - UPLOADING_MS) },
-          files: { some: { status: 'uploading' } },
-        },
-      ],
-    },
-    select: { id: true },
-  });
+  const running = await isSyncRunning(site.id);
   if (
     !running &&
     (await hitFixedWindow(`github-resync:${site.id}`, 3_600_000)) >
