@@ -103,7 +103,7 @@ export async function processFilePage({
   path,
   key,
   publishId,
-  isRetry = false,
+  attempt = 1,
 }) {
   let opened;
   try {
@@ -168,7 +168,7 @@ export async function processFilePage({
   // document is deleted above only to be replaced here; the explicit delete
   // keeps it from lingering if this upsert fails.
   // A retry may follow a try that stored the row but stopped before this.
-  if (!existing || existing.sha !== sha || isRetry) {
+  if (!existing || existing.sha !== sha || attempt > 1) {
     await indexInTypesense({
       typesense,
       env,
@@ -182,7 +182,7 @@ export async function processFilePage({
   await updatePublishFile(sql, publishId, path, 'success');
 
   if (path.toLowerCase().endsWith('.pdf')) {
-    await startPdfText({ env, siteId, path, sha, size, publishId });
+    await startPdfText({ env, siteId, path, sha, size, publishId, attempt });
   }
 }
 
@@ -235,8 +235,10 @@ export async function claimAddress({
 
 /**
  * Start the workflow that extracts a PDF's text. The instance id is derived
- * from (siteId, path, sha, publishId), so a redelivered message finds the
- * instance already there. Failures are reported, not raised: the page exists.
+ * from (siteId, path, sha, publishId), so the same start twice finds the
+ * instance already there. A retry gets its own: it has just replaced the search
+ * document with one without text. Failures are reported, not raised: the page
+ * exists.
  */
 export async function startPdfText({
   env,
@@ -245,9 +247,13 @@ export async function startPdfText({
   sha,
   size,
   publishId,
+  attempt = 1,
 }) {
   try {
-    const id = await sha1Hex(`${siteId}:${path}:${sha}:${publishId ?? ''}`);
+    const retry = attempt > 1 ? `:${attempt}` : '';
+    const id = await sha1Hex(
+      `${siteId}:${path}:${sha}:${publishId ?? ''}${retry}`,
+    );
     await env.DOC_CONVERSION_WORKFLOW.create({
       id,
       params: { siteId, path, sha, size, publishId, kind: 'pdf-text' },

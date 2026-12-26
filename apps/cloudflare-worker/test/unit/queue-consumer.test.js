@@ -1589,6 +1589,22 @@ describe('handleMessage - failed files are retried', () => {
     expect(retried.calls.upsert).toBe(1);
   });
 
+  test('a retried PDF gets its text extracted again', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'x' });
+    for (const attempts of [1, 1, 2]) {
+      await handleMessage({
+        msg: { ...putMessage('report.pdf'), attempts },
+        storage: storageFor(),
+        sql: createRecordingSql().sql,
+        typesense: createTypesenseMock().typesense,
+        env: { DOC_CONVERSION_WORKFLOW: { create } },
+      });
+    }
+    const [first, again, retry] = create.mock.calls.map(([c]) => c.id);
+    expect(again).toBe(first);
+    expect(retry).not.toBe(first);
+  });
+
   test('publish: false settles the file before deleting it, and retries a failed delete', async () => {
     const storage = createR2Storage('---\npublish: false\n---\n# Hi');
     storage.client.head = async () => ({

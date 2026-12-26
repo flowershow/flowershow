@@ -36,11 +36,12 @@ export const RETRY_DELAYS = [5, 30, 120];
 
 /** Whether trying again cannot help. */
 function isPermanent(err) {
-  // Postgres rejects the data itself (class 22), or the site is gone (class 23).
+  // Class 22 and 23: Postgres rejects the data. Not 23503 (a row it refers to
+  // was just deleted): a second try starts from the current rows.
   return (
     err?.code === 'NOT_FOUND' ||
     err?.code === 'TOO_LARGE' ||
-    /^2[23]\w{3}$/.test(err?.code)
+    (/^2[23]\w{3}$/.test(err?.code) && err.code !== '23503')
   );
 }
 
@@ -81,7 +82,7 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
     }
     if (isFilePagePath(path)) {
       source = 'worker_file_page';
-      await processFilePage({ ...file, isRetry: attempt > 1 });
+      await processFilePage({ ...file, attempt });
     } else if (isMarkdownPage(path)) {
       await processMarkdownFile({ ...file, branch });
     } else {
