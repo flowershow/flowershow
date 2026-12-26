@@ -20,6 +20,7 @@ import { resolveAuthRedirect } from '@/lib/auth-redirect';
 import { isDisposableEmail } from '@/lib/disposable-email';
 import { sendEmail } from '@/lib/email';
 import { generateUsername } from '@/lib/generate-username';
+import { normalizeEmail } from '@/lib/normalize-email';
 import {
   REVIEW_LOGIN_PROVIDER_ID,
   reviewLoginProviders,
@@ -119,6 +120,7 @@ export const authOptions: NextAuthOptions = {
     }),
     EmailProvider({
       from: 'Flowershow <support@flowershow.app>',
+      normalizeIdentifier: normalizeEmail,
       sendVerificationRequest: async ({ identifier: email, url, expires }) => {
         const recentToken = await prisma.verificationToken.findFirst({
           where: {

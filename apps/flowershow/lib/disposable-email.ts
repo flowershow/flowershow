@@ -5,19 +5,24 @@
  * The list is community-maintained and updated daily. Each instance downloads
  * it on first use and refreshes it every 12 hours; only the list is fetched, no
  * address leaves our servers. If the download fails we use the last copy, or
- * just BLOCKED_DOMAINS: an outage must not stop people from signing up.
+ * just BLOCKED_DOMAINS, and try again after 5 minutes: an outage must not stop
+ * people from signing up.
  */
 
 const LIST_URL =
   'https://cdn.jsdelivr.net/gh/disposable/disposable-email-domains@master/domains.txt';
 const REFRESH_MS = 12 * 60 * 60 * 1000;
+const RETRY_MS = 5 * 60 * 1000;
+/** Always on the real list, so a download without it is broken. */
+const KNOWN_ENTRY = 'mailinator.com';
 
 /** Domains used for spam on Flowershow that the public list misses. */
 const BLOCKED_DOMAINS = new Set(['babiloo-project.org', 'gmali.top']);
 
 /**
- * Never blocked, whatever the public list says: the largest mail providers and
- * the privacy-alias services real people use. Add false positives here.
+ * Never blocked, nor their subdomains, whatever the public list says: the
+ * largest mail providers and the privacy-alias services real people use. Add
+ * false positives here.
  */
 const ALLOWED_DOMAINS = new Set([
   'gmail.com',
@@ -31,6 +36,13 @@ const ALLOWED_DOMAINS = new Set([
   'proton.me',
   'protonmail.com',
   'pm.me',
+  'aol.com',
+  'fastmail.com',
+  'gmx.com',
+  'gmx.de',
+  'gmx.net',
+  'web.de',
+  'qq.com',
   // Aliases: Apple Hide My Email, Firefox Relay, DuckDuckGo, SimpleLogin,
   // Proton Pass, addy.io
   'privaterelay.appleid.com',
@@ -50,18 +62,29 @@ export const DISPOSABLE_EMAIL_MESSAGE =
 // Newline-delimited (`\na.com\nb.com\n`) and searched as text: cheaper than
 // building a Set of 110k strings on every cold start.
 let list = '';
-let fetchedAt = Number.NEGATIVE_INFINITY;
+let nextDownloadAt = Number.NEGATIVE_INFINITY;
+let download: Promise<void> | undefined;
 
-async function refreshList(now: number) {
-  if (now - fetchedAt < REFRESH_MS) return;
+/** Starts a download when one is due; callers meanwhile wait for the same one. */
+function refreshList(now: number) {
+  if (now >= nextDownloadAt) {
+    nextDownloadAt = now + RETRY_MS;
+    download = downloadList(now);
+  }
+  return download;
+}
+
+async function downloadList(now: number) {
   try {
     const res = await fetch(LIST_URL, {
       cache: 'no-store', // too big for the Next.js data cache
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    list = `\n${await res.text()}\n`;
-    fetchedAt = now;
+    const text = `\n${await res.text()}\n`;
+    if (!text.includes(`\n${KNOWN_ENTRY}\n`)) throw new Error('Not the list');
+    list = text;
+    nextDownloadAt = now + REFRESH_MS;
   } catch (err) {
     console.error('Disposable email list refresh failed:', err);
   }
@@ -77,13 +100,10 @@ export async function isDisposableEmail(
     .slice(email.lastIndexOf('@') + 1)
     .toLowerCase()
     .split('.');
-  // mail.a.com, then a.com: spammers can add subdomains at no cost.
-  for (let i = 0; i < labels.length - 1; i++) {
-    const domain = labels.slice(i).join('.');
-    if (ALLOWED_DOMAINS.has(domain)) return false;
-    if (BLOCKED_DOMAINS.has(domain) || list.includes(`\n${domain}\n`)) {
-      return true;
-    }
-  }
-  return false;
+  // mail.a.com and a.com: spammers can add subdomains at no cost.
+  const domains = labels.slice(0, -1).map((_, i) => labels.slice(i).join('.'));
+  if (domains.some((d) => ALLOWED_DOMAINS.has(d))) return false;
+  return domains.some(
+    (d) => BLOCKED_DOMAINS.has(d) || list.includes(`\n${d}\n`),
+  );
 }

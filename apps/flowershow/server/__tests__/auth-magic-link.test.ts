@@ -76,7 +76,7 @@ describe('signIn callback: disposable email domains', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response('mallmy.store\n')),
+      vi.fn(async () => new Response('mailinator.com\nmallmy.store\n')),
     );
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });

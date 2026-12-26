@@ -55,7 +55,9 @@ it('says why a throwaway address is refused', async () => {
   render(<SignInAs email="ada@example.com" callbackUrl="/invite/tok" />);
   click();
   await waitFor(() =>
-    expect(screen.getByRole('alert').textContent).toMatch(/temporary email/),
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /temporary email address.*new invite/,
+    ),
   );
 });
 

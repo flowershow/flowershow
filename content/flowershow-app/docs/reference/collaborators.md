@@ -133,6 +133,7 @@ A site has one owner, and you can't transfer ownership yourself yet. Write to [s
 ## Troubleshooting
 
 - **"This invite was sent to …"** → You're signed in with a different account. Click the **Sign in with** button and use the email link.
+- **"This looks like a temporary email address…"** → New accounts can't use throwaway email addresses. Ask the owner or an admin to invite your permanent address instead.
 - **"This invite has expired."** → Ask the owner or an admin to invite you again.
 - **"This invite is no longer valid. Ask for a new invite."** → The person who invited you lost access to the site, so the invite no longer counts. Ask the owner or an admin for a new one.
 - **"This invite link is not valid. It may have been revoked."** → The invite was revoked, replaced, expired or already used. If the site is under **Shared with me**, you're already in. Otherwise ask the owner for a new invite.

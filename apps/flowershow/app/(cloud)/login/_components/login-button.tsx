@@ -22,6 +22,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   DisposableEmail: DISPOSABLE_EMAIL_MESSAGE,
 };
 
+const showError = (code: string) =>
+  toast.error(
+    ERROR_MESSAGES[code] ?? code,
+    // Longer text that tells people what to do instead.
+    code === 'DisposableEmail' ? { duration: 15000 } : undefined,
+  );
+
 export default function LoginButton({
   passwordLogin,
 }: {
@@ -56,7 +63,7 @@ export default function LoginButton({
     if (errorCode === 'OAuthAccountNotLinked') {
       toast.error(accountNotLinkedMessage(method), { duration: 15000 });
     } else if (errorCode) {
-      toast.error(ERROR_MESSAGES[errorCode] ?? errorCode);
+      showError(errorCode);
     }
   }, [error, method]);
 
@@ -91,7 +98,7 @@ export default function LoginButton({
       });
 
       if (res?.error) {
-        toast.error(ERROR_MESSAGES[res.error] ?? res.error);
+        showError(res.error);
       } else {
         setLinkSent(true);
       }

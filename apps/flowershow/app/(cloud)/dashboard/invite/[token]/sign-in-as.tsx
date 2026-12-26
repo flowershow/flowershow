@@ -2,7 +2,6 @@
 
 import { signIn } from 'next-auth/react';
 import { useState } from 'react';
-import { DISPOSABLE_EMAIL_MESSAGE } from '@/lib/disposable-email';
 
 export default function SignInAs({
   email,
@@ -52,7 +51,7 @@ export default function SignInAs({
       {(status === 'error' || status === 'disposable') && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {status === 'disposable'
-            ? DISPOSABLE_EMAIL_MESSAGE
+            ? "This looks like a temporary email address, so we can't create an account for it. Ask for a new invite to a permanent address."
             : "We couldn't send the sign-in link. Please try again."}
         </p>
       )}
