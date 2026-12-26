@@ -223,7 +223,7 @@ test.each([
 
     await handleMessage({
       msg,
-      storage: null,
+      storage: { type: 'r2', client: { head: async () => null } },
       sql,
       typesense: getTypesenseClient(env),
       env,

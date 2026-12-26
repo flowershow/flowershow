@@ -9,7 +9,7 @@ import {
   handleMessage,
   revalidateIfPublishDone,
   isSupportedImagePath,
-  MAX_ATTEMPTS,
+  RETRY_DELAYS,
   normalizePermalink,
   parseMarkdown,
   parseObjectKey,
@@ -1326,6 +1326,7 @@ test('handleMessage - deleting a docx removes its derived folder even without a 
   const storage = {
     type: 'r2',
     client: {
+      head: async () => null,
       list: async ({ prefix }) => {
         listed.push(prefix);
         return {
@@ -1518,27 +1519,116 @@ describe('handleMessage - failed files are retried', () => {
     expect(statusUpdates(queries)).toEqual([]);
   });
 
-  test('a file that is gone from storage is not retried', async () => {
-    const { sql } = createRecordingSql();
-    const storage = storageFor();
-    storage.client.get = async () => null;
-    const msg = putMessage('page.md');
+  /** Delivers `path`; `storage` and `sql` default to working ones. */
+  const run = async ({ path, attempts = 1, action = 'PutObject', ...over }) => {
+    const { sql, queries } = createRecordingSql();
+    const { typesense, calls } = createTypesenseMock();
+    const msg = { ...putMessage(path), attempts };
+    msg.body.action = action;
+    const storage = over.storage ?? storageFor();
     await handleMessage({
       msg,
       storage,
-      sql,
-      typesense: createTypesenseMock().typesense,
+      sql: over.sql ?? sql,
+      typesense,
       env: {},
     });
-    expect(msg.retry).not.toHaveBeenCalled();
+    return { msg, queries, calls };
+  };
+
+  test('the database still down on the last try: no throw, message done', async () => {
+    const down = () => Promise.reject(new Error('connection lost'));
+    const { msg } = await run({ path: 'page.md', attempts: 4, sql: down });
     expect(msg.ack).toHaveBeenCalled();
+    expect(msg.retry).not.toHaveBeenCalled();
   });
 
-  test('MAX_ATTEMPTS matches max_retries in the wrangler config', () => {
+  test('storage failing on the first look at the file is retried', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => {
+      throw new Error('r2 down');
+    };
+    const { msg } = await run({ path: 'page.md', storage });
+    expect(msg.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+  });
+
+  test('a file deleted before it was read is done, with no row written', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => null;
+    const { msg, queries } = await run({ path: 'page.md', storage });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(queries).toEqual([]);
+  });
+
+  test('data Postgres rejects is an error at once', async () => {
+    const { sql, queries } = createRecordingSql();
+    const rejecting = (strings, ...values) =>
+      strings.join('').includes('INSERT INTO "Blob"')
+        ? Promise.reject(
+            Object.assign(new Error('bad text'), { code: '22021' }),
+          )
+        : sql(strings, ...values);
+    const { msg } = await run({ path: 'page.md', sql: rejecting });
+    expect(msg.retry).not.toHaveBeenCalled();
+    expect(statusUpdates(queries)[0].text).toContain("status = 'error'");
+  });
+
+  test('a retried CSV is added to search even when its row was stored before', async () => {
+    const { sql } = createRecordingSql();
+    const first = await run({ path: 'data.csv' });
+    const sha = first.queries.find((q) =>
+      q.text.startsWith('INSERT INTO "Blob"'),
+    ).values[5];
+    const stored = (strings, ...values) =>
+      strings.join('').includes('SELECT id, sha, metadata')
+        ? [{ id: 'blob-1', sha, metadata: { title: 'data' } }]
+        : sql(strings, ...values);
+    const unchanged = await run({ path: 'data.csv', sql: stored });
+    expect(unchanged.calls.upsert).toBe(0);
+    const retried = await run({ path: 'data.csv', attempts: 2, sql: stored });
+    expect(retried.calls.upsert).toBe(1);
+  });
+
+  test('publish: false settles the file before deleting it, and retries a failed delete', async () => {
+    const storage = createR2Storage('---\npublish: false\n---\n# Hi');
+    storage.client.head = async () => ({
+      customMetadata: { 'publish-id': 'pub-1' },
+    });
+    storage.client.delete = async () => {
+      throw new Error('r2 down');
+    };
+    const { msg, queries } = await run({ path: 'page.md', storage });
+    expect(statusUpdates(queries)[0].text).toContain("'success'");
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  test('a delete is retried when the database is unreachable', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => null;
+    const { msg } = await run({
+      path: 'page.md',
+      action: 'DeleteObject',
+      storage,
+      sql: () => Promise.reject(new Error('connection lost')),
+    });
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  test('a late delete keeps a page that was published again', async () => {
+    const { msg, queries } = await run({
+      path: 'page.md',
+      action: 'DeleteObject',
+      attempts: 2,
+    });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(queries).toEqual([]);
+  });
+
+  test('there is one delay per max_retries in the wrangler config', () => {
     const retries = [...wranglerConfig.matchAll(/max_retries = (\d+)/g)].map(
       (m) => Number(m[1]),
     );
     expect(retries.length).toBeGreaterThan(0);
-    for (const n of retries) expect(n + 1).toBe(MAX_ATTEMPTS);
+    for (const n of retries) expect(n).toBe(RETRY_DELAYS.length);
   });
 });

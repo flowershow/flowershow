@@ -20,10 +20,10 @@ import { computeGitBlobSha, hashGitBlobStream } from './github.js';
 import {
   deleteFile,
   deleteStoragePrefix,
-  getPublishIdFromMetadata,
   MAX_BUFFERED_BYTES,
   openFileStream,
   readFileBytes,
+  statFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
 
@@ -31,10 +31,18 @@ import { captureError, generateId } from './utils.js';
 // They are not Blobs, so their own R2 events are ignored.
 const DERIVED_KEY = /^[^/]+\/main\/derived\//;
 
-/** First delivery plus `max_retries` (3) in wrangler.flowershow.toml: keep in step. */
-export const MAX_ATTEMPTS = 4;
-/** Storage errors that a retry cannot fix. */
-const PERMANENT_ERRORS = new Set(['NOT_FOUND', 'TOO_LARGE']);
+/** Seconds to wait before each retry: one per `max_retries` in wrangler.flowershow.toml. */
+export const RETRY_DELAYS = [5, 30, 120];
+
+/** Whether trying again cannot help. */
+function isPermanent(err) {
+  // Postgres rejects the data itself (class 22), or the site is gone (class 23).
+  return (
+    err?.code === 'NOT_FOUND' ||
+    err?.code === 'TOO_LARGE' ||
+    /^2[23]\w{3}$/.test(err?.code)
+  );
+}
 
 export async function handleMessage({ msg, storage, sql, typesense, env }) {
   const rawKey = msg.body.object.key;
@@ -47,36 +55,22 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
   // page's row.
   if (branch !== 'main') return msg.ack();
 
-  if (msg.body.action === 'DeleteObject') {
-    if (isConvertiblePath(path)) {
-      // Also when no Blob row exists: a conversion may have written derived
-      // objects before (or without) creating one.
-      await deleteStoragePrefix(
-        storage,
-        `${siteId}/main/${derivedPrefix(path)}`,
-      );
-    }
-    const deleted = await sql`
-      DELETE FROM "Blob"
-      WHERE site_id = ${siteId} AND path = ${path}
-      RETURNING id
-    `;
-    if (deleted.length === 0) return;
-    await removeFromTypesense({
-      typesense,
-      env,
-      siteId,
-      blobId: deleted[0].id,
-      path,
-    });
-    return msg.ack();
-  }
-
   const key = `${siteId}/${branch}/raw/${path}`;
-  let publishId;
+  const attempt = msg.attempts ?? 1;
+  let publishId = null;
   let source = 'worker_process_file';
   try {
-    publishId = await getPublishIdFromMetadata(storage, key);
+    const stored = await statFile(storage, key);
+    if (msg.body.action === 'DeleteObject') {
+      // Published again since (this may be a late retry): keep the new page.
+      if (stored) return msg.ack();
+      source = 'worker_delete_file';
+      await removeDeletedFile({ storage, sql, typesense, env, siteId, path });
+      return msg.ack();
+    }
+    // Deleted before we got to it: its DeleteObject event cleans up.
+    if (!stored) return msg.ack();
+    publishId = stored.publishId;
     const file = { storage, sql, typesense, env, siteId, path, key, publishId };
 
     if (isConvertiblePath(path)) {
@@ -87,7 +81,7 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
     }
     if (isFilePagePath(path)) {
       source = 'worker_file_page';
-      await processFilePage(file);
+      await processFilePage({ ...file, isRetry: attempt > 1 });
     } else if (isMarkdownPage(path)) {
       await processMarkdownFile({ ...file, branch });
     } else {
@@ -95,27 +89,32 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
       await processNonMarkdownFile(file);
     }
   } catch (err) {
-    const willRetry =
-      !PERMANENT_ERRORS.has(err?.code) && (msg.attempts ?? 1) < MAX_ATTEMPTS;
+    const delaySeconds = isPermanent(err)
+      ? undefined
+      : RETRY_DELAYS[attempt - 1];
     console.error(
       {
         siteId,
         path,
-        attempt: msg.attempts,
-        willRetry,
+        attempt,
+        retryInSeconds: delaySeconds ?? null,
         error: { message: err.message, stack: err.stack, name: err.name },
+        cause: err.cause?.message,
       },
       'Error processing file',
     );
-    if (willRetry) {
-      // The PublishFile stays 'uploading', so the publish waits for the retry.
-      return msg.retry({ delaySeconds: 5 * 2 ** ((msg.attempts ?? 1) - 1) });
+    // The PublishFile stays 'uploading', so the publish waits for the retry.
+    if (delaySeconds) return msg.retry({ delaySeconds });
+    try {
+      await updatePublishFile(sql, publishId, path, 'error', err.message);
+    } catch (e) {
+      // Database still down: the publish finalizer expires the row instead.
+      console.error('Could not record the failure:', e.message);
     }
-    await updatePublishFile(sql, publishId, path, 'error', err.message);
     await captureError(env, {
       siteId,
       path,
-      error_message: err.message,
+      error_message: err.cause?.message ?? err.message,
       error_name: err.name,
       source,
     });
@@ -123,6 +122,36 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
   // Also after a final error: this may have been the publish's last file.
   await revalidateIfPublishDone({ sql, env, siteId, publishId });
   msg.ack();
+}
+
+/** Drop what was made from a file that is no longer stored. Safe to repeat. */
+async function removeDeletedFile({
+  storage,
+  sql,
+  typesense,
+  env,
+  siteId,
+  path,
+}) {
+  if (isConvertiblePath(path)) {
+    // Also when no Blob row exists: a conversion may have written derived
+    // objects before (or without) creating one.
+    await deleteStoragePrefix(storage, `${siteId}/main/${derivedPrefix(path)}`);
+  }
+  const deleted = await sql`
+    DELETE FROM "Blob"
+    WHERE site_id = ${siteId} AND path = ${path}
+    RETURNING id
+  `;
+  if (deleted.length > 0) {
+    await removeFromTypesense({
+      typesense,
+      env,
+      siteId,
+      blobId: deleted[0].id,
+      path,
+    });
+  }
 }
 
 /**
@@ -364,6 +393,7 @@ export async function indexMarkdownPage({
   markdown,
   sha,
   size,
+  publishId,
   extraMetadata,
 }) {
   const { metadata, body, permalink, shouldPublish, frontmatterError } =
@@ -373,12 +403,11 @@ export async function indexMarkdownPage({
     });
 
   if (!shouldPublish) {
-    // Delete from R2; the resulting DeleteObject event drives Blob/Typesense cleanup.
-    try {
-      await deleteFile(storage, siteId, branch, path);
-    } catch (deleteError) {
-      console.error('Error deleting from storage:', deleteError.message);
-    }
+    // Settle the file first: once it is deleted, a retry can no longer find its
+    // publish. A failed delete throws, so a page being hidden never stays public
+    // unnoticed. The resulting DeleteObject event drives Blob/Typesense cleanup.
+    await updatePublishFile(sql, publishId, path, 'success');
+    await deleteFile(storage, siteId, branch, path);
     return { blobId: null, fileError: null };
   }
 

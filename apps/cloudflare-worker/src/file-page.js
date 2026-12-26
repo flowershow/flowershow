@@ -103,6 +103,7 @@ export async function processFilePage({
   path,
   key,
   publishId,
+  isRetry = false,
 }) {
   let opened;
   try {
@@ -166,7 +167,8 @@ export async function processFilePage({
   // the same bytes keeps its existing document, text included. The old
   // document is deleted above only to be replaced here; the explicit delete
   // keeps it from lingering if this upsert fails.
-  if (!existing || existing.sha !== sha) {
+  // A retry may follow a try that stored the row but stopped before this.
+  if (!existing || existing.sha !== sha || isRetry) {
     await indexInTypesense({
       typesense,
       env,
