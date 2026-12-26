@@ -41,6 +41,7 @@ import rehypeListingHeadings from './rehype-listing-headings';
 import rehypeResolveExplicitJsxUrls from './rehype-resolve-explicit-jsx-urls';
 import rehypeResolveHtmlUrls from './rehype-resolve-html-urls';
 import rehypeToReact from './rehype-to-react';
+import remarkImageCaption from './remark-image-caption';
 import rehypeUnwrapParagraphsAroundMedia from './rehype-unwrap-paragraph-around-media';
 import rehypeZoomableJsxImages from './rehype-zoomable-jsx-images';
 import remarkChangelog, {
@@ -181,6 +182,8 @@ export async function processMarkdown(
     .use(remarkGfm)
     .use(remarkSmartypants, { quotes: false, dashes: 'oldschool' })
     .use(remarkMath)
+    // before remark-callout, which would draw `[!caption]` as a box
+    .use(remarkImageCaption)
     .use(remarkCallout)
     // mdx-mermaid's typings don't match unified's Plugin signature
     .use(mdxMermaid as Plugin<[object?]>, {})
@@ -415,6 +418,7 @@ export const getMdxOptions = ({
         remarkGfm,
         [remarkSmartypants, { quotes: false, dashes: 'oldschool' }],
         remarkMath,
+        remarkImageCaption,
         remarkCallout,
         [mdxMermaid, {}],
         remarkMark,

@@ -7,8 +7,8 @@ Flowershow themes start with [custom properties](/docs/reference/custom-styles),
 then use semantic classes when a component needs more specific treatment. This
 page is generated from
 [`default-theme.css`](https://github.com/flowershow/flowershow/blob/main/apps/flowershow/styles/default-theme.css)
-and currently documents **383 styled class selectors**:
-**381 stable semantic hooks** and **2 non-contract
+and currently documents **385 styled class selectors**:
+**383 stable semantic hooks** and **2 non-contract
 compatibility utilities**.
 
 ## Stability contract
@@ -216,6 +216,8 @@ main.page-main (structural wrapper)
 | --- | --- |
 | <code>.contains-task-list</code> | Hook |
 | <code>.heading-link</code> | Hook |
+| <code>.image-figure</code> | Hook |
+| <code>.image-figure-caption</code> | Hook |
 | <code>.page-actions</code> | Hook |
 | <code>.page-actions-copy</code> | Hook |
 | <code>.page-actions-external</code> | Hook |

@@ -203,6 +203,24 @@
 }
 
 @layer components {
+  /* Captioned images: `> [!caption]` (lib/remark-image-caption.ts). Images
+     and caption are centred in the column: a figure shrunk to its images would
+     collapse for media with no width of its own, or before one has loaded */
+  .image-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+  .image-figure :where(img, video, iframe) {
+    display: inline-block;
+    max-width: 100%;
+    margin-block: 0;
+  }
+  .image-figure-caption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--color-foreground-500);
+  }
+
   /* Click-to-enlarge images (components/public/mdx/zoomable-image.tsx) */
   .image-lightbox-trigger {
     cursor: zoom-in;

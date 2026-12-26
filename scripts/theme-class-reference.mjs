@@ -183,6 +183,7 @@ export function classifyClassName(name) {
   ) {
     return 'content';
   }
+  if (/^image-figure/.test(name)) return 'content';
   return 'unclassified';
 }
 
