@@ -37,6 +37,7 @@ interface PublishEntry {
   source: PublishSource;
   gitCommitSha: string | null;
   gitCommitMessage: string | null;
+  note: string | null;
   publishedBy?: string | null;
   isInProgress: boolean;
   legacy: boolean;
@@ -228,6 +229,20 @@ function PublishRow({
           )}
         </div>
       </button>
+
+      {entry.note && (
+        <p className="break-words px-4 pb-3 pl-11 text-xs text-stone-500 dark:text-zinc-400">
+          {entry.note}{' '}
+          <a
+            href="https://flowershow.app/docs/reference/content-filtering#skipped-files"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            How to publish them
+          </a>
+        </p>
+      )}
 
       {expanded && hasFiles && (
         <div className="max-h-64 overflow-y-auto border-t border-stone-100 bg-stone-50 px-4 py-2 dark:border-zinc-800 dark:bg-zinc-950">

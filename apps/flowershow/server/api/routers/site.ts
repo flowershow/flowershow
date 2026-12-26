@@ -1014,6 +1014,7 @@ export const siteRouter = createTRPCRouter({
           source: true,
           gitCommitSha: true,
           gitCommitMessage: true,
+          note: true,
           legacy: true,
           user: { select: { username: true } },
           files: {
@@ -1036,6 +1037,7 @@ export const siteRouter = createTRPCRouter({
             source: p.source,
             gitCommitSha: p.gitCommitSha,
             gitCommitMessage: p.gitCommitMessage,
+            note: p.note,
             publishedBy: p.user?.username ?? null,
             isInProgress: false,
             legacy: true,
@@ -1062,6 +1064,7 @@ export const siteRouter = createTRPCRouter({
           source: p.source,
           gitCommitSha: p.gitCommitSha,
           gitCommitMessage: p.gitCommitMessage,
+          note: p.note,
           publishedBy: p.user?.username ?? null,
           isInProgress: !p.completedAt,
           legacy: false,

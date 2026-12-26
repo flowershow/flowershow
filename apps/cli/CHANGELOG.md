@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- `fl` says which files it skipped because of its default list (`.env`, `node_modules/`, `build/` and so on). To publish one, name it in `contentInclude` in `config.json`: `["/", "/build"]`.
+
 ## 2.12.0
 
 - Publishing to a site that syncs from GitHub is refused by the server, because the next push to the repository would overwrite it. `fl` prints the server's explanation (naming the repository) and how to go ahead: the new `--overwrite-github-sync` flag (on `fl` and `fl sync`) publishes anyway.

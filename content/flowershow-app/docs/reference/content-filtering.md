@@ -68,6 +68,33 @@ Hidden pages are still synced, published, and accessible by URL — they just wo
 | **In search** | No | No |
 | **Can be linked to** | No | Yes |
 
+## Skipped files
+
+GitHub sync and `fl` leave out files that are rarely meant for a site:
+
+- `.env`, `.env.*`, `*.log`
+- `node_modules`, `.cache`, `.next`, `.vercel`, `.turbo`, `.nyc_output`
+- Build output: `dist`, `build`, `coverage`
+- `.git`, `.gitignore`, `.flowershow`, `.DS_Store`, `Thumbs.db`
+
+This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped. If one of these files is already on your site, the next sync removes it from the site, not from your repository.
+
+### Publish a skipped file
+
+Name the file or folder in `contentInclude` in `config.json`. For a folder of pages called `build`:
+
+```json
+{ "contentInclude": ["/", "/build"] }
+```
+
+- `/` means everything else. Without it, only `build` is published.
+- If you already have a `contentInclude` list, add only `"/build"`.
+- Use the full path from the top of your site, such as `/docs/build`.
+
+Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
+
+`fl` also leaves out what your `.gitignore` lists, even if `contentInclude` names it. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
+
 ## Page-level control
 
 Exclude a specific page using `publish: false` in its frontmatter:

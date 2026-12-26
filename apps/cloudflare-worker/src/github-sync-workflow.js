@@ -16,6 +16,7 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
+import { skippedByDefault } from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -132,6 +133,22 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           includes,
           excludes,
         ).map((blob) => blob.path);
+
+        const note = skippedNote(
+          existingBlobs,
+          gitHubTree,
+          normalizedRoot,
+          includes,
+          excludes,
+        );
+        if (note) {
+          try {
+            await sql`UPDATE "Publish" SET note = ${note} WHERE id = ${publishId}`;
+          } catch (err) {
+            // Only information: never a reason to stop the sync.
+            console.error(`Could not save the publish note: ${err.message}`);
+          }
+        }
 
         const upsertBatches = createBatches(toUpsert, BATCH_SIZE);
         const deleteBatches = createBatches(toDelete, BATCH_SIZE);
@@ -461,7 +478,53 @@ export function computeFilesToDelete(
   return existingBlobs.filter((b) => !visiblePaths.has(b.path));
 }
 
+// Too common to mention on every sync.
+const UNMENTIONED = /(^|\/)(\.gitignore|\.flowershow|\.DS_Store|Thumbs\.db)$/;
+const MAX_NAMES = 5;
+
+/**
+ * The line in the publish history about files on the default skip list, or null.
+ * A folder counts once. Files that were on the site until now come first.
+ */
+export function skippedNote(
+  existingBlobs,
+  gitHubTree,
+  normalizedRootDir,
+  includes,
+  excludes,
+) {
+  const published = new Set(existingBlobs.map((b) => b.path));
+  /** @type {Map<string, boolean>} name → whether it leaves the site */
+  const skipped = new Map();
+  for (const { path, type } of gitHubTree.tree) {
+    if (type === 'tree' || !path.startsWith(normalizedRootDir)) continue;
+    const sitePath = path.replace(normalizedRootDir, '');
+    if (!isPathSelected(sitePath, includes, excludes)) continue;
+    const name = skippedByDefault(sitePath, includes);
+    if (!name) continue;
+    const removed = published.has(sitePath);
+    if (UNMENTIONED.test(name) && !removed) continue;
+    skipped.set(name, skipped.get(name) || removed);
+  }
+  if (skipped.size === 0) return null;
+  const names = [...skipped]
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .map(([name, removed]) =>
+      removed ? `${name} (removed from your site)` : name,
+    );
+  const more = names.length - MAX_NAMES;
+  return `Skipped ${names.length} (default list): ${names.slice(0, MAX_NAMES).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
+}
+
 function isPathVisible(p, includes, excludes) {
+  return (
+    isPathSelected(p, includes, excludes) &&
+    skippedByDefault(p, includes) === null
+  );
+}
+
+/** Whether contentInclude and contentExclude let `p` through. */
+function isPathSelected(p, includes, excludes) {
   const normalized = normalizeUrlPath(p);
   if (normalized === '/config.json' || normalized === '/custom.css')
     return true;

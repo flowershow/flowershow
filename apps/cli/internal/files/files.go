@@ -3,12 +3,15 @@ package files
 import (
 	"bufio"
 	"crypto/sha1"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
+// defaultIgnorePatterns is also the list GitHub sync uses: keep it the same as
+// packages/core/src/default-skips.ts (a test there compares them).
 var defaultIgnorePatterns = []string{
 	".git/",
 	".gitignore",
@@ -43,6 +46,10 @@ type FileInfo struct {
 // ignoreList is a compiled set of gitignore-style patterns.
 type ignoreList struct {
 	patterns []pattern
+	// config.json's contentInclude, which can bring default-list files back.
+	includes []string
+	// what only the default list left out, for the message after the scan
+	skipped []string
 }
 
 type pattern struct {
@@ -91,6 +98,49 @@ func (il *ignoreList) ignores(relPath string, isDir bool) bool {
 		}
 	}
 	return matched
+}
+
+// skips reports whether relPath is left out, and notes it when only the default
+// list is the reason.
+func (il *ignoreList) skips(relPath string, isDir bool) bool {
+	if !il.ignores(relPath, isDir) {
+		return false
+	}
+	n := len(defaultIgnorePatterns)
+	defaults, own := &ignoreList{patterns: il.patterns[:n]}, &ignoreList{patterns: il.patterns[n:]}
+	if own.ignores(relPath, isDir) {
+		return true
+	}
+	relPath = normalizePath(relPath)
+	for _, rule := range il.includes {
+		rule = strings.Trim(rule, "/")
+		// Like GitHub sync: "/build" brings the folder back, "/" doesn't.
+		if rule == "" || !defaults.ignores(rule, true) {
+			continue
+		}
+		if relPath == rule || strings.HasPrefix(relPath, rule+"/") || (isDir && strings.HasPrefix(rule, relPath+"/")) {
+			return false
+		}
+	}
+	switch filepath.Base(relPath) {
+	case ".git", ".gitignore", ".flowershow", ".DS_Store", "Thumbs.db":
+		// Too common to mention on every publish.
+	default:
+		if isDir {
+			relPath += "/"
+		}
+		il.skipped = append(il.skipped, relPath)
+	}
+	return true
+}
+
+// skippedNote is the line GitHub sync shows in the publish history.
+func skippedNote(skipped []string) string {
+	names, more := skipped, ""
+	if len(names) > 5 {
+		names, more = names[:5], fmt.Sprintf(" and %d more", len(skipped)-5)
+	}
+	return fmt.Sprintf("Skipped %d (default list): %s%s. How to publish them: https://flowershow.app/docs/reference/content-filtering#skipped-files", len(skipped), strings.Join(names, ", "), more)
 }
 
 func matchPattern(p pattern, relPath string) bool {
@@ -154,7 +204,16 @@ func loadIgnore(baseDir string) *ignoreList {
 		}
 	}
 
-	return compilePatterns(patterns)
+	il := compilePatterns(patterns)
+	if data, err := os.ReadFile(filepath.Join(baseDir, "config.json")); err == nil {
+		var cfg struct {
+			ContentInclude []string `json:"contentInclude"`
+		}
+		if json.Unmarshal(data, &cfg) == nil {
+			il.includes = cfg.ContentInclude
+		}
+	}
+	return il
 }
 
 func sha1Hex(content []byte) string {
@@ -219,7 +278,7 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 			}
 			isDir := info.IsDir()
 
-			if ig.ignores(relPath, isDir) {
+			if ig.skips(relPath, isDir) {
 				continue
 			}
 
@@ -249,6 +308,9 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 
 	if err := walk(dirPath); err != nil {
 		return nil, err
+	}
+	if len(ig.skipped) > 0 {
+		fmt.Fprintln(os.Stderr, skippedNote(ig.skipped))
 	}
 	return files, nil
 }
