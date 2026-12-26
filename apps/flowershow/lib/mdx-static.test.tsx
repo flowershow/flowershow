@@ -120,6 +120,21 @@ it('gives up when the HTML parser multiplies elements', async () => {
   expect(() => renderStaticMdx(tree)).toThrow('Too large');
 });
 
+it('gives only Markdown code blocks a copy button, as in the browser', async () => {
+  const html = await staticHtml(
+    '<pre className="mine">{`a\nb`}</pre>\n\n```\nfenced\n```',
+  );
+  expect(html).toContain('<pre class="mine">a\nb</pre>');
+  expect(html!.match(/pre-copy-button/g)).toHaveLength(1);
+});
+
+it('keeps the fill rule of an icon', async () => {
+  const html = await staticHtml(
+    '<svg viewBox="0 0 9 9"><path fillRule="evenodd" clipRule="evenodd" d="M0 0" /></svg>',
+  );
+  expect(html).toContain('fill-rule="evenodd" clip-rule="evenodd"');
+});
+
 it('renders elements that can have no content', async () => {
   const html = await staticHtml(
     'Kept\n\n<svg><input disabled>x</input></svg>\n\n<svg viewBox="0 0 9 9"><path strokeLinecap="round" d="M0 0" /></svg>',

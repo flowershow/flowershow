@@ -106,3 +106,23 @@ A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap desi
 **Before listing a site with a lot of maths:** a formula is many nested elements, so a page with more than about 70 may get no static version.
 
 **What a reader of a listed site can notice:** text appears at once instead of after loading. Charts and custom styles then appear and can move the text. A text selection made before that moment is lost, and a click just then can miss. Two existing e2e tests hit this when the switch was on for their site, because they act right after the page loads. Look at it on flowershow.app before listing anyone else.
+
+## flowershow.app: checked with the switch on and off (26 December 2026)
+
+Two pages use MDX: `/uses/data-stories` and `/uses/obsidian/bases`. The other 217 in the sitemap are Markdown and don't change. Checked in Chromium on a local production build, with the site's own content loaded twice: once with the real site id (on) and once with another (off). Light, dark and phone.
+
+| | Off (today) | On |
+| --- | --- | --- |
+| Text without JavaScript, `bases` | none | all of it |
+| Text without JavaScript, `data-stories` | none | all but the table and charts |
+| Heading appears on a slow phone (1.6 Mbit/s, slower processor) | 5.6 to 5.8 s | 0.2 to 0.4 s |
+| Layout shift, desktop and phone | 0.41 and 0.79 | 0.02 or less |
+| `/uses/data-stories#features` | doesn't scroll to the section | does |
+| Comment placed again after a reload | yes | yes |
+| Console errors | none | none |
+
+The loaded pages have the same text, links and height either way.
+
+**Fixed on the way:** a `<pre>` the author wrote got the copy button and lost its styling until the browser took over, which moved the page by 56 px. Some icons lost their fill rule.
+
+**What a reader notices for the worse:** on a slow connection, someone who scrolls past the charts on `data-stories` before they arrive is pushed down by about 1,370 px in steps, against 500 px today.

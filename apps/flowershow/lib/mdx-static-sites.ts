@@ -4,6 +4,7 @@
  * To switch one on or off, edit this list.
  */
 const STATIC_MDX_SITES = new Set([
+  'cm9jwz3tq0000js0aq0tcya54', // flowershow.app
   // An e2e test site. Real sites have generated ids.
   'e2e-static-mdx-site-id',
 ]);
