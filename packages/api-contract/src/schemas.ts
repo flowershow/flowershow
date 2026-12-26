@@ -166,6 +166,8 @@ export type PresignedUrl = z.infer<typeof PresignedUrlSchema>;
 export const PublishFilesResponseSchema = z.object({
   files: z.array(PresignedUrlSchema),
   publishId: z.string().optional(),
+  /** Files left out by the site's Content Include / Content Exclude settings. */
+  excluded: z.array(z.string()).optional(),
 });
 export type PublishFilesResponse = z.infer<typeof PublishFilesResponseSchema>;
 
@@ -357,6 +359,8 @@ export const SyncResponseSchema = z.object({
   /** Paths that should have been deleted but whose deletion failed (retry). */
   deleteFailed: z.array(z.string()).optional(),
   unchanged: z.array(z.string()),
+  /** Files left out by the site's Content Include / Content Exclude settings. */
+  excluded: z.array(z.string()).optional(),
   summary: z.object({
     toUpload: z.number(),
     toUpdate: z.number(),

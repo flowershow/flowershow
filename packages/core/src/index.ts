@@ -1,4 +1,5 @@
 export { normalizeAuthors } from './authors';
+export { isPathVisible } from './content-filter';
 export type { ContentType } from './content-type';
 export { CONTENT_TYPE_EXTENSIONS, getContentType } from './content-type';
 export {
@@ -28,8 +29,8 @@ export {
 export type { LinkMatchFormat } from './match-link-target';
 export { matchLinkTarget } from './match-link-target';
 export {
-  isSiteChromeFile,
   isNotFoundPageFile,
+  isSiteChromeFile,
   NOT_FOUND_PAGE_FILES,
   SITE_CHROME_FILES,
   SITE_FOOTER_PATH,

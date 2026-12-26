@@ -19,6 +19,7 @@ vi.mock('@/server/db', () => ({
       updateMany: vi.fn(),
       createMany: vi.fn(),
       findMany: vi.fn(),
+      findFirst: vi.fn(),
     },
   },
 }));
@@ -26,6 +27,7 @@ vi.mock('@/server/db', () => ({
 vi.mock('@/lib/content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/content-store')>()),
   deleteFile: vi.fn().mockResolvedValue(undefined),
+  fetchFile: vi.fn().mockResolvedValue(null),
   generatePresignedUploadUrl: vi
     .fn()
     .mockResolvedValue('https://s3.example.com/presigned'),
@@ -67,7 +69,11 @@ import {
 } from '@/lib/anonymous-user';
 import { validateAccessToken } from '@/lib/cli-auth';
 import { startPublishFinalizerWorkflow } from '@/lib/cloudflare-worker';
-import { deleteFile, generatePresignedUploadUrl } from '@/lib/content-store';
+import {
+  deleteFile,
+  fetchFile,
+  generatePresignedUploadUrl,
+} from '@/lib/content-store';
 import { markMcpInternal } from '@/lib/mcp/internal-request';
 import prisma from '@/server/db';
 import { POST } from './route';
@@ -118,6 +124,186 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
       count: 0,
     } as any);
     vi.mocked(prisma.publishFile.findMany).mockResolvedValue([]);
+  });
+
+  describe('Content Include / Content Exclude settings', () => {
+    const file = (path: string, sha = 'new') => ({ path, size: 1, sha });
+    const page = file('page.md');
+    const draft = file('drafts/a.md');
+    const withSettings = (configJson: unknown) =>
+      vi
+        .mocked(prisma.site.findUnique)
+        .mockResolvedValue({ ...ownedSite, configJson } as any);
+    const onSite = (...files: ReturnType<typeof file>[]) =>
+      vi
+        .mocked(prisma.blob.findMany)
+        .mockResolvedValue(
+          files.map((f) => ({ ...f, updatedAt: new Date() })) as any,
+        );
+    const sync = async (files: unknown[], searchParams?: string) => {
+      const res = await POST(
+        makeRequest({ files }, { searchParams }),
+        makeParams(SITE_ID),
+      );
+      return { status: res.status, body: await res.json() };
+    };
+    const paths = (urls: { path: string }[]) => urls.map((u) => u.path);
+
+    beforeEach(() => {
+      vi.mocked(prisma.publishFile.findFirst).mockResolvedValue(null);
+      vi.mocked(fetchFile).mockResolvedValue(null);
+      withSettings({ contentExclude: ['drafts/'] });
+    });
+
+    it('does not upload an excluded file, and lists it', async () => {
+      const { body } = await sync([page, draft]);
+      expect(paths(body.toUpload)).toEqual(['page.md']);
+      expect(body.excluded).toEqual(['drafts/a.md']);
+    });
+
+    it('removes an excluded file that is already on the site', async () => {
+      onSite(page, draft);
+      const { body } = await sync([page, draft]);
+      expect(body.deleted).toEqual(['drafts/a.md']);
+      expect(body.unchanged).toEqual(['page.md']);
+    });
+
+    it('applies to dry runs without deleting anything', async () => {
+      onSite(page, draft);
+      const { body } = await sync([page, draft], 'dryRun=true');
+      expect(body.deleted).toEqual(['drafts/a.md']);
+      expect(deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('lets the published config.json win', async () => {
+      vi.mocked(fetchFile).mockResolvedValue('{"contentExclude":[]}');
+      const config = file('config.json');
+      onSite(config);
+      const { body } = await sync([config, page, draft]);
+      expect(paths(body.toUpload)).toEqual(['page.md', 'drafts/a.md']);
+      expect(body.excluded).toBeUndefined();
+    });
+
+    it.each([
+      ['changed', 'old', null],
+      ['still uploading', 'new', { id: 'pf' }],
+    ])(
+      'holds back new files but keeps published ones when config.json is %s',
+      async (_name, sha, uploading) => {
+        vi.mocked(fetchFile).mockResolvedValue('{"contentExclude":["/x"]}');
+        vi.mocked(prisma.publishFile.findFirst).mockResolvedValue(
+          uploading as any,
+        );
+        const live = file('drafts/live.md');
+        onSite(file('config.json', sha), live);
+        const { body } = await sync([file('config.json'), page, draft, live]);
+        expect(body.excluded).toEqual(['drafts/a.md']);
+        expect(body.deleted).toEqual([]);
+        expect(body.unchanged).toContain('drafts/live.md');
+      },
+    );
+
+    it.each([[{ contentInclude: ['*.md'] }], [{ contentExclude: ['/'] }]])(
+      'publishes and deletes nothing when no file is left: %j',
+      async (settings) => {
+        withSettings(settings);
+        onSite(page);
+        const { status, body } = await sync([page, file('custom.css')]);
+        expect(status).toBe(400);
+        expect(body.message).toMatch(/leave out every file/);
+        expect(deleteFile).not.toHaveBeenCalled();
+        expect(prisma.publish.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a full publish without it', { files: [page, draft] }],
+      [
+        'a merge that deletes it',
+        { files: [page, draft], mode: 'merge', delete: ['config.json'] },
+      ],
+    ])(
+      'does not use the rules of a config.json removed by %s',
+      async (_name, body) => {
+        vi.mocked(fetchFile).mockResolvedValue('{"contentExclude":[]}');
+        onSite(file('config.json'));
+        const res = await POST(makeRequest(body), makeParams(SITE_ID));
+        expect((await res.json()).excluded).toEqual(['drafts/a.md']);
+      },
+    );
+
+    it('reads a published config.json that starts with a byte order mark', async () => {
+      vi.mocked(fetchFile).mockResolvedValue('\uFEFF{"contentExclude":[]}');
+      const config = file('config.json');
+      onSite(config, draft);
+      const { body } = await sync([config, page, draft]);
+      expect(body.deleted).toEqual([]);
+      expect(body.excluded).toBeUndefined();
+    });
+
+    it.each([['{not json'], ['{"contentExclude":null}']])(
+      'uses the settings when config.json has no usable rules: %s',
+      async (text) => {
+        vi.mocked(fetchFile).mockResolvedValue(text);
+        const config = file('config.json');
+        onSite(config);
+        const { body } = await sync([config, page, draft]);
+        expect(body.excluded).toEqual(['drafts/a.md']);
+      },
+    );
+
+    it('publishes a new config.json even when the settings leave out the rest', async () => {
+      withSettings({ contentInclude: ['*.md'] });
+      const { status, body } = await sync([file('config.json'), page]);
+      expect(status).toBe(200);
+      expect(paths(body.toUpload)).toEqual(['config.json']);
+      expect(body.excluded).toEqual(['page.md']);
+    });
+
+    it('does not empty a site when config.json changes and every page moved', async () => {
+      withSettings({ contentInclude: ['*.md'] });
+      onSite(file('config.json', 'old'), file('old.md'));
+      const { status } = await sync([file('config.json'), file('new/old.md')]);
+      expect(status).toBe(400);
+      expect(deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('uses the settings when config.json is removed while still uploading', async () => {
+      vi.mocked(prisma.publishFile.findFirst).mockResolvedValue({
+        id: 'pf',
+      } as any);
+      onSite(page, draft);
+      const { body } = await sync([page, draft]);
+      expect(body.deleted).toEqual(['drafts/a.md']);
+    });
+
+    it('changes nothing when the published config.json cannot be read', async () => {
+      vi.mocked(fetchFile).mockRejectedValue(new Error('storage down'));
+      const config = file('config.json');
+      onSite(config, page, draft);
+      const { status } = await sync([config, page, draft]);
+      expect(status).toBe(500);
+      expect(deleteFile).not.toHaveBeenCalled();
+      expect(prisma.publish.create).not.toHaveBeenCalled();
+    });
+
+    it('merge publishes what is left without removing anything', async () => {
+      onSite(draft);
+      const res = await POST(
+        makeRequest({ files: [file('custom.css'), draft], mode: 'merge' }),
+        makeParams(SITE_ID),
+      );
+      const body = await res.json();
+      expect(paths(body.toUpload)).toEqual(['custom.css']);
+      expect(body.deleted).toEqual([]);
+      expect(body.excluded).toEqual(['drafts/a.md']);
+    });
+
+    it('ignores blank and malformed rules', async () => {
+      withSettings({ contentExclude: [''], contentInclude: 'page.md' });
+      const { body } = await sync([page, draft]);
+      expect(paths(body.toUpload)).toEqual(['page.md', 'drafts/a.md']);
+    });
   });
 
   describe('authentication', () => {
