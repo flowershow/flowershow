@@ -59,7 +59,7 @@ func TestPublish_StillProcessing_Fails(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a publish that isn't confirmed must fail, got:\n%s", out)
 	}
-	for _, want := range []string{"slow.md", "bad.md: it broke", "still waiting", "not all changes are confirmed"} {
+	for _, want := range []string{"slow.md", "bad.md: it broke", "still waiting", "Not all changes are confirmed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output should contain %q, got:\n%s", want, out)
 		}
@@ -209,7 +209,7 @@ func TestPublish_DeleteFailed_Fails(t *testing.T) {
 
 	out, err := captureOutput(t, func() error { return runPublish([]string{dir}, "", true, false, false) })
 
-	if err == nil || strings.Contains(out, "Already in sync") || strings.Contains(out, "may be missing") {
+	if err == nil || strings.Contains(out, "Already in sync") || strings.Contains(out, "may be missing") || strings.Contains(out, "processed successfully") {
 		t.Fatalf("a file that couldn't be deleted is still public, got err=%v:\n%s", err, out)
 	}
 	if !strings.Contains(out, "old.md") {

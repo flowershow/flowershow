@@ -251,7 +251,7 @@ func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
 				if initialPending > 0 {
 					fmt.Fprintln(os.Stderr)
 				}
-				if len(status.Blobs) > 0 && len(result.Errors) == 0 {
+				if len(status.Blobs) > 0 && len(result.Errors) == 0 && len(notDeleted) == 0 {
 					fmt.Printf("\n%s All files processed successfully\n", green("✓"))
 				}
 				break
@@ -301,7 +301,7 @@ func PublishHeading(r SyncResult, done string) string {
 	if r.OK() {
 		return done
 	}
-	return yellow("⚠️") + " Files uploaded, but not all changes are confirmed as published"
+	return yellow("⚠️") + " Not all changes are confirmed as published"
 }
 
 // Cyan returns a cyan-colored string.
