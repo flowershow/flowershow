@@ -31,6 +31,11 @@ import { captureError, generateId } from './utils.js';
 // They are not Blobs, so their own R2 events are ignored.
 const DERIVED_KEY = /^[^/]+\/main\/derived\//;
 
+/** First delivery plus `max_retries` (3) in wrangler.flowershow.toml: keep in step. */
+export const MAX_ATTEMPTS = 4;
+/** Storage errors that a retry cannot fix. */
+const PERMANENT_ERRORS = new Set(['NOT_FOUND', 'TOO_LARGE']);
+
 export async function handleMessage({ msg, storage, sql, typesense, env }) {
   const rawKey = msg.body.object.key;
   if (DERIVED_KEY.test(rawKey)) return msg.ack();
@@ -67,127 +72,57 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
     return msg.ack();
   }
 
+  const key = `${siteId}/${branch}/raw/${path}`;
+  let publishId;
+  let source = 'worker_process_file';
   try {
-    const key = `${siteId}/${branch}/raw/${path}`;
-    const publishId = await getPublishIdFromMetadata(storage, key);
+    publishId = await getPublishIdFromMetadata(storage, key);
+    const file = { storage, sql, typesense, env, siteId, path, key, publishId };
 
     if (isConvertiblePath(path)) {
       // Converted in its own workflow (not in this shared batch isolate); the
       // workflow upserts the Blob, flips the PublishFile and revalidates.
-      await startDocConversion({
-        storage,
-        sql,
-        env,
-        siteId,
-        path,
-        key,
-        publishId,
-      });
+      await startDocConversion(file);
       return msg.ack();
     }
-
     if (isFilePagePath(path)) {
-      try {
-        await processFilePage({
-          storage,
-          sql,
-          typesense,
-          env,
-          siteId,
-          path,
-          key,
-          publishId,
-        });
-        await revalidateIfPublishDone({ sql, env, siteId, publishId });
-      } catch (e) {
-        console.error('Error processing file page:', {
-          siteId,
-          path,
-          error: { message: e.message, stack: e.stack, name: e.name },
-        });
-        await updatePublishFile(sql, publishId, path, 'error', e.message);
-        await revalidateIfPublishDone({ sql, env, siteId, publishId });
-        await captureError(env, {
-          siteId,
-          path,
-          error_message: e.message,
-          error_name: e.name,
-          source: 'worker_file_page',
-        });
-      }
-      return msg.ack();
+      source = 'worker_file_page';
+      await processFilePage(file);
+    } else if (isMarkdownPage(path)) {
+      await processMarkdownFile({ ...file, branch });
+    } else {
+      source = 'worker_non_markdown';
+      await processNonMarkdownFile(file);
     }
-
-    if (!isMarkdownPage(path)) {
-      try {
-        await processNonMarkdownFile({
-          typesense,
-          env,
-          storage,
-          sql,
-          siteId,
-          branch,
-          path,
-          publishId,
-        });
-        await revalidateIfPublishDone({ sql, env, siteId, publishId });
-      } catch (e) {
-        console.error('Error processing non-markdown file:', {
-          siteId,
-          path,
-          error: { message: e.message, stack: e.stack, name: e.name },
-        });
-        await captureError(env, {
-          siteId,
-          path,
-          error_message: e.message,
-          error_name: e.name,
-          source: 'worker_non_markdown',
-        });
-      }
-      return msg.ack();
-    }
-
-    try {
-      await processMarkdownFile({
-        storage,
-        sql,
-        typesense,
-        env,
-        siteId,
-        branch,
-        path,
-        publishId,
-      });
-    } finally {
-      // Also purge when this file errored: its row is no longer 'uploading',
-      // so it may have been the last one.
-      await revalidateIfPublishDone({ sql, env, siteId, publishId });
-    }
-    msg.ack();
   } catch (err) {
-    const rawKey = msg.body.object.key;
-    let siteId, path;
-    try {
-      ({ siteId, path } = parseObjectKey(rawKey));
-    } catch {
-      // key parse failed; use raw key for logging
-    }
+    const willRetry =
+      !PERMANENT_ERRORS.has(err?.code) && (msg.attempts ?? 1) < MAX_ATTEMPTS;
     console.error(
       {
-        key: rawKey,
+        siteId,
+        path,
+        attempt: msg.attempts,
+        willRetry,
         error: { message: err.message, stack: err.stack, name: err.name },
       },
-      'Error processing message',
+      'Error processing file',
     );
+    if (willRetry) {
+      // The PublishFile stays 'uploading', so the publish waits for the retry.
+      return msg.retry({ delaySeconds: 5 * 2 ** ((msg.attempts ?? 1) - 1) });
+    }
+    await updatePublishFile(sql, publishId, path, 'error', err.message);
     await captureError(env, {
       siteId,
       path,
       error_message: err.message,
       error_name: err.name,
-      source: 'worker_process_file',
+      source,
     });
   }
+  // Also after a final error: this may have been the publish's last file.
+  await revalidateIfPublishDone({ sql, env, siteId, publishId });
+  msg.ack();
 }
 
 /**
@@ -195,12 +130,10 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
  * from (siteId, path, sha, publishId), so a redelivered queue message for the
  * same upload finds the instance already there and is treated as done, while
  * publishing the same bytes again starts a new one that settles its own
- * PublishFile. When the workflow cannot be started, the PublishFile gets an
- * error (so it never stays `uploading`) and the message is retried.
+ * PublishFile. Throws when the workflow cannot be started; the caller retries.
  */
 async function startDocConversion({
   storage,
-  sql,
   env,
   siteId,
   path,
@@ -225,15 +158,9 @@ async function startDocConversion({
     });
   } catch (err) {
     if (/already[ _]exists|duplicate/i.test(String(err?.message))) return;
-    await updatePublishFile(
-      sql,
-      publishId,
-      path,
-      'error',
-      'Could not start converting this Word document.',
-    );
-    await revalidateIfPublishDone({ sql, env, siteId, publishId });
-    throw err;
+    throw new Error('Could not start converting this Word document.', {
+      cause: err,
+    });
   }
 }
 
@@ -386,40 +313,31 @@ async function processMarkdownFile({
   siteId,
   branch,
   path,
+  key,
   publishId,
 }) {
-  const key = `${siteId}/${branch}/raw/${path}`;
+  const contentBytes = await readFileBytes(storage, key);
+  const markdown = new TextDecoder().decode(contentBytes);
+  const sha = await computeGitBlobSha(contentBytes);
+  const size = contentBytes.length;
 
-  try {
-    const contentBytes = await readFileBytes(storage, key);
-    const markdown = new TextDecoder().decode(contentBytes);
-    const sha = await computeGitBlobSha(contentBytes);
-    const size = contentBytes.length;
-
-    const { fileError } = await indexMarkdownPage({
-      storage,
-      sql,
-      typesense,
-      env,
-      siteId,
-      branch,
-      path,
-      markdown,
-      sha,
-      size,
-      publishId,
-    });
-    if (fileError) {
-      await updatePublishFile(sql, publishId, path, 'error', fileError);
-    } else {
-      await updatePublishFile(sql, publishId, path, 'success');
-    }
-  } catch (e) {
-    console.error('Error in processMarkdownFile:', {
-      error: { message: e.message, stack: e.stack, name: e.name },
-    });
-    await updatePublishFile(sql, publishId, path, 'error', e.message);
-    throw e;
+  const { fileError } = await indexMarkdownPage({
+    storage,
+    sql,
+    typesense,
+    env,
+    siteId,
+    branch,
+    path,
+    markdown,
+    sha,
+    size,
+    publishId,
+  });
+  if (fileError) {
+    await updatePublishFile(sql, publishId, path, 'error', fileError);
+  } else {
+    await updatePublishFile(sql, publishId, path, 'success');
   }
 }
 
@@ -513,54 +431,47 @@ async function processNonMarkdownFile({
   storage,
   sql,
   siteId,
-  branch,
   path,
+  key,
   publishId,
 }) {
-  const key = `${siteId}/${branch}/raw/${path}`;
+  const { size, stream } = await openFileStream(storage, key);
+  const isImage = isSupportedImagePath(path);
+  // Images over MAX_BUFFERED_BYTES get dimensions from their start only.
+  const { sha, head } = await hashGitBlobStream(
+    stream,
+    size,
+    isImage ? MAX_BUFFERED_BYTES : 0,
+  );
 
-  try {
-    const { size, stream } = await openFileStream(storage, key);
-    const isImage = isSupportedImagePath(path);
-    // Images over MAX_BUFFERED_BYTES get dimensions from their start only.
-    const { sha, head } = await hashGitBlobStream(
-      stream,
-      size,
-      isImage ? MAX_BUFFERED_BYTES : 0,
-    );
-
-    let width = null;
-    let height = null;
-    if (isImage) {
-      try {
-        const dimensions = extractImageDimensions(path, head);
-        width = dimensions.width;
-        height = dimensions.height;
-      } catch (dimError) {
-        console.error('Could not extract dimensions:', dimError.message);
-      }
+  let width = null;
+  let height = null;
+  if (isImage) {
+    try {
+      const dimensions = extractImageDimensions(path, head);
+      width = dimensions.width;
+      height = dimensions.height;
+    } catch (dimError) {
+      console.error('Could not extract dimensions:', dimError.message);
     }
-
-    await upsertBlob(sql, siteId, path, {
-      sha,
-      size,
-      width,
-      height,
-    });
-    // A canvas is a page: it outranks a PDF at the same address.
-    await claimAddress({
-      sql,
-      typesense,
-      env,
-      siteId,
-      appPath: computeAppPath(path),
-      path,
-    });
-    await updatePublishFile(sql, publishId, path, 'success');
-  } catch (e) {
-    await updatePublishFile(sql, publishId, path, 'error', e.message);
-    throw e;
   }
+
+  await upsertBlob(sql, siteId, path, {
+    sha,
+    size,
+    width,
+    height,
+  });
+  // A canvas is a page: it outranks a PDF at the same address.
+  await claimAddress({
+    sql,
+    typesense,
+    env,
+    siteId,
+    appPath: computeAppPath(path),
+    path,
+  });
+  await updatePublishFile(sql, publishId, path, 'success');
 }
 
 // Our compatibility date predates workerd's global Buffer, and gray-matter,

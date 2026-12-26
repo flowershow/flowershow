@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   computeAppPath,
   extractImageDimensions,
@@ -9,6 +9,7 @@ import {
   handleMessage,
   revalidateIfPublishDone,
   isSupportedImagePath,
+  MAX_ATTEMPTS,
   normalizePermalink,
   parseMarkdown,
   parseObjectKey,
@@ -16,6 +17,7 @@ import {
   syncTags,
 } from '../../src/queue-consumer.js';
 import { computeGitBlobSha } from '../../src/github.js';
+import wranglerConfig from '../../wrangler.flowershow.toml?raw';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zx9QAAAAASUVORK5CYII=';
@@ -694,6 +696,8 @@ function putMessage(path) {
       object: { key: `site-1/main/raw/${path}` },
     },
     ack: vi.fn(),
+    retry: vi.fn(),
+    attempts: 1,
   };
 }
 
@@ -1122,7 +1126,7 @@ test('handleMessage - revalidates even when the last markdown file errors', asyn
   storage.client.get = async () => {
     throw new Error('r2 read failed');
   };
-  const msg = putMessage('a.md');
+  const msg = { ...putMessage('a.md'), attempts: 4 }; // the last try
 
   await handleMessage({
     msg,
@@ -1240,11 +1244,11 @@ test('handleMessage - a docx deleted before it was read is acked without a workf
   expect(queries).toEqual([]);
 });
 
-test('handleMessage - a failure to start the workflow is not acked and sets the PublishFile error', async () => {
+test('handleMessage - a workflow that never starts sets the PublishFile error after the last try', async () => {
   const { sql, queries } = createRecordingSql();
   const { typesense } = createTypesenseMock();
   const create = vi.fn().mockRejectedValue(new Error('workflows down'));
-  const msg = putMessage('report.docx');
+  const msg = { ...putMessage('report.docx'), attempts: 4 };
   const storage = createR2Storage('docx');
   storage.client.head = async () => ({
     customMetadata: { 'publish-id': 'pub-1' },
@@ -1258,7 +1262,7 @@ test('handleMessage - a failure to start the workflow is not acked and sets the 
     env: { DOC_CONVERSION_WORKFLOW: { create } },
   });
 
-  expect(msg.ack).not.toHaveBeenCalled();
+  expect(msg.retry).not.toHaveBeenCalled();
   const update = queries.find((q) => q.text.startsWith('UPDATE "PublishFile"'));
   expect(update.text).toContain("status = 'error'");
   expect(update.values).toEqual([
@@ -1432,4 +1436,109 @@ test('handleMessage - a published Markdown page demotes a PDF at the same addres
   expect(demote.text).toContain('app_path = NULL, metadata = NULL');
   expect(demote.values).toEqual(['pdf-1']);
   expect(calls.deleted).toContainEqual({ siteId: 'site-1', id: 'pdf-1' });
+});
+
+// flowershow-ky9t: a file whose processing failed was acked and never retried.
+describe('handleMessage - failed files are retried', () => {
+  /** SQL whose Blob write fails `failures` times, like a database blip. */
+  function createFlakySql(failures) {
+    const { sql, queries } = createRecordingSql();
+    let left = failures;
+    const flaky = (strings, ...values) => {
+      if (strings.join('?').includes('INSERT INTO "Blob"') && left-- > 0) {
+        return Promise.reject(new Error('connection lost'));
+      }
+      return sql(strings, ...values);
+    };
+    flaky.begin = async (fn) => fn(flaky);
+    return { sql: flaky, queries };
+  }
+  const storageFor = () => {
+    const storage = createR2Storage('# Hi');
+    storage.client.head = async () => ({
+      customMetadata: { 'publish-id': 'pub-1' },
+    });
+    return storage;
+  };
+  const statusUpdates = (queries) =>
+    queries.filter((q) => q.text.startsWith('UPDATE "PublishFile"'));
+  const deliver = (sql, path, attempts) => {
+    const msg = { ...putMessage(path), attempts };
+    const create = vi.fn();
+    return handleMessage({
+      msg,
+      storage: storageFor(),
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: { DOC_CONVERSION_WORKFLOW: { create } },
+    }).then(() => msg);
+  };
+
+  test.each(['page.md', 'custom.css', 'data.csv'])(
+    '%s: retried without an error status, then succeeds',
+    async (path) => {
+      const { sql, queries } = createFlakySql(1);
+
+      const first = await deliver(sql, path, 1);
+      expect(first.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+      expect(first.ack).not.toHaveBeenCalled();
+      expect(statusUpdates(queries)).toEqual([]);
+
+      const second = await deliver(sql, path, 2);
+      expect(second.ack).toHaveBeenCalled();
+      expect(second.retry).not.toHaveBeenCalled();
+      expect(statusUpdates(queries).at(-1).text).toContain("'success'");
+    },
+  );
+
+  test.each(['page.md', 'custom.css', 'data.csv'])(
+    '%s: after the last try the file is marked as failed',
+    async (path) => {
+      const { sql, queries } = createFlakySql(9);
+      const msg = await deliver(sql, path, 4);
+      expect(msg.retry).not.toHaveBeenCalled();
+      expect(msg.ack).toHaveBeenCalled();
+      expect(statusUpdates(queries)).toHaveLength(1);
+      expect(statusUpdates(queries)[0].text).toContain("status = 'error'");
+    },
+  );
+
+  test('a Word document whose conversion cannot start is retried', async () => {
+    const { sql, queries } = createRecordingSql();
+    const msg = putMessage('report.docx');
+    const create = vi.fn().mockRejectedValue(new Error('workflows down'));
+    await handleMessage({
+      msg,
+      storage: storageFor(),
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: { DOC_CONVERSION_WORKFLOW: { create } },
+    });
+    expect(msg.retry).toHaveBeenCalled();
+    expect(statusUpdates(queries)).toEqual([]);
+  });
+
+  test('a file that is gone from storage is not retried', async () => {
+    const { sql } = createRecordingSql();
+    const storage = storageFor();
+    storage.client.get = async () => null;
+    const msg = putMessage('page.md');
+    await handleMessage({
+      msg,
+      storage,
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: {},
+    });
+    expect(msg.retry).not.toHaveBeenCalled();
+    expect(msg.ack).toHaveBeenCalled();
+  });
+
+  test('MAX_ATTEMPTS matches max_retries in the wrangler config', () => {
+    const retries = [...wranglerConfig.matchAll(/max_retries = (\d+)/g)].map(
+      (m) => Number(m[1]),
+    );
+    expect(retries.length).toBeGreaterThan(0);
+    for (const n of retries) expect(n + 1).toBe(MAX_ATTEMPTS);
+  });
 });
