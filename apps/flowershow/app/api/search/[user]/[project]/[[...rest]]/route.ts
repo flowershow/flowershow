@@ -1,3 +1,4 @@
+import { isEnvFile } from '@flowershow/core';
 import { SearchProxyParamsSchema } from '@flowershow/api-contract';
 import { NextRequest, NextResponse } from 'next/server';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
@@ -88,8 +89,14 @@ export async function POST(
 
   // Nothing from the request (query string, headers) reaches Typesense.
   try {
-    const result = await typesenseSearch.multiSearch.perform(built, {});
-    return NextResponse.json(result, { headers: NO_STORE });
+    const result = (await typesenseSearch.multiSearch.perform(built, {})) as {
+      results: { hits?: { document: { path?: string } }[] }[];
+    };
+    const results = result.results.map((r) => ({
+      ...r,
+      hits: r.hits?.filter((hit) => !isEnvFile(hit.document.path ?? '')),
+    }));
+    return NextResponse.json({ ...result, results }, { headers: NO_STORE });
   } catch (err) {
     console.error('search proxy upstream error', { siteId: site.id, err });
     return json({ error: 'upstream_error' }, 502);

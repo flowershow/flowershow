@@ -1,4 +1,4 @@
-import { isNotFoundPageFile } from '@flowershow/core';
+import { isEnvFile, isNotFoundPageFile } from '@flowershow/core';
 import { isDraft } from '@/lib/listing/rules';
 
 /**
@@ -55,6 +55,7 @@ export function isListedPage(
 ): boolean {
   if (!/\.mdx?$/i.test(page.path) || isNotFoundPageFile(page.path))
     return false;
+  if (isEnvFile(page.path)) return false;
   const { metadata } = page;
   if (!metadata) return false;
   if (metadata.publish === false || isDraft(metadata)) return false;

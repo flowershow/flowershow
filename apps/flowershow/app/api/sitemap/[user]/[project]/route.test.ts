@@ -211,12 +211,14 @@ describe('GET /api/sitemap — drafts', () => {
     queryRaw.mockResolvedValue([
       row('a.md', '/a'),
       row('d.md', '/d', { listed: false }),
+      row('.env.md', '/.env'),
     ]);
 
     const body = await (await GET(makeReq(), makeParams())).text();
 
     expect(body).toContain('<loc>http://site.test/a</loc>');
     expect(body).not.toContain('http://site.test/d<');
+    expect(body).not.toContain('.env');
     // No page metadata is loaded: the draft check is a JSON path condition
     const [strings, ...values] = queryRaw.mock.calls[0]!;
     const { sql } = Prisma.sql(strings as TemplateStringsArray, ...values);

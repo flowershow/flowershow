@@ -1,4 +1,8 @@
-import { normalizeFrontmatterTags, tagMatches } from '@flowershow/core';
+import {
+  isEnvFile,
+  normalizeFrontmatterTags,
+  tagMatches,
+} from '@flowershow/core';
 import { Blob, Prisma } from '@prisma/client';
 import type { Code, Root } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxFlowElement } from 'mdast-util-mdx-jsx';
@@ -234,7 +238,7 @@ async function executeBaseQueryForView(
   }
 
   // Execute the query
-  let results = await prisma.blob.findMany({
+  const found = await prisma.blob.findMany({
     where: finalWhere,
     orderBy: orderBy.length > 0 ? orderBy : undefined,
     select: {
@@ -260,6 +264,7 @@ async function executeBaseQueryForView(
       },
     },
   });
+  let results = found.filter((blob) => !isEnvFile(blob.path));
 
   // Compute formula values for each row if formulas are defined
   // This MUST happen before post-filtering so formulas can be used in filters
@@ -1514,7 +1519,9 @@ async function createViewsNode(
       where: { siteId },
       select: { path: true },
     });
-    allSitePaths = blobs.map((blob) => blob.path);
+    allSitePaths = blobs
+      .map((blob) => blob.path)
+      .filter((path) => !isEnvFile(path));
   }
 
   // Pass JSON strings as props and parse inside the component

@@ -1,3 +1,4 @@
+import { isEnvFile } from '@flowershow/core';
 import { isRestricted } from '@/lib/privacy-mode';
 import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import type {
@@ -175,7 +176,7 @@ export async function GET(
       return NextResponse.json({
         status: 'error',
         errors: publishFiles
-          .filter((pf) => isFailed(pf.status))
+          .filter((pf) => isFailed(pf.status) && !isEnvFile(pf.path))
           .map((pf) => ({
             path: pf.path,
             error: pf.error ?? 'Processing failed',

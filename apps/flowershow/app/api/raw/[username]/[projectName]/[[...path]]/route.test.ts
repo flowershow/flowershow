@@ -913,6 +913,26 @@ describe('GET /api/raw — reserved site-chrome files', () => {
     expect(fetchFileMock).not.toHaveBeenCalled();
   });
 
+  it.each(['.env', '.ENV', '.env.local', 'app/.env.production', '.env.json'])(
+    '404s %s, on public and restricted sites',
+    async (path) => {
+      for (const site of [publicSite, passwordSite]) {
+        findFirst.mockResolvedValue(site);
+        const res = await GET(makeReq(path), makeParams(path));
+        expect(res.status).toBe(404);
+        expect(await res.text()).not.toContain('footer');
+      }
+    },
+  );
+
+  it.each(['.env.example', '.env.sample', '.env.template', '.env.dist'])(
+    'still serves %s',
+    async (path) => {
+      const res = await GET(makeReq(path), makeParams(path));
+      expect(res.status).toBe(302);
+    },
+  );
+
   it('404s the root _navbar.html without fetching it', async () => {
     const res = await GET(makeReq('_navbar.html'), makeParams('_navbar.html'));
     expect(res.status).toBe(404);

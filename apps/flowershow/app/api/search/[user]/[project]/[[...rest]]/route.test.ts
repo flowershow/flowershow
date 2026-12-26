@@ -83,6 +83,15 @@ describe('POST /api/search/[user]/[project]/multi_search', () => {
     expect(build).not.toHaveBeenCalled();
   });
 
+  it('leaves out .env files', async () => {
+    const hit = (path: string) => ({ document: { path } });
+    perform.mockResolvedValue({
+      results: [{ found: 2, hits: [hit('a.md'), hit('app/.env.md')] }],
+    });
+    const res = await POST(req(), params());
+    expect((await res.json()).results[0].hits).toEqual([hit('a.md')]);
+  });
+
   it('checks access before building the request', async () => {
     const order: string[] = [];
     access.mockImplementation(async () => {

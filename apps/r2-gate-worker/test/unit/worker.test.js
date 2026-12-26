@@ -34,6 +34,21 @@ describe('r2 gate worker', () => {
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
     expect(await r.text()).toBe('Not found');
   });
+  it('404s .env files, also when a copy is cached, and serves templates', async () => {
+    const paths = ['.env', '.ENV', 'app/.env.local', '.env/a.txt'];
+    for (const p of [...paths, '.env.example']) await env.BUCKET.put(`pub/main/raw/${p}`, 'value');
+    await env.BUCKET.put('pub/old-branch/raw/.env', 'value');
+    const url = 'https://r2.flowershow.app/pub/main/raw/.env';
+    await caches.default.put(url, new Response('value', { headers: { 'Cache-Control': 'public, max-age=3600' } }));
+    for (const p of [...paths, '%2eenv', 'app%2F.env.local', '.env?v=1']) {
+      const r = await get(`/pub/main/raw/${p}`);
+      expect(r.status, p).toBe(404);
+      expect(await r.text()).toBe('Not found');
+    }
+    expect((await get('/pub/main/raw/.env', { method: 'HEAD' })).status).toBe(404);
+    expect((await get('/pub/old-branch/raw/.env')).status).toBe(404);
+    expect((await get('/pub/main/raw/.env.example')).status).toBe(200);
+  });
   it('404s encoded variants of a restricted site key', async () => {
     expect((await get('/%70riv/main/raw/a.md')).status).toBe(404);
   });

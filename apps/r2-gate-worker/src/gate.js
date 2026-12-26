@@ -18,6 +18,8 @@ export function parseObjectPath(pathname) {
   const segments = decoded.split('/');
   if (segments.length < 2) return null;
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
+  // `.env` files are never served; templates such as `.env.example` are. Same rule as isEnvFile in packages/core.
+  if (decoded.split(/[\\/]/).some((s) => /^\.env(\.[\s\S]*)?$/i.test(s) && !/\.(example|sample|template|dist)$/i.test(s))) return null;
   // `_restricted/<siteId>` marker objects are never served.
   if (segments[0] === RESTRICTED_PREFIX) return null;
   return { key: segments.join('/'), siteId: segments[0], gated: segments[1] !== 'assets' };

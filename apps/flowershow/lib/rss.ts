@@ -1,4 +1,4 @@
-import { isNotFoundPageFile } from '@flowershow/core';
+import { isEnvFile, isNotFoundPageFile } from '@flowershow/core';
 import { isDraft } from '@/lib/listing/rules';
 import { safeDate } from './utils';
 
@@ -41,7 +41,7 @@ export function filterRssBlobs(blobs: RssBlob[]): RssBlob[] {
       metadata?.publish !== false &&
       !isDraft(metadata) &&
       metadata?.date &&
-      !(blob.path && isNotFoundPageFile(blob.path))
+      !(blob.path && (isNotFoundPageFile(blob.path) || isEnvFile(blob.path)))
     );
   });
 }

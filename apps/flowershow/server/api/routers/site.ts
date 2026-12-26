@@ -7,6 +7,7 @@ import {
 import {
   FILE_PAGE_EXTENSIONS,
   isConvertiblePath,
+  isEnvFile,
   isFilePagePath,
   isSiteChromeFile,
   isNotFoundPageFile,
@@ -1399,8 +1400,9 @@ export const siteRouter = createTRPCRouter({
           const pagePaths = allBlobs.map((b) => b.path);
           const blobs = allBlobs.filter(
             (b) =>
-              !isFilePagePath(b.path) ||
-              !filePageYieldsTo(b.appPath!, pagePaths),
+              !isEnvFile(b.path) &&
+              (!isFilePagePath(b.path) ||
+                !filePageYieldsTo(b.appPath!, pagePaths)),
           );
 
           const paths = input.paths ?? [];
@@ -1524,7 +1526,8 @@ export const siteRouter = createTRPCRouter({
                 "metadata"->>'title' ASC NULLS LAST
           `;
 
-          const items = blobs.map((blob) => {
+          const listed = blobs.filter((blob) => !isEnvFile(blob.path));
+          const items = listed.map((blob) => {
             const metadata = blob.metadata as PageMetadata | null;
             const mediaFrontmatterField = input.slots.media ?? 'image';
 
@@ -1609,7 +1612,7 @@ export const siteRouter = createTRPCRouter({
           });
 
           const entries = toChangelogEntries(
-            rows as ChangelogBlobRow[],
+            (rows as ChangelogBlobRow[]).filter((row) => !isEnvFile(row.path)),
             dir,
           ).map((entry) => {
             if (!entry.image) return entry;
@@ -1770,7 +1773,12 @@ export const siteRouter = createTRPCRouter({
 
           // Reserved site-chrome files (`_footer.html`) are never pages
           // (defence in depth; the lookups above should not return them).
-          if (!blob || !site || isSiteChromeFile(blob.path)) {
+          if (
+            !blob ||
+            !site ||
+            isSiteChromeFile(blob.path) ||
+            isEnvFile(blob.path)
+          ) {
             throw new TRPCError({
               code: 'NOT_FOUND',
               message: 'Page not found',
@@ -1845,6 +1853,11 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
+      // Outside the cache, so a copy cached earlier isn't returned.
+      if (isEnvFile(input.path)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Blob not found' });
+      }
+
       return await unstable_cache(
         async (input) => {
           const blob = await ctx.db.blob.findFirst({
@@ -1882,6 +1895,7 @@ export const siteRouter = createTRPCRouter({
       const blobForTags = await ctx.db.blob.findFirst({
         where: { id: input.id },
         select: {
+          path: true,
           siteId: true,
           site: {
             select: { privacyMode: true, tokenVersion: true, userId: true },
@@ -1889,7 +1903,8 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!blobForTags) {
+      // Outside the cache, so a copy cached earlier isn't returned.
+      if (!blobForTags || isEnvFile(blobForTags.path)) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Page not found',
@@ -2041,7 +2056,7 @@ export const siteRouter = createTRPCRouter({
           // Create a mapping of file paths to permalinks
           const mapping: Record<string, string> = {};
           for (const blob of blobs) {
-            if (blob.permalink) {
+            if (blob.permalink && !isEnvFile(blob.path)) {
               // TODO prepend paths
               const path = '/' + blob.path;
               mapping[path] = blob.permalink;
@@ -2091,7 +2106,8 @@ export const siteRouter = createTRPCRouter({
             },
           });
 
-          const permalinks = blobs.map((blob) => {
+          const listed = blobs.filter((blob) => !isEnvFile(blob.path));
+          const permalinks = listed.map((blob) => {
             let prefix: string;
             if (site.customDomain) {
               prefix = '';
@@ -2137,7 +2153,7 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
+      const paths = await unstable_cache(
         async (input) => {
           const blobs = await ctx.db.blob.findMany({
             where: {
@@ -2159,6 +2175,7 @@ export const siteRouter = createTRPCRouter({
           tags: [`${input.siteId}`, `${input.siteId}-blob-paths`],
         },
       )(input);
+      return paths.filter((path) => !isEnvFile(path));
     }),
   getImageDimensionsMap: publicProcedure
     .input(
@@ -2518,7 +2535,8 @@ export const siteRouter = createTRPCRouter({
               .filter(
                 ({ sourceBlob }) =>
                   !isDraft(sourceBlob.metadata) &&
-                  !isNotFoundPageFile(sourceBlob.path),
+                  !isNotFoundPageFile(sourceBlob.path) &&
+                  !isEnvFile(sourceBlob.path),
               )
               .map(({ sourceBlob }) => ({
                 appPath: sourceBlob.appPath,
@@ -2566,7 +2584,10 @@ export const siteRouter = createTRPCRouter({
 
             // A draft is never advertised, so it is not a node (nor its links)
             const blobs = allBlobs.filter(
-              (b) => !isDraft(b.metadata) && !isNotFoundPageFile(b.path),
+              (b) =>
+                !isDraft(b.metadata) &&
+                !isNotFoundPageFile(b.path) &&
+                !isEnvFile(b.path),
             );
             const blobIds = new Set(blobs.map((b) => b.id));
 
@@ -2646,8 +2667,9 @@ export const siteRouter = createTRPCRouter({
           // itself, since its viewer is already on it
           const blobs = neighborBlobs.filter(
             (b) =>
-              b.id === input.blobId ||
-              (!isDraft(b.metadata) && !isNotFoundPageFile(b.path)),
+              !isEnvFile(b.path) &&
+              (b.id === input.blobId ||
+                (!isDraft(b.metadata) && !isNotFoundPageFile(b.path))),
           );
           const blobIds = new Set(blobs.map((b) => b.id));
 
@@ -2802,7 +2824,9 @@ export const siteRouter = createTRPCRouter({
             // A draft is reachable by URL but never listed
             .filter(
               ({ blob }) =>
-                !isDraft(blob.metadata) && !isNotFoundPageFile(blob.path),
+                !isDraft(blob.metadata) &&
+                !isNotFoundPageFile(blob.path) &&
+                !isEnvFile(blob.path),
             )
             .map(({ blob }) => {
               const metadata = blob.metadata as Record<string, unknown> | null;

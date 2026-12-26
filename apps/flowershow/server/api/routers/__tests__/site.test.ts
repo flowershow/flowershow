@@ -1623,6 +1623,44 @@ describe('site read-path authorization on a MEMBERS site', () => {
       (e: Error) => e.message,
     );
 
+  it('returns no .env file and lists none, but keeps templates', async () => {
+    const read = (path: string) =>
+      createCaller(
+        createMockDb({
+          site: { ...membersSite(), privacyMode: 'PUBLIC' },
+          blobs: membersBlobs().map((blob) => ({
+            ...blob,
+            path,
+            permalink: '/env-page',
+            site: { ...blob.site, privacyMode: 'PUBLIC' },
+          })),
+        }),
+      );
+    for (const path of ['.env', 'secret/.env.local']) {
+      const c = read(path);
+      for (const name of ['getBlob', 'getBlobContent']) {
+        expect(await outcome(READS[name]!(c)), name).toBe('Page not found');
+      }
+      expect(
+        await outcome(c.site.getBlobByPath({ siteId: 'site-1', path })),
+      ).toBe('Blob not found');
+      for (const name of [
+        'getAllBlobPaths',
+        'getPermalinks',
+        'getPermalinksMapping',
+        'getSiteTree',
+        'getGraphData',
+        'getChangelogEntries',
+      ]) {
+        const listed = JSON.stringify(await READS[name]!(c));
+        expect(listed, name).not.toMatch(/env|roadmap/);
+      }
+    }
+    expect(await READS.getAllBlobPaths!(read('.env.example'))).toEqual([
+      '/.env.example',
+    ]);
+  });
+
   it('every public read throws UNAUTHORIZED on a MEMBERS site for an anonymous caller, a visitor-cookie holder and an uninvited signed-in user, and passes for a viewer', async () => {
     const cookie = await visitorCookie();
     const viewerOutcomes: Record<string, string> = {};

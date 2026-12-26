@@ -1,5 +1,5 @@
 import { isRestricted } from '@/lib/privacy-mode';
-import { getContentType, isSiteChromeFile } from '@flowershow/core';
+import { getContentType, isEnvFile, isSiteChromeFile } from '@flowershow/core';
 import { type NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
 import {
@@ -59,7 +59,8 @@ export async function GET(
 
   // Reserved site-chrome files (root `_footer.html`, `_navbar.html`) are rendered into the
   // site layout and never served at their own URL.
-  if (isSiteChromeFile(path.join('/'))) {
+  // `.env` files are never served either.
+  if (isSiteChromeFile(path.join('/')) || isEnvFile(path.join('/'))) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 

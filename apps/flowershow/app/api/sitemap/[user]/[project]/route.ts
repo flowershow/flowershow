@@ -1,5 +1,9 @@
 import { SitemapParamsSchema } from '@flowershow/api-contract';
-import { isFilePagePath, isNotFoundPageFile } from '@flowershow/core';
+import {
+  isEnvFile,
+  isFilePagePath,
+  isNotFoundPageFile,
+} from '@flowershow/core';
 import type { NextRequest } from 'next/server';
 import {
   anonRobotsHeaders,
@@ -100,6 +104,7 @@ export async function GET(
   const pagePaths = allRows.map((r) => r.path);
   const rows = allRows.filter(
     (r) =>
+      !isEnvFile(r.path) &&
       !(isFilePagePath(r.path) && filePageYieldsTo(r.app_path!, pagePaths)),
   );
   const listedRows = rows.filter(
