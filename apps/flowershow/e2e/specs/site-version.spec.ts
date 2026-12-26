@@ -132,9 +132,11 @@ test.describe('site version', () => {
       extension: 'md',
     });
 
+    // An update, because creating a file already locks the site.
+    const { id } = await db.blob.create({ data: file('a.md') });
     await Promise.all([
       db.$transaction(async (tx) => {
-        await tx.blob.create({ data: file('a.md') });
+        await tx.blob.update({ where: { id }, data: { sha: 'y' } });
         await wait(300);
         await tx.blob.create({ data: file('b.md') });
       }),
