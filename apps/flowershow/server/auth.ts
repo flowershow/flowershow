@@ -17,6 +17,7 @@ import {
   pickGithubEmail,
 } from '@/lib/account-linking';
 import { resolveAuthRedirect } from '@/lib/auth-redirect';
+import { isDisposableEmail } from '@/lib/disposable-email';
 import { sendEmail } from '@/lib/email';
 import { generateUsername } from '@/lib/generate-username';
 import {
@@ -290,7 +291,7 @@ export const authOptions: NextAuthOptions = {
           env.NEXT_PUBLIC_ROOT_DOMAIN,
         ],
       }),
-    signIn: async ({ user, account, profile }) => {
+    signIn: async ({ user, account, profile, email }) => {
       // console.log("signIn", { user, account, profile });
       // This is called only once
       // user:
@@ -298,6 +299,24 @@ export const authOptions: NextAuthOptions = {
       //   on subsequent sign in - prisma user
       // account: OAuth response with fresh tokens from provider
       // profile: full GitHub or Google profile
+      // email: set only when a magic link is requested, before it is sent
+
+      // No throwaway addresses for new accounts. NextAuth passes a placeholder
+      // user whose id is the email when no account has it yet, so people who
+      // already signed up with such an address can still get in.
+      if (
+        email?.verificationRequest &&
+        user.email &&
+        user.id === user.email &&
+        (await isDisposableEmail(user.email))
+      ) {
+        console.warn(
+          `Sign-up refused, disposable email domain: ${user.email.split('@')[1]}`,
+        );
+        // Absolute: next-auth's client parses it with `new URL()`.
+        return `${VERCEL_DEPLOYMENT ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/login?error=DisposableEmail`;
+      }
+
       // Magic-link sign-ins have no OAuth profile — the token was already
       // verified by NextAuth before this callback runs, so allow them through
       // before the OAuth-only account/token logic below. Same for the review

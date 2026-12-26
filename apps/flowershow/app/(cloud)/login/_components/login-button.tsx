@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import LoadingDots from '@/components/icons/loading-dots';
 import { accountNotLinkedMessage } from '@/lib/account-linking';
+import { DISPOSABLE_EMAIL_MESSAGE } from '@/lib/disposable-email';
 import PasswordLogin from './password-login';
 
 // Basic email shape check — good enough for client-side feedback.
@@ -18,6 +19,7 @@ const ERROR_MESSAGES: Record<string, string> = {
     'This sign-in link has expired or has already been used. Please request a new one.',
   EmailSignin:
     'We could not send the sign-in email. Please try again in a moment.',
+  DisposableEmail: DISPOSABLE_EMAIL_MESSAGE,
 };
 
 export default function LoginButton({

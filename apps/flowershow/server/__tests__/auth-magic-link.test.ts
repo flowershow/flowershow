@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (hoisted above the imports they affect) ─────────────────
 
@@ -53,6 +53,52 @@ function callArgs() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('signIn callback: disposable email domains', () => {
+  type SignInParams = Parameters<
+    NonNullable<NonNullable<typeof authOptions.callbacks>['signIn']>
+  >[0];
+  const requestLink = (user: { id: string; email: string }) =>
+    authOptions.callbacks!.signIn!({
+      user,
+      account: {
+        provider: 'email',
+        type: 'email',
+        providerAccountId: user.email,
+      },
+      email: { verificationRequest: true },
+      // The callback never reads the remaining Prisma user fields.
+    } as unknown as SignInParams);
+  // What NextAuth passes when no account has this email yet.
+  const newUser = (email: string) => ({ id: email, email });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('mallmy.store\n')),
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses a new account, with an error the client can parse', async () => {
+    const url = await requestLink(newUser('spam@mallmy.store'));
+    expect(new URL(url as string).searchParams.get('error')).toBe(
+      'DisposableEmail',
+    );
+  });
+
+  it('sends the link to a normal new address', async () => {
+    expect(await requestLink(newUser('ada@example.com'))).toBe(true);
+  });
+
+  it('still lets an existing account with such an address sign in', async () => {
+    const user = { id: 'cmexisting', email: 'old@mallmy.store' };
+    expect(await requestLink(user)).toBe(true);
+  });
 });
 
 describe('sendVerificationRequest (magic-link hardening)', () => {
