@@ -11,6 +11,7 @@ import {
   normalizeAuthors,
   pageSlugFromPath,
   tagIdentity,
+  isNotFoundPageFile,
 } from '@flowershow/core';
 import matter from 'gray-matter';
 import { imageSize, types as supportedImageTypes } from 'image-size';
@@ -484,7 +485,8 @@ export async function indexMarkdownPage({
   const tags = extractTags(body, metadata);
   await syncTags(sql, siteId, blobId, tags);
   let searchError = null;
-  if (isDraft(metadata)) {
+  if (isDraft(metadata) || isNotFoundPageFile(path)) {
+    // The custom 404 page is not a search result.
     // A draft is reachable by URL but never in search: drop any earlier
     // document.
     await removeFromTypesense({ typesense, env, siteId, blobId, path });

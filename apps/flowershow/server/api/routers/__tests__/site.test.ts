@@ -271,6 +271,8 @@ function createMockDb({
             return false;
           if (w.path?.notIn && (w.path.notIn as string[]).includes(b.path))
             return false;
+          if (w.path?.in && !(w.path.in as string[]).includes(b.path))
+            return false;
           if (w.extension?.in && !w.extension.in.includes(b.extension))
             return false;
           if (w.appPath !== undefined) {
@@ -403,7 +405,11 @@ function createMockDb({
             .map((l) => blobs.find((b) => b.id === l.sourceBlobId))
             .filter((b) => b !== undefined)
             .map((b) => ({
-              sourceBlob: { appPath: b.appPath, metadata: b.metadata },
+              sourceBlob: {
+                path: b.path,
+                appPath: b.appPath,
+                metadata: b.metadata,
+              },
             }));
         }
         return results;
@@ -446,6 +452,7 @@ function createMockDb({
             return {
               blob: b
                 ? {
+                    path: b.path,
                     appPath: b.appPath,
                     permalink: b.permalink,
                     metadata: b.metadata,
@@ -637,6 +644,21 @@ describe('site.getBlob', () => {
   });
 
   describe('home page fallback', () => {
+    it('never serves the custom 404 page as the home page', async () => {
+      const blobs = [
+        makeBlob({ id: 'lost', path: '404.md', appPath: '/404' }),
+        makeBlob({ id: 'about', path: 'about.md', appPath: '/about' }),
+      ];
+      const caller = createCaller(createMockDb({ blobs }));
+
+      const result = await caller.site.getBlob({
+        siteId: 'site-1',
+        slug: '/',
+      });
+
+      expect(result.id).toBe('about');
+    });
+
     it('falls back to first md/mdx blob when slug is / and no appPath match', async () => {
       const blobs = [
         makeBlob({
@@ -1254,9 +1276,12 @@ describe('site.getBacklinks', () => {
         appPath: '/source',
         metadata: { title: 'Source Page' },
       }),
+      // the custom 404 page is never advertised
+      makeBlob({ id: 'lost', path: '404.md', appPath: '/404' }),
     ];
     const links = [
       makeLink({ sourceBlobId: 'source', targetBlobId: 'target' }),
+      makeLink({ sourceBlobId: 'lost', targetBlobId: 'target' }),
     ];
     const caller = createCaller(createMockDb({ blobs, links }));
 
@@ -2014,6 +2039,26 @@ describe('site.getTagIndex', () => {
 });
 
 describe('site.getPagesByTag', () => {
+  it('leaves the custom 404 page out of tag pages and counts', async () => {
+    const blobs = [
+      makeBlob({ id: 'b1', path: 'a.md', appPath: '/a' }),
+      makeBlob({ id: 'lost', path: '404.md', appPath: '/404' }),
+    ];
+    const tags = [
+      makeTag({ blobId: 'b1', tag: 'book' }),
+      makeTag({ blobId: 'lost', tag: 'book' }),
+    ];
+    const caller = createCaller(createMockDb({ blobs, tags }));
+    const result = await caller.site.getPagesByTag({
+      siteId: 'site-1',
+      tag: 'book',
+    });
+    expect(result.map((p) => p.href)).toEqual(['/a']);
+    expect(await caller.site.getTagIndex({ siteId: 'site-1' })).toEqual([
+      { tag: 'book', count: 1 },
+    ]);
+  });
+
   it('matches case-insensitively and includes descendant tags', async () => {
     const blobs = [
       makeBlob({ id: 'b1', appPath: '/a', metadata: { title: 'A' } }),

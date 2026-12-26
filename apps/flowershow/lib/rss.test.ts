@@ -44,6 +44,10 @@ describe('filterRssBlobs', () => {
     ).toEqual(['B']);
   });
 
+  it('excludes the custom 404 page', () => {
+    expect(filterRssBlobs([makeBlob({ path: '404.md' })])).toHaveLength(0);
+  });
+
   it('includes blobs with a date field', () => {
     const blobs = [makeBlob({ metadata: { title: 'A', date: '2025-06-01' } })];
     expect(filterRssBlobs(blobs)).toHaveLength(1);

@@ -1,3 +1,4 @@
+import { isNotFoundPageFile } from '@flowershow/core';
 import { isDraft } from '@/lib/listing/rules';
 
 /**
@@ -52,7 +53,8 @@ export function isListedPage(
   page: LlmsTxtPage,
   hidePrefixes: string[] = [],
 ): boolean {
-  if (!/\.mdx?$/i.test(page.path)) return false;
+  if (!/\.mdx?$/i.test(page.path) || isNotFoundPageFile(page.path))
+    return false;
   const { metadata } = page;
   if (!metadata) return false;
   if (metadata.publish === false || isDraft(metadata)) return false;

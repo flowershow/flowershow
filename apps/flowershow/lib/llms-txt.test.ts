@@ -65,11 +65,13 @@ describe('buildLlmsTxt', () => {
         page('private/a.md', { title: 'Private' }),
         page('secret.md', { title: 'Secret' }),
         page('page.html', { title: 'HTML' }),
+        page('404.md', { title: 'Missing page' }),
       ],
     });
     expect(txt).toContain('[Kept]');
     for (const t of [
       'Draft',
+      'Missing page',
       'Unpublished',
       'unprocessed',
       'Private',

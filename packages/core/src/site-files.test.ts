@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isNotFoundPageFile,
   isSiteChromeFile,
   SITE_CHROME_FILES,
   SITE_FOOTER_PATH,
@@ -31,14 +32,12 @@ describe('SITE_CHROME_FILES', () => {
 });
 
 describe('isSiteChromeFile', () => {
-  it.each([
-    '_footer.html',
-    '/_footer.html',
-    '_navbar.html',
-    '/_navbar.html',
-  ])('matches %s', (path) => {
-    expect(isSiteChromeFile(path)).toBe(true);
-  });
+  it.each(['_footer.html', '/_footer.html', '_navbar.html', '/_navbar.html'])(
+    'matches %s',
+    (path) => {
+      expect(isSiteChromeFile(path)).toBe(true);
+    },
+  );
 
   it.each([
     '_footer.md',
@@ -60,4 +59,17 @@ describe('isSiteChromeFile', () => {
   ])('does not match %s', (path) => {
     expect(isSiteChromeFile(path)).toBe(false);
   });
+});
+
+describe('isNotFoundPageFile', () => {
+  it.each(['404.md', '404.mdx', '/404.md'])('%s is the 404 page', (path) => {
+    expect(isNotFoundPageFile(path)).toBe(true);
+  });
+
+  it.each(['blog/404.md', '404.html', '404/README.md', 'a404.md'])(
+    '%s is an ordinary file',
+    (path) => {
+      expect(isNotFoundPageFile(path)).toBe(false);
+    },
+  );
 });

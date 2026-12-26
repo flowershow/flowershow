@@ -53,6 +53,7 @@ export async function GET(
           },
         },
         select: {
+          path: true,
           appPath: true,
           updatedAt: true,
           permalink: true,

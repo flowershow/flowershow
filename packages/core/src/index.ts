@@ -29,6 +29,8 @@ export type { LinkMatchFormat } from './match-link-target';
 export { matchLinkTarget } from './match-link-target';
 export {
   isSiteChromeFile,
+  isNotFoundPageFile,
+  NOT_FOUND_PAGE_FILES,
   SITE_CHROME_FILES,
   SITE_FOOTER_PATH,
   SITE_NAVBAR_PATH,
