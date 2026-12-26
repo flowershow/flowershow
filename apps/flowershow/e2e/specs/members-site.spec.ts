@@ -244,6 +244,49 @@ test.describe('invited, not yet a member', () => {
 });
 
 test.describe('viewer', () => {
+  test('a used or expired email link keeps the site: on the login page, and straight there when signed in', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const next = new URL(page.url()).searchParams.get('callbackUrl')!;
+    const link = new URL('/api/auth/callback/email', CLOUD);
+    link.searchParams.set('callbackUrl', new URL(next, CLOUD).href);
+    link.searchParams.set('token', 'used-or-expired');
+    link.searchParams.set('email', MEMBERS_VIEWER.email);
+
+    // The login page names the site, and does not pitch publishing.
+    await expect(
+      page.getByRole('heading', {
+        name: `Sign in to continue to ${SITE_HOST}`,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Turn your markdown')).toHaveCount(0);
+
+    // Signed out: told why, and signing in from here still leads to the site.
+    await page.goto(link.href);
+    const login = new URL(page.url());
+    expect(login.pathname).toBe('/login');
+    expect(login.searchParams.get('callbackUrl')).toBe(
+      new URL(next, CLOUD).href,
+    );
+    await expect(
+      page.getByText('This sign-in link has expired or has already been used'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        name: `Sign in to continue to ${SITE_HOST}`,
+      }),
+    ).toBeVisible();
+
+    // Signed in already: on to the page, not the dashboard.
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(link.href);
+    const url = new URL(page.url());
+    expect(url.host).toBe(SITE_HOST);
+    expect(url.pathname).toBe('/basic-syntax.md');
+  });
+
   test('a sign-in link opened late or in another browser still ends on the site', async ({
     page,
     context,

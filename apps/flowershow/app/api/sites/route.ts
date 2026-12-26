@@ -12,6 +12,7 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { sendEmail } from '@/lib/email';
+import { startedPublishing } from '@/lib/new-account';
 import PostHogClient from '@/lib/server-posthog';
 import {
   SITE_CREATE_LIMIT_MESSAGE,
@@ -195,6 +196,7 @@ export async function POST(request: NextRequest) {
 
     if (isNewSite) {
       await reconcileAfterSiteChange(auth.userId, site.id);
+      await startedPublishing(auth.userId);
     }
 
     // Send site-created email for new sites

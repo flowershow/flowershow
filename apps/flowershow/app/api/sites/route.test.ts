@@ -13,6 +13,7 @@ vi.mock('@/lib/site-create-limit', async (orig) => ({
   ...(await orig<typeof import('@/lib/site-create-limit')>()),
   siteCreateAllowed: vi.fn(),
 }));
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/server-posthog', () => ({
   default: () => ({
@@ -39,6 +40,7 @@ vi.mock('@/server/db', () => ({
 }));
 
 import { validateAccessToken } from '@/lib/cli-auth';
+import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import prisma from '@/server/db';
 import { ListSitesResponseSchema } from '@flowershow/api-contract';
@@ -87,6 +89,7 @@ describe('POST /api/sites rate limit', () => {
     expect(res.status).toBe(201);
     expect(allowed).toHaveBeenCalledWith('u1');
     expect(create).toHaveBeenCalled();
+    expect(startedPublishing).toHaveBeenCalledWith('u1');
   });
 
   it('returns 429 rate_limited with the message and does not create', async () => {
@@ -119,6 +122,7 @@ describe('POST /api/sites rate limit', () => {
     allowed.mockResolvedValue(false);
     const res = await POST(req({ projectName: 'docs', overwrite: true }));
     expect(res.status).toBe(200);
+    expect(startedPublishing).not.toHaveBeenCalled();
     expect(allowed).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });

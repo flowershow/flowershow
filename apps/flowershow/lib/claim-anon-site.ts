@@ -3,6 +3,7 @@ import {
   verifyOwnershipToken,
   verifySiteClaimToken,
 } from '@/lib/anonymous-user';
+import { startedPublishing } from '@/lib/new-account';
 import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import prisma from '@/server/db';
 
@@ -121,6 +122,7 @@ export async function claimAnonSite(
 
   // The claimed site may take a free account plan slot.
   await reconcileAfterSiteChange(userId, siteId);
+  await startedPublishing(userId);
 
   const claimed = await prisma.site.findUnique({
     where: { id: siteId },
