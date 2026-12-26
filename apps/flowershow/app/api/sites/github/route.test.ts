@@ -238,6 +238,9 @@ describe('POST /api/sites/github', () => {
       m(prisma.site.findFirst).mockResolvedValue(stored());
       await post({ repository: 'a/b' });
       expect(finishSiteSetup).toHaveBeenCalledWith('u1', 's1');
+      m(finishSiteSetup).mockRejectedValue(new Error('search down'));
+      expect((await post({ repository: 'a/b' })).status).toBe(200);
+      expect(triggerGitHubSyncWorkflow).toHaveBeenCalledTimes(2);
     });
 
     it('takes the old name of a renamed branch for the same branch', async () => {

@@ -54,7 +54,7 @@ export function registerGitHubSitesRoutes(registry: OpenAPIRegistry) {
       },
       '200': {
         description:
-          'The site already existed with these settings and is syncing again. A sync already in progress is left to finish',
+          'The site already existed with these settings and is syncing again. A sync in progress is left to finish',
         content: { 'application/json': { schema: Response } },
       },
       '400': error(

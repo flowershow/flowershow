@@ -49,8 +49,10 @@ function sourceError(source: Extract<SourceCheck, { ok: false }>) {
 
 type GrantedRepo = Extract<RepoAccess, { ok: true }>;
 
-/** A sync that started longer ago than this is taken to be stuck. */
-const RUNNING_SYNC_MS = 30 * 60 * 1000;
+/** A sync lists its files within this time, unless it crashed first. */
+const PLANNING_MS = 2 * 60 * 1000;
+/** Waiting out GitHub's rate limits can take hours. */
+const UPLOADING_MS = 6 * 60 * 60 * 1000;
 const RESYNCS_PER_HOUR = 20;
 
 /** What the caller asked for; undefined where they left it to us. */
@@ -267,8 +269,13 @@ async function resumeExistingSite(
       },
     });
   }
-  // Repairs a first run that failed after the site was saved.
-  await finishSiteSetup(userId, site.id);
+  // Repairs a first run that failed after the site was saved. The site can
+  // sync without it, so a search outage must not stop that.
+  try {
+    await finishSiteSetup(userId, site.id);
+  } catch (error) {
+    console.error('Could not finish the setup of a site:', error);
+  }
 
   // Starting a sync ends the one in progress, so repeating the request while
   // waiting would keep a large repository from ever finishing.
@@ -276,7 +283,14 @@ async function resumeExistingSite(
     where: {
       siteId: site.id,
       completedAt: null,
-      startedAt: { gt: new Date(Date.now() - RUNNING_SYNC_MS) },
+      // A crashed sync can stay open without ever listing files.
+      OR: [
+        { startedAt: { gt: new Date(Date.now() - PLANNING_MS) } },
+        {
+          startedAt: { gt: new Date(Date.now() - UPLOADING_MS) },
+          files: { some: { status: 'uploading' } },
+        },
+      ],
     },
     select: { id: true },
   });
