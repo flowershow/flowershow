@@ -26,6 +26,7 @@ You need `fl` 2.13.0 or later. More: [[publish-github-repo|Publishing a GitHub r
 **Fixes**
 
 - Switching between `www.example.com` and `example.com` no longer takes the site down.
+- Removing a custom domain now fully disconnects it from our hosting, so you can use it elsewhere right away.
 - A domain that another site already uses now gets a clear message, and its `www` version counts as in use too.
 - Changing which repositories the Flowershow GitHub App can read no longer stops your other sites from syncing.
 - Changing a site's root directory no longer empties the site when you mistype the folder or the sync can't start.
