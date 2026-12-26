@@ -32,6 +32,7 @@
  *     _PORT, _PROTOCOL)
  */
 
+import { isNotFoundPageFile } from '@flowershow/core';
 import { GetObjectCommand, NoSuchKey, S3Client } from '@aws-sdk/client-s3';
 import {
   extractInlineTags,
@@ -344,8 +345,11 @@ async function reindexSite(
     })),
   );
 
-  const draftIds = blobs.filter((b) => isDraft(b.metadata)).map((b) => b.id);
-  const pages = blobs.filter((b) => !isDraft(b.metadata));
+  // As the worker: drafts and the custom 404 page are not in search
+  const hidden = (b: (typeof blobs)[number]) =>
+    isDraft(b.metadata) || isNotFoundPageFile(b.path);
+  const draftIds = blobs.filter(hidden).map((b) => b.id);
+  const pages = blobs.filter((b) => !hidden(b));
   result.drafts = draftIds.length;
 
   const built = await mapPool(pages, FETCH_CONCURRENCY, async (blob) => {

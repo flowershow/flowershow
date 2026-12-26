@@ -27,6 +27,7 @@
  *   3. Deletes Typesense documents whose blob ID is missing or a draft
  */
 
+import { isNotFoundPageFile } from '@flowershow/core';
 import { isDraft } from '@flowershow/core';
 import { PrismaClient } from '@prisma/client';
 import { Client as TypesenseClient } from 'typesense';
@@ -162,10 +163,12 @@ async function cleanupSite(
       id: { in: docIds },
       siteId,
     },
-    select: { id: true, metadata: true },
+    select: { id: true, path: true, metadata: true },
   });
   const existingBlobIds = new Set(
-    existingBlobs.filter((b) => !isDraft(b.metadata)).map((b) => b.id),
+    existingBlobs
+      .filter((b) => !isDraft(b.metadata) && !isNotFoundPageFile(b.path))
+      .map((b) => b.id),
   );
 
   // 3. Find orphaned documents

@@ -1728,6 +1728,8 @@ export const siteRouter = createTRPCRouter({
                 siteId: input.siteId,
                 extension: { in: extensions },
                 appPath: { not: null },
+                // the 404 page is never the home page
+                path: { notIn: [...NOT_FOUND_PAGE_FILES] },
               },
               orderBy: [
                 { appPath: { sort: 'asc', nulls: 'last' } },
@@ -2695,6 +2697,14 @@ export const siteRouter = createTRPCRouter({
             // Drafts' tags do not count (a draft is never listed)
             draftBlobIds(ctx.db, input.siteId),
           ]);
+          const notFoundBlobs = await ctx.db.blob.findMany({
+            where: {
+              siteId: input.siteId,
+              path: { in: [...NOT_FOUND_PAGE_FILES] },
+            },
+            select: { id: true },
+          });
+          for (const b of notFoundBlobs) drafts.add(b.id);
 
           // Aggregate by identity so `#Book` and `#book` count as one tag.
           const byId = new Map<string, { tag: string; blobs: Set<string> }>();
@@ -2754,7 +2764,12 @@ export const siteRouter = createTRPCRouter({
             distinct: ['blobId'],
             select: {
               blob: {
-                select: { appPath: true, permalink: true, metadata: true },
+                select: {
+                  path: true,
+                  appPath: true,
+                  permalink: true,
+                  metadata: true,
+                },
               },
             },
           });
@@ -2776,7 +2791,10 @@ export const siteRouter = createTRPCRouter({
                 : undefined;
           const pages = rows
             // A draft is reachable by URL but never listed
-            .filter(({ blob }) => !isDraft(blob.metadata))
+            .filter(
+              ({ blob }) =>
+                !isDraft(blob.metadata) && !isNotFoundPageFile(blob.path),
+            )
             .map(({ blob }) => {
               const metadata = blob.metadata as Record<string, unknown> | null;
               const href = blob.permalink ?? blob.appPath;

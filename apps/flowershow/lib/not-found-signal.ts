@@ -7,6 +7,11 @@ import type { SiteLookupResult } from '@/server/api/types';
  * here: the page resolves this with its site when it calls `notFound()`, and
  * with `null` otherwise. The custom 404 page is then only loaded on a real 404.
  * One per request (React `cache`).
+ *
+ * The page must render whenever the not-found element does, or the element
+ * waits for ever: do not add a `loading.tsx` at or below `[[...slug]]` (its
+ * prefetch would skip the page). A client navigation that changes only the
+ * query keeps the earlier element, so it shows the default 404.
  */
 export const notFoundSignal = cache(() => {
   let resolve!: (site: SiteLookupResult | null) => void;

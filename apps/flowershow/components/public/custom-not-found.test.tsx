@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteLookupResult } from '@/server/api/types';
 
-const getBlob = vi.fn();
+const getBlobByPath = vi.fn();
+const getAllBlobPaths = vi.fn();
 vi.mock('@/trpc/server', () => ({
-  api: { site: { getBlob: { query: (input: unknown) => getBlob(input) } } },
+  api: {
+    site: {
+      getBlobByPath: { query: (input: unknown) => getBlobByPath(input) },
+      getAllBlobPaths: { query: (input: unknown) => getAllBlobPaths(input) },
+    },
+  },
 }));
 vi.mock('@/lib/render-page-content', () => ({ renderPageContent: vi.fn() }));
 vi.mock('@/env.mjs', () => ({ env: {} }));
@@ -16,26 +22,33 @@ const render = async (s: SiteLookupResult | null) =>
   (await CustomNotFound({ site: s })).type;
 
 describe('CustomNotFound falls back to the default page', () => {
-  beforeEach(() => getBlob.mockReset());
+  beforeEach(() => {
+    getBlobByPath.mockReset();
+    getAllBlobPaths.mockReset().mockResolvedValue(['404.md']);
+  });
 
   it('without a site, and looks nothing up', async () => {
     expect(await render(null)).toBe(DefaultNotFound);
-    expect(getBlob).not.toHaveBeenCalled();
+    expect(getAllBlobPaths).not.toHaveBeenCalled();
   });
 
-  it('when the site has no 404 page', async () => {
-    getBlob.mockRejectedValue(new Error('NOT_FOUND'));
+  it('when the site has no 404 file', async () => {
+    getAllBlobPaths.mockResolvedValue(['404/README.md', 'blog/404.md']);
     expect(await render(site)).toBe(DefaultNotFound);
-    expect(getBlob).toHaveBeenCalledWith({ siteId: 'site-1', slug: '/404' });
+    expect(getBlobByPath).not.toHaveBeenCalled();
   });
 
-  it('when /404 is some other file', async () => {
-    getBlob.mockResolvedValue({ path: '404/README.md', metadata: {} });
+  it('when reading the 404 page fails', async () => {
+    getBlobByPath.mockRejectedValue(new Error('boom'));
     expect(await render(site)).toBe(DefaultNotFound);
+    expect(getBlobByPath).toHaveBeenCalledWith({
+      siteId: 'site-1',
+      path: '404.md',
+    });
   });
 
   it('when 404.md is publish: false', async () => {
-    getBlob.mockResolvedValue({
+    getBlobByPath.mockResolvedValue({
       path: '404.md',
       metadata: { publish: false },
     });

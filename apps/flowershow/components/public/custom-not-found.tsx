@@ -1,8 +1,10 @@
-import { isNotFoundPageFile } from '@flowershow/core';
+import { NOT_FOUND_PAGE_FILES } from '@flowershow/core';
 import { DefaultNotFound } from '@/components/public/default-not-found';
 import { BlogLayout } from '@/components/public/layouts/blog';
+import { PageChromeMarker } from '@/components/public/page-chrome-marker';
 import { generateScopedCss } from '@/lib/generate-scoped-css';
 import type { ImageDimensionsMap } from '@/lib/image-dimensions';
+import { resolvePageChrome } from '@/lib/page-chrome';
 import { renderPageContent } from '@/lib/render-page-content';
 import { env } from '@/env.mjs';
 import { frontmatterText } from '@/lib/utils';
@@ -23,24 +25,28 @@ export async function CustomNotFound({
 }
 
 async function renderCustomPage(site: SiteLookupResult) {
-  const blob = await api.site.getBlob.query({ siteId: site.id, slug: '/404' });
-  const metadata = blob.metadata as PageMetadata | null;
-  if (!isNotFoundPageFile(blob.path) || metadata?.publish === false) {
-    return null;
-  }
+  // Found by file, not by the /404 URL: a permalink or `404/README.md` cannot
+  // take its place, and a site without one costs no lookup on a miss.
+  const siteFilePaths = await api.site.getAllBlobPaths.query({
+    siteId: site.id,
+  });
+  const path = NOT_FOUND_PAGE_FILES.find((file) =>
+    siteFilePaths.some((p) => p.replace(/^\//, '') === file),
+  );
+  if (!path) return null;
 
-  const [content, siteConfig, siteFilePaths, permalinks, imageDimensions] =
-    await Promise.all([
-      api.site.getBlobContent.query({ id: blob.id }),
-      api.site.getConfig.query({ siteId: site.id }).catch(() => null),
-      api.site.getAllBlobPaths.query({ siteId: site.id }),
-      api.site.getPermalinksMapping
-        .query({ siteId: site.id })
-        .catch(() => ({})),
-      api.site.getImageDimensionsMap
-        .query({ siteId: site.id })
-        .catch(() => ({}) as ImageDimensionsMap),
-    ]);
+  const blob = await api.site.getBlobByPath.query({ siteId: site.id, path });
+  const metadata = blob.metadata as PageMetadata | null;
+  if (metadata?.publish === false) return null;
+
+  const [content, siteConfig, permalinks, imageDimensions] = await Promise.all([
+    api.site.getBlobContent.query({ id: blob.id }),
+    api.site.getConfig.query({ siteId: site.id }).catch(() => null),
+    api.site.getPermalinksMapping.query({ siteId: site.id }).catch(() => ({})),
+    api.site.getImageDimensionsMap
+      .query({ siteId: site.id })
+      .catch(() => ({}) as ImageDimensionsMap),
+  ]);
 
   const [compiled, scopedCss] = await Promise.all([
     renderPageContent({
@@ -58,8 +64,12 @@ async function renderCustomPage(site: SiteLookupResult) {
     generateScopedCss(content ?? '', '#mdxpage'),
   ]);
 
+  const plain = metadata?.layout === 'plain';
   const body = (
-    <div className="rendered-mdx" id="mdxpage">
+    <div
+      className={plain ? 'rendered-mdx is-plain' : 'rendered-mdx'}
+      id="mdxpage"
+    >
       {compiled}
     </div>
   );
@@ -67,7 +77,8 @@ async function renderCustomPage(site: SiteLookupResult) {
   return (
     <div className="not-found-page">
       <style dangerouslySetInnerHTML={{ __html: scopedCss.css }} />
-      {metadata?.layout === 'plain' ? (
+      <PageChromeMarker {...resolvePageChrome(metadata, siteConfig)} />
+      {plain ? (
         body
       ) : (
         <div className="layout-inner">
