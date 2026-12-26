@@ -42,6 +42,7 @@ import {
   fetchFile,
   generatePresignedUploadUrl,
 } from '@/lib/content-store';
+import { deleteRow } from '@/lib/delete-row';
 import {
   deleteSiteContent,
   finishSiteDeletion,
@@ -841,9 +842,7 @@ export const siteRouter = createTRPCRouter({
       }
 
       await deleteSiteContent(site.id);
-      await ctx.db.site.delete({
-        where: { id: site.id },
-      });
+      await deleteRow(() => ctx.db.site.delete({ where: { id: site.id } }));
 
       const posthog = PostHogClient();
       await finishSiteDeletion(site, posthog);
