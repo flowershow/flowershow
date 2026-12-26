@@ -648,10 +648,13 @@ export const CreateCheckoutResponseSchema = z.object({
   alreadyPremium: z.boolean(),
   /** Stripe's page, where a person sees the price and confirms the payment. */
   checkoutUrl: z.string().nullable(),
-  /** What Stripe charges per interval, before tax. Null if it couldn't be read. */
+  /** List price per interval, before tax. Stripe's page may show it in the buyer's own currency. Null if it couldn't be read. */
   amount: z.number().nullable(),
   currency: z.string().nullable(),
+  /** When the link stops working. */
   expiresAt: z.string().nullable(),
+  /** When a plan that is already on ends, if it was cancelled. */
+  endsAt: z.string().nullable(),
 });
 export type CreateCheckoutResponse = z.infer<
   typeof CreateCheckoutResponseSchema

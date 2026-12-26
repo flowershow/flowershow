@@ -5,6 +5,7 @@ import {
   ErrorSchema,
   ManageBillingErrorSchema,
 } from '../schemas.js';
+import { z } from 'zod';
 
 /** Payment links for paid plans. There is no endpoint that charges. */
 export function registerBillingRoutes(registry: OpenAPIRegistry) {
@@ -35,7 +36,7 @@ export function registerBillingRoutes(registry: OpenAPIRegistry) {
     operationId: 'createCheckout',
     summary: 'Get a payment link for a paid plan',
     description:
-      "Returns a link to Stripe's payment page. This never charges anyone: a person opens the link, sees the price and confirms. Repeat the request to see whether it is paid: `alreadyPremium` is then true. Repeating it within the half hour returns the same link.",
+      "Returns a link to Stripe's payment page. This never charges anyone: a person opens the link, sees the price and confirms. Repeat the request to see whether it is paid: `alreadyPremium` is then true. Until it is paid or expires, repeating it returns the same link. Asking for another plan or interval closes the earlier link.",
     tags: ['Billing'],
     security: [{ bearerToken: [] }],
     request: { body: { content: { 'application/json': { schema: Request } } } },
@@ -50,8 +51,12 @@ export function registerBillingRoutes(registry: OpenAPIRegistry) {
       '404': error('Site not found'),
       '409': {
         description:
-          '`subscription_exists`: another plan, or one with a payment problem, has to be changed at `billingUrl`',
-        content: { 'application/json': { schema: ManageBilling } },
+          '`subscription_exists`: another plan, or one with a payment problem, has to be changed at `billingUrl`. `payment_received`: paid, and being switched on',
+        content: {
+          'application/json': {
+            schema: z.union([ManageBilling, ErrorResponse]),
+          },
+        },
       },
       '500': error('Internal server error'),
       '502': error(

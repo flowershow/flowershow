@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
   AccountPlan,
   Plan,
@@ -31,6 +30,7 @@ type Db = Pick<PrismaClient, 'accountSubscription' | 'subscription' | 'user'>;
 export type CheckoutErrorCode =
   | 'already_premium'
   | 'subscription_exists'
+  | 'payment_received'
   | 'invalid_price'
   | 'plan_unavailable'
   | 'user_not_found';
@@ -55,25 +55,86 @@ export const TIER_COUPON_IDS: Record<BundleTierId, string | undefined> = {
   B: env.STRIPE_BUNDLE_COUPON_B,
 };
 
-const LINK_WINDOW_MS = 30 * 60 * 1000;
+const LINK_LIFETIME_S = 60 * 60;
 
 /**
- * Create the session, or return the one already made for the same purchase in
- * this half hour. Asking twice then gives one link, which can be paid once,
- * instead of two that could both be paid. Links last 31 to 61 minutes
- * (Stripe's minimum is 30).
+ * The payment link for `buyer` (a site or user id): the open one for this
+ * price, or a new one after closing any other. So at most one link can be paid
+ * at a time, however often it is asked for.
  */
-async function createSession(
+async function openCheckout(
+  buyer: string,
+  priceId: string,
+  couponId: string | undefined,
   params: Stripe.Checkout.SessionCreateParams,
-): Promise<{ url: string | null; expiresAt: Date }> {
-  const windowStart = Math.floor(Date.now() / LINK_WINDOW_MS) * LINK_WINDOW_MS;
-  const expiresAt = new Date(windowStart + 2 * LINK_WINDOW_MS + 60_000);
-  const body = { ...params, expires_at: expiresAt.getTime() / 1000 };
-  const session = await stripe.checkout.sessions.create(body, {
-    // The hash covers everything sent, so any difference is a new session.
-    idempotencyKey: `checkout:${createHash('sha256').update(JSON.stringify(body)).digest('hex')}`,
+): Promise<CheckoutResult> {
+  const now = Math.floor(Date.now() / 1000);
+  // Our links live an hour, so older sessions can't be paid any more. The
+  // Stripe account is shared: keep only this buyer's own.
+  const recent: Stripe.Checkout.Session[] = [];
+  for await (const session of stripe.checkout.sessions.list({
+    created: { gte: now - LINK_LIFETIME_S - 60 },
+    limit: 100,
+  })) {
+    if (
+      session.client_reference_id === buyer &&
+      session.metadata?.platform === FLOWERSHOW_PLATFORM
+    ) {
+      recent.push(session);
+    }
+  }
+
+  // Paid, but the webhook hasn't recorded it: don't sell it again.
+  for (const session of recent) {
+    if (session.status !== 'complete' || !session.subscription) continue;
+    const subscription = await stripe.subscriptions.retrieve(
+      typeof session.subscription === 'string'
+        ? session.subscription
+        : session.subscription.id,
+    );
+    if (isLiveSiteStatus(subscription.status)) {
+      return {
+        ok: false,
+        code: 'payment_received',
+        message:
+          "The payment went through and the plan is being switched on. Check again in a minute. If it isn't on by then, contact support@flowershow.app instead of paying again.",
+      };
+    }
+  }
+
+  const offer = `${priceId}:${couponId ?? ''}`;
+  const open = recent.filter((session) => session.status === 'open');
+  const same = open.find((session) => session.metadata?.offer === offer);
+  for (const session of open) {
+    // Throws if it was paid this very moment, which is what we want.
+    if (session !== same) await stripe.checkout.sessions.expire(session.id);
+  }
+  const result = (session: Stripe.Checkout.Session): CheckoutResult => ({
+    ok: true,
+    url: session.url,
+    priceId,
+    couponId,
+    expiresAt: new Date(session.expires_at * 1000),
   });
-  return { url: session.url, expiresAt };
+  if (same) return result(same);
+
+  // Two requests at the same moment see the same sessions and send the same
+  // key, so they get one link. The key changes every minute, because Stripe
+  // repeats a failed response for as long as it stays the same.
+  const minute = now - (now % 60);
+  return result(
+    await stripe.checkout.sessions.create(
+      {
+        ...params,
+        client_reference_id: buyer,
+        metadata: { ...params.metadata, offer },
+        expires_at: minute + LINK_LIFETIME_S,
+      },
+      {
+        idempotencyKey: `checkout:${buyer}:${offer}:${recent.length}:${minute}`,
+      },
+    ),
+  );
 }
 
 /** Premium for one site. */
@@ -82,6 +143,7 @@ export async function startSiteCheckout(
   site: {
     id: string;
     userId: string;
+    projectName: string;
     plan: Plan | null;
     planSource: PlanSource | null;
     user: { email: string | null } | null;
@@ -141,19 +203,19 @@ export async function startSiteCheckout(
   // to it and customer.subscription.* events only carry the subscription's own.
   const metadata = { siteId: site.id, platform: FLOWERSHOW_PLATFORM };
   const settings = `${cloudBase}/site/${site.id}/settings`;
-  const session = await createSession({
-    client_reference_id: site.id,
+  const what = `Flowershow Premium for the site "${site.projectName}"`;
+  return openCheckout(site.id, priceId, couponId, {
     customer_email: site.user?.email ?? undefined,
     mode: 'subscription',
     payment_method_types: ['card'],
     line_items: [{ price: priceId, quantity: 1 }],
     ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
     metadata,
-    subscription_data: { metadata },
+    subscription_data: { metadata, description: what },
+    custom_text: { submit: { message: `${what}.` } },
     success_url: `${settings}?upgrade_success=true`,
     cancel_url: `${settings}?upgrade_cancelled=true`,
   });
-  return { ok: true, priceId, couponId, ...session };
 }
 
 /** An account plan (Unlimited / Ultra), which covers every site. */
@@ -217,16 +279,14 @@ export async function startAccountCheckout(
   // On both the session and the subscription, as for a site.
   const metadata = { platform: FLOWERSHOW_PLATFORM, kind: 'account', userId };
   const billing = `${cloudBase}/settings/billing`;
-  const session = await createSession({
+  return openCheckout(userId, priceId, undefined, {
     customer,
     mode: 'subscription',
     payment_method_types: ['card'],
-    client_reference_id: userId,
     line_items: [{ price: priceId, quantity: 1 }],
     metadata,
     subscription_data: { metadata },
     success_url: `${billing}?upgrade_success=true`,
     cancel_url: `${billing}?upgrade_cancelled=true`,
   });
-  return { ok: true, priceId, couponId: undefined, ...session };
 }

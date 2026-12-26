@@ -80,6 +80,7 @@ func runUpgrade() (interface{}, error) {
 			return nil, err
 		}
 		req.SiteID = site.ID
+		fmt.Printf("Site: %s\n", site.ProjectName)
 	}
 	sp := ui.NewSpinner()
 	sp.Start("Getting a payment link...")
@@ -93,7 +94,11 @@ func runUpgrade() (interface{}, error) {
 
 func printCheckout(r *api.CheckoutResponse) {
 	if r.AlreadyPremium || r.CheckoutURL == nil {
-		fmt.Print("\nNothing to pay: this is already covered by a paid plan.\n\n")
+		fmt.Print("\nNothing to pay: this is already covered by a paid plan.\n")
+		if r.EndsAt != nil {
+			fmt.Printf("It was cancelled and ends on %.10s.\n", *r.EndsAt)
+		}
+		fmt.Println()
 		return
 	}
 	price := ""
@@ -102,5 +107,5 @@ func printCheckout(r *api.CheckoutResponse) {
 	}
 	fmt.Printf("\n%s%s\n\n", ui.Bold(r.Plan), price)
 	fmt.Printf("  %s\n\n", ui.Cyan(*r.CheckoutURL))
-	fmt.Print("Nothing has been charged. Open the link to see the price and pay. It works for about half an hour.\nRun this command again afterwards to check.\n\n")
+	fmt.Print("Nothing has been charged. Open the link to see the price and pay. It works for about an hour.\nRun this command again afterwards to check.\n\n")
 }

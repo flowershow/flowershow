@@ -23,7 +23,7 @@ vi.mock('@/server/db', () => ({ db: {}, default: {} }));
 vi.mock('@/lib/stripe', () => ({
   FLOWERSHOW_PLATFORM: 'flowershow',
   stripe: {
-    checkout: { sessions: { create: vi.fn() } },
+    checkout: { sessions: { create: vi.fn(), list: vi.fn(() => []) } },
     prices: { retrieve: vi.fn() },
     coupons: { retrieve: vi.fn() },
     customers: { retrieve: vi.fn() },
@@ -166,7 +166,10 @@ describe('stripe.createAccountCheckoutSession', () => {
     expect(args.line_items).toEqual([
       { price: 'price_ultra_year_test', quantity: 1 },
     ]);
-    expect(args.metadata).toEqual(metadata);
+    expect(args.metadata).toEqual({
+      ...metadata,
+      offer: 'price_ultra_year_test:',
+    });
     expect(args.subscription_data.metadata).toEqual(metadata);
     expect(args).not.toHaveProperty('discounts');
     expect(args.success_url).toMatch(

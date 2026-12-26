@@ -66,13 +66,13 @@ func TestUpgrade_Text(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"5.00 USD per month", "https://checkout.test/x", "Nothing has been charged"} {
+	for _, want := range []string{"5.00 USD per month", "https://checkout.test/x", "Nothing has been charged", "Site: notes"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
 	}
-	billingAPI(f, 200, `{"plan":"premium","interval":"month","siteId":"id-notes","alreadyPremium":true,"checkoutUrl":null}`)
-	if out, err = runUpgradeCLI(t); err != nil || !strings.Contains(out, "Nothing to pay") {
+	billingAPI(f, 200, `{"plan":"premium","interval":"month","siteId":"id-notes","alreadyPremium":true,"checkoutUrl":null,"endsAt":"2027-03-01T00:00:00.000Z"}`)
+	if out, err = runUpgradeCLI(t); err != nil || !strings.Contains(out, "Nothing to pay") || !strings.Contains(out, "ends on 2027-03-01") {
 		t.Errorf("err=%v out=%s", err, out)
 	}
 }

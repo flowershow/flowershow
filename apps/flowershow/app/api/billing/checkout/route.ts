@@ -4,7 +4,7 @@ import {
   type CreateCheckoutResponse,
   type ManageBillingError,
 } from '@flowershow/api-contract';
-import type { AccountPlan } from '@prisma/client';
+import type { AccountPlan, SubscriptionStatus } from '@prisma/client';
 import { type NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
 import {
@@ -106,7 +106,9 @@ async function siteCheckout(
       id: true,
       ...siteAuthzSelect(userId),
       planSource: true,
+      projectName: true,
       user: { select: { email: true } },
+      subscription: { select: subscriptionSelect },
     },
   });
   if (!site) return errorJson(404, 'not_found', 'Site not found');
@@ -119,7 +121,19 @@ async function siteCheckout(
       'Only the site owner can upgrade this site',
     );
   }
-  if (site.plan === 'PREMIUM') return covered(wanted);
+  // Premium from the account, or granted by us, doesn't depend on the site's
+  // own subscription.
+  const own =
+    site.plan === 'PREMIUM' && site.planSource !== 'SITE'
+      ? null
+      : site.subscription;
+  if (own && hasPaymentProblem(own)) {
+    return manageBilling(
+      'This site has a subscription with a payment problem. Fix it in the billing settings.',
+      `https://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/site/${site.id}/settings#billing`,
+    );
+  }
+  if (site.plan === 'PREMIUM') return covered(wanted, own);
 
   const result = await startSiteCheckout(
     prisma,
@@ -128,7 +142,7 @@ async function siteCheckout(
   );
   if (!result.ok && result.code === 'subscription_exists') {
     return manageBilling(
-      'This site has a subscription with a payment problem. Fix it in the billing settings.',
+      'This site already has a subscription. Manage it in the billing settings.',
       `https://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/site/${site.id}/settings#billing`,
     );
   }
@@ -144,19 +158,25 @@ async function accountCheckout(
   const [account, user] = await Promise.all([
     prisma.accountSubscription.findUnique({
       where: { userId },
-      select: { plan: true, status: true },
+      select: { plan: true, ...subscriptionSelect },
     }),
     prisma.user.findUnique({
       where: { id: userId },
       select: { accountPlanGrant: true },
     }),
   ]);
-  const has =
-    account && isCoveringAccountStatus(account.status)
-      ? account.plan
-      : user?.accountPlanGrant;
+  if (account && hasPaymentProblem(account)) {
+    return manageBilling(
+      'Your account plan has a payment problem. Fix it in the billing settings.',
+      accountBillingUrl(),
+    );
+  }
+  const paid = account && isCoveringAccountStatus(account.status);
+  const has = paid ? account.plan : user?.accountPlanGrant;
   // Ultra includes everything in Unlimited.
-  if (has === plan || has === 'ULTRA') return covered(wanted);
+  if (has === plan || has === 'ULTRA') {
+    return covered(wanted, paid ? account : null);
+  }
 
   const result = await startAccountCheckout(
     prisma,
@@ -176,7 +196,25 @@ async function accountCheckout(
   return respond(request, userId, wanted, result);
 }
 
-const covered = (wanted: CreateCheckoutRequest) =>
+const subscriptionSelect = {
+  status: true,
+  cancelAtPeriodEnd: true,
+  currentPeriodEnd: true,
+} as const;
+
+type OwnSubscription = {
+  status: SubscriptionStatus;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: Date;
+};
+
+const hasPaymentProblem = ({ status }: OwnSubscription) =>
+  status === 'past_due' || status === 'unpaid' || status === 'incomplete';
+
+const covered = (
+  wanted: CreateCheckoutRequest,
+  subscription: OwnSubscription | null,
+) =>
   NextResponse.json({
     plan: wanted.plan,
     interval: wanted.interval,
@@ -186,6 +224,9 @@ const covered = (wanted: CreateCheckoutRequest) =>
     amount: null,
     currency: null,
     expiresAt: null,
+    endsAt: subscription?.cancelAtPeriodEnd
+      ? subscription.currentPeriodEnd.toISOString()
+      : null,
   } satisfies CreateCheckoutResponse);
 
 async function respond(
@@ -194,6 +235,9 @@ async function respond(
   wanted: CreateCheckoutRequest,
   result: CheckoutResult,
 ): Promise<NextResponse> {
+  if (!result.ok && result.code === 'payment_received') {
+    return errorJson(409, result.code, result.message);
+  }
   if (!result.ok || !result.url) {
     return errorJson(
       502,
@@ -227,6 +271,7 @@ async function respond(
       amount: price?.amount ?? null,
       currency: price?.currency ?? null,
       expiresAt: result.expiresAt.toISOString(),
+      endsAt: null,
     } satisfies CreateCheckoutResponse,
     { headers: { 'Cache-Control': 'no-store' } },
   );

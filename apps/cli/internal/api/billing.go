@@ -25,6 +25,7 @@ type CheckoutResponse struct {
 	Amount         *float64 `json:"amount"`
 	Currency       *string  `json:"currency"`
 	ExpiresAt      *string  `json:"expiresAt"`
+	EndsAt         *string  `json:"endsAt"`
 }
 
 // CreateCheckout gets a payment link. It never charges: a person confirms the

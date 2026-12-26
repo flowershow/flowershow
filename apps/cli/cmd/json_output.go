@@ -61,9 +61,6 @@ func failAPI(err error) error {
 		for _, link := range he.Links {
 			msg += "\n" + link
 		}
-		if he.Code == "premium_required" {
-			msg += "\nOr get a payment link with: fl upgrade"
-		}
 		_ = fail(msg)
 		return &reportedError{msg: he.Message, cause: he}
 	}

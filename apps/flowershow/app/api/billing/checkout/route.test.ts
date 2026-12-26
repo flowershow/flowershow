@@ -17,7 +17,10 @@ vi.mock('@/lib/account-billing', () => ({
 vi.mock('@/lib/stripe', () => ({
   FLOWERSHOW_PLATFORM: 'flowershow',
   stripe: {
-    checkout: { sessions: { create: vi.fn() } },
+    checkout: {
+      sessions: { create: vi.fn(), expire: vi.fn(), list: vi.fn(() => []) },
+    },
+    subscriptions: { retrieve: vi.fn() },
     prices: { retrieve: vi.fn() },
   },
 }));
@@ -58,6 +61,8 @@ const site = (over: Record<string, unknown> = {}) => ({
   userId: 'u1',
   plan: 'FREE',
   planSource: null,
+  projectName: 'notes',
+  subscription: null,
   members: [{ userId: 'admin', role: 'ADMIN' }],
   user: { email: 'a@x.org' },
   ...over,
@@ -76,7 +81,11 @@ beforeEach(() => {
     stripeCustomerId: null,
     accountPlanGrant: null,
   });
-  create.mockResolvedValue({ url: 'https://checkout.stripe.test/x' });
+  m(stripe.checkout.sessions.list).mockReturnValue([]);
+  create.mockImplementation(async (params: any) => ({
+    url: 'https://checkout.stripe.test/x',
+    expires_at: params.expires_at,
+  }));
   m(stripe.prices.retrieve).mockResolvedValue({
     unit_amount: 500,
     currency: 'usd',
@@ -93,7 +102,8 @@ describe('POST /api/billing/checkout', () => {
       checkoutUrl: 'https://checkout.stripe.test/x',
       amount: 5,
       currency: 'USD',
-      expiresAt: '2027-01-01T11:01:00.000Z',
+      expiresAt: '2027-01-01T11:10:00.000Z',
+      endsAt: null,
     });
     expect(create.mock.calls[0]![0]).toMatchObject({
       mode: 'subscription',
@@ -114,22 +124,89 @@ describe('POST /api/billing/checkout', () => {
     });
   });
 
-  it('reuses one session for the same purchase within the half hour', async () => {
-    const key = () => create.mock.lastCall![1].idempotencyKey;
-    await post(PREMIUM);
-    const first = key();
-    vi.setSystemTime(new Date('2027-01-01T10:29:59Z'));
-    await post(PREMIUM);
-    expect(key()).toBe(first);
-    // At least Stripe's minimum of 30 minutes is left.
-    expect(
-      create.mock.lastCall![0].expires_at * 1000 - Date.now(),
-    ).toBeGreaterThan(30 * 60_000);
-    await post({ ...PREMIUM, interval: 'year' });
-    expect(key()).not.toBe(first);
-    vi.setSystemTime(new Date('2027-01-01T10:30:00Z'));
-    await post(PREMIUM);
-    expect(key()).not.toBe(first);
+  describe('at most one link that can be paid', () => {
+    const offer = (interval: 'month' | 'year') =>
+      `${PREMIUM_PRICE_IDS.test[interval]}:`;
+    const session = (over: Record<string, unknown> = {}) => ({
+      id: 'cs_old',
+      client_reference_id: 's1',
+      status: 'open',
+      url: 'https://checkout.stripe.test/old',
+      expires_at: Date.parse('2027-01-01T11:00:00Z') / 1000,
+      metadata: { platform: 'flowershow', offer: offer('month') },
+      subscription: null,
+      ...over,
+    });
+    const expire = m(stripe.checkout.sessions.expire);
+    const recent = (...sessions: unknown[]) =>
+      m(stripe.checkout.sessions.list).mockReturnValue(sessions);
+
+    it('returns the open one for the same price', async () => {
+      recent(session());
+      const body = await (await post(PREMIUM)).json();
+      expect(body.checkoutUrl).toBe('https://checkout.stripe.test/old');
+      expect(body.expiresAt).toBe('2027-01-01T11:00:00.000Z');
+      expect(create).not.toHaveBeenCalled();
+      expect(expire).not.toHaveBeenCalled();
+    });
+
+    it('closes the open one for another price first', async () => {
+      recent(session());
+      await post({ ...PREMIUM, interval: 'year' });
+      expect(expire).toHaveBeenCalledWith('cs_old');
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0]![0].metadata.offer).toBe(offer('year'));
+    });
+
+    it('sells nothing when the old one cannot be closed', async () => {
+      recent(session());
+      expire.mockRejectedValueOnce(
+        Object.assign(new Error('x'), { type: 'StripeInvalidRequestError' }),
+      );
+      const res = await post({ ...PREMIUM, interval: 'year' });
+      expect(res.status).toBe(502);
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('sells nothing after a payment we have not recorded yet', async () => {
+      recent(session({ status: 'complete', subscription: 'sub_1' }));
+      m(stripe.subscriptions.retrieve).mockResolvedValue({ status: 'active' });
+      const res = await post(PREMIUM);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe('payment_received');
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('sells again when that subscription is over', async () => {
+      recent(session({ status: 'complete', subscription: 'sub_1' }));
+      m(stripe.subscriptions.retrieve).mockResolvedValue({
+        status: 'canceled',
+      });
+      expect((await (await post(PREMIUM)).json()).checkoutUrl).toBe(
+        'https://checkout.stripe.test/x',
+      );
+    });
+
+    it("leaves other buyers' and products' sessions alone", async () => {
+      recent(
+        session({ client_reference_id: 's2' }),
+        session({ metadata: { offer: offer('month') } }),
+      );
+      await post({ ...PREMIUM, interval: 'year' });
+      expect(expire).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends one key for requests at the same moment', async () => {
+      const key = () => create.mock.lastCall![1].idempotencyKey;
+      await post(PREMIUM);
+      const first = key();
+      await post(PREMIUM);
+      expect(key()).toBe(first);
+      vi.setSystemTime(new Date('2027-01-01T10:11:00Z'));
+      await post(PREMIUM);
+      expect(key()).not.toBe(first);
+    });
   });
 
   it.each([
@@ -199,16 +276,52 @@ describe('POST /api/billing/checkout', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  const sub = (over: Record<string, unknown> = {}) => ({
+    status: 'active',
+    cancelAtPeriodEnd: false,
+    currentPeriodEnd: new Date('2027-03-01T00:00:00Z'),
+    ...over,
+  });
+
   it.each(['unpaid', 'incomplete', 'past_due'])(
-    'never sells a second subscription next to one that is %s',
+    'sends an owner whose payment is %s to billing',
     async (status) => {
-      m(prisma.subscription.findUnique).mockResolvedValue({ status });
+      // The site stays Premium while Stripe retries the payment.
+      m(prisma.site.findUnique).mockResolvedValue(
+        site({
+          plan: 'PREMIUM',
+          planSource: 'SITE',
+          subscription: sub({ status }),
+        }),
+      );
       const res = await post(PREMIUM);
       expect(res.status).toBe(409);
       expect((await res.json()).billingUrl).toContain('/site/s1/settings');
+
+      m(prisma.accountSubscription.findUnique).mockResolvedValue({
+        plan: 'UNLIMITED',
+        ...sub({ status }),
+      });
+      expect(
+        (await post({ plan: 'unlimited', interval: 'month' })).status,
+      ).toBe(409);
       expect(create).not.toHaveBeenCalled();
     },
   );
+
+  it('says when a cancelled plan ends', async () => {
+    m(prisma.site.findUnique).mockResolvedValue(
+      site({
+        plan: 'PREMIUM',
+        planSource: 'SITE',
+        subscription: sub({ cancelAtPeriodEnd: true }),
+      }),
+    );
+    expect(await (await post(PREMIUM)).json()).toMatchObject({
+      alreadyPremium: true,
+      endsAt: '2027-03-01T00:00:00.000Z',
+    });
+  });
 
   it('reports Stripe being down as 502', async () => {
     create.mockRejectedValue(
