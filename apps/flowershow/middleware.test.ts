@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
 import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
+import { RENDER_PAGE_HEADER } from './lib/page-like-file';
 import type { SiteRole } from './lib/site-authz';
 import { siteKeyBytes } from './lib/site-hmac-key';
 import { ownerCookieName, STATE_PATTERN } from './lib/site-owner-session';
@@ -185,6 +186,13 @@ describe('rewriteRawIfNeeded — asset types (flowershow-tui)', () => {
 
 // flowershow-isx: pages link /custom.css?v=<hash>; the raw route needs the
 // version to decide whether the response may be cached as immutable.
+it('rewriteRawIfNeeded leaves an address to the page when /api/raw asks for it', () => {
+  const req = new NextRequest('http://localhost/Node.js', {
+    headers: { [RENDER_PAGE_HEADER]: '1' },
+  });
+  expect(rewriteRawIfNeeded('/Node.js', API_BASE, req, null)).toBeNull();
+});
+
 describe('rewriteRawIfNeeded — custom.css stylesheet link', () => {
   it.each([
     ['subdomain', API_BASE],
