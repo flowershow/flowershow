@@ -745,7 +745,7 @@ export const siteMemberRouter = createTRPCRouter({
 
       const existingMember = await ctx.db.user.findFirst({
         where: {
-          email: { equals: email },
+          email: { equals: email, mode: 'insensitive' },
           siteMemberships: { some: { siteId: input.siteId } },
         },
         select: { id: true },

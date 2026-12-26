@@ -1,21 +1,24 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { PrismaD1 } from '@prisma/adapter-d1';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
-import { d1 } from '@/spike/db-client';
 import type { SpikeEnv } from '@/spike/types';
 
-// Spike (flwrprd-8ks): one client per request. A client shared by the isolate
-// makes requests hang: its first connect is a promise, and Workers never settle
-// a promise in a request other than the one that created it.
+// Spike (flwrprd-8ks): one client per request, on the request's own pool (see
+// spike/pg.ts). A client shared by the isolate makes requests hang.
 const clients = new WeakMap<object, PrismaClient>();
-let outside: PrismaClient | undefined;
 
 function current(): PrismaClient {
-  const env = getCloudflareContext().env as unknown as SpikeEnv;
-  const make = () => new PrismaClient({ adapter: new PrismaD1(d1(() => env)) });
-  if (!env.REQ) return (outside ??= make());
-  let client = clients.get(env.REQ);
-  if (!client) clients.set(env.REQ, (client = make()));
+  const req = (getCloudflareContext().env as unknown as SpikeEnv).REQ;
+  if (!req) throw new Error('Database used outside a request');
+  let client = clients.get(req);
+  if (!client) {
+    const adapter = new PrismaPg({});
+    // Not passed to the constructor: it checks `instanceof Pool`, and the
+    // Worker entry and the Next.js bundle each hold their own copy of `pg`.
+    (adapter as unknown as { externalPool: unknown }).externalPool = req.pool;
+    client = new PrismaClient({ adapter });
+    clients.set(req, client);
+  }
   return client;
 }
 

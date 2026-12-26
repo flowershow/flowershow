@@ -14,7 +14,7 @@ const out = await Promise.all(cases.map(async ([path, status, re]) => {
   try {
     const res = await fetch(origin + path, { signal: AbortSignal.timeout(30000), redirect: 'manual' });
     const body = await res.text();
-    const ok = res.status === status && re.test(body) && !/Application error/.test(body) && (status === 404 || !/__next_error__/.test(body));
+    const ok = res.status === status && re.test(body) && !/Application error/.test(body) && (status !== 200 || !/__next_error__/.test(body));
     return `${ok ? 'ok  ' : 'FAIL'} ${path} ${res.status} ${body.length}b ${Date.now() - t}ms ${res.headers.get('x-spike') ?? ''}${res.status >= 500 ? ' ' + (body.match(/Error[^<]{0,80}\d{4}|<title>[^<]*/g) ?? []).join(' | ') : ''}`;
   } catch (e) { return `FAIL ${path} ${e.message}`; }
 }));

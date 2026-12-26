@@ -1,5 +1,5 @@
 #!/bin/bash
-# Writes .env.production for the test Worker: placeholders and random test
+# Writes .env.production for the test Worker build: placeholders and random test
 # secrets only. No real service is reachable with these values.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -62,4 +62,3 @@ REVIEW_LOGIN_EMAIL=demo@example.com
 REVIEW_LOGIN_PASSWORD_HASH=$HASH
 EOF
 echo "$PW" > .env.spike-login-password
-[ -f .env.spike-admin ] || r > .env.spike-admin

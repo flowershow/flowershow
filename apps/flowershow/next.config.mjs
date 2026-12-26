@@ -12,10 +12,13 @@ import { env } from './env.mjs';
 const nextConfig = {
   // Spike (flwrprd-8ks): Prisma must resolve its Workers build; `sharp` is a
   // native module Workers can't load.
-  serverExternalPackages: ['@prisma/client', '.prisma/client'],
+  serverExternalPackages: ['@prisma/client', '.prisma/client', '@prisma/adapter-pg', 'pg'],
   typescript: { ignoreBuildErrors: true },
   eslint: { ignoreDuringBuilds: true },
-  webpack: (config) => {
+  webpack: (config, { isServer }) => {
+    // One browser page imports a server helper. Prisma ships an empty browser
+    // build; the Postgres driver does not.
+    if (!isServer) config.resolve.alias['@prisma/adapter-pg'] = false;
     // mdx-mermaid pulls in a headless browser it never needs at runtime here.
     config.resolve.alias.puppeteer = false;
     return config;

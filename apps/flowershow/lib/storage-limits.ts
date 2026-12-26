@@ -7,7 +7,7 @@ import { sendStorageWarning } from './storage-warning';
 /** Total stored bytes of a site (sum of its blobs). */
 export async function getSiteStorageBytes(siteId: string): Promise<number> {
   const rows = await prisma.$queryRaw<{ total: bigint }[]>`
-    SELECT COALESCE(SUM(size), 0) AS total
+    SELECT COALESCE(SUM(size), 0)::bigint AS total
     FROM "Blob"
     WHERE site_id = ${siteId}
   `;
@@ -23,7 +23,7 @@ export async function getFreePoolBytes(
   excludeSiteId: string,
 ): Promise<number> {
   const rows = await prisma.$queryRaw<{ total: bigint }[]>`
-    SELECT COALESCE(SUM(b.size), 0) AS total
+    SELECT COALESCE(SUM(b.size), 0)::bigint AS total
     FROM "Blob" b
     JOIN "Site" s ON s.id = b.site_id
     WHERE s.user_id = ${userId}

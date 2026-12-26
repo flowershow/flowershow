@@ -1,0 +1,6 @@
+{
+  // Only for spike/test-target.mjs: opens the local copy of the content bucket.
+  "name": "flowershow-cf-neon-bucket",
+  "compatibility_date": "2026-12-01",
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "flowershow-cf-neon-content" }]
+}

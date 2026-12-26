@@ -1,43 +1,94 @@
-// Measures page views and freshness on the deployed test Worker (~50 s).
-// Usage: node spike/measure.mjs <origin> [fresh|load]
-import { readFileSync } from 'node:fs';
-const [origin, only] = process.argv.slice(2);
-const secret = readFileSync('.env.spike-admin', 'utf8').trim();
-const admin = (path, body) => fetch(`${origin}/__spike/${path}`, { method: 'POST', body, headers: { 'x-spike-secret': secret } }).then(async (r) => { if (!r.ok) throw new Error(await r.text()); return r; });
-const SITE = 'spikesite0000000000000000';
-const get = async (p, headers = {}) => { const t = performance.now(); const r = await fetch(origin + p, { headers, signal: AbortSignal.timeout(30000) }); const body = await r.text(); return { status: r.status, body, ms: performance.now() - t, how: r.headers.get('x-spike') ?? '' }; };
-const med = (a) => Math.round(a.sort((x, y) => x - y)[a.length >> 1]);
+// Measures page views on the Postgres test Worker: time and queries for uncached
+// and cached pages, whether pages arrive whole, and publish-then-read freshness.
+// Usage: SPIKE_TEST_DATABASE_URL=... node spike/measure.mjs <origin> [--pages=30] [--remote]
+import { SITE, testBucket, testDatabase } from './test-target.mjs';
 
-// 1. Freshness: publish, then read at once from many readers.
-if (only !== 'load') {
-  let stale = 0, reads = 0; const lag = [];
-  const path = 'spike-fresh.md';
-  for (let i = 1; i <= 12; i++) {
-    const mark = `edition-${Date.now()}-${i}`;
-    const text = `# Freshness test\n\nThis page says ${mark}.\n`;
-    await admin(`file?key=${SITE}/main/raw/${path}`, text);
-    // Readers hammering while the row is written: they may see old or new.
-    const during = Promise.all([1, 2, 3].map(() => get('/spike-fresh')));
-    const now = new Date().toISOString();
-    await admin('sql', JSON.stringify([{ sql: `INSERT INTO "Blob" (id, site_id, path, app_path, size, sha, metadata, extension, created_at, updated_at) VALUES ('spikefresh', ?, ?, '/spike-fresh', ?, ?, ?, 'md', ?, ?) ON CONFLICT (site_id, path) DO UPDATE SET sha = excluded.sha, updated_at = excluded.updated_at`, params: [SITE, path, text.length, mark, JSON.stringify({ title: 'Freshness test' }), now, now] }]));
-    const t = performance.now();
-    const after = await Promise.all([1, 2, 3, 4, 5].map(() => get('/spike-fresh')));
-    lag.push(performance.now() - t);
-    reads += after.length; stale += after.filter((r) => !r.body.includes(mark)).length;
-    await during;
+const origin = process.argv[2];
+const pages = Number(process.argv.find((a) => a.startsWith('--pages='))?.slice(8) ?? 30);
+const { db } = await testDatabase();
+const bump = () => db.query('UPDATE "Site" SET content_version = content_version + 1 WHERE id = $1', [SITE]);
+
+async function get(path) {
+  const t = performance.now();
+  try {
+    const r = await fetch(origin + path, { headers: { 'x-spike-measure': '1' }, signal: AbortSignal.timeout(30_000) });
+    const body = await r.text();
+    const how = r.headers.get('x-spike') ?? '';
+    const n = (k) => Number(how.match(new RegExp(`${k}=(\\d+)`))?.[1] ?? Number.NaN);
+    return { path, status: r.status, body, ms: performance.now() - t, how, db: n('db'), rows: n('rows'), conns: n('conns'), worker: n('ms') };
+  } catch (e) {
+    return { path, status: 0, body: '', ms: performance.now() - t, how: String(e.message) };
   }
-  console.log(`freshness: ${reads} reads straight after 12 publishes, ${stale} stale; median ${med(lag)} ms until all 5 readers had the new page`);
 }
-// 2. Load: a crawl-like mix over real pages.
-if (only !== 'fresh') {
-  const xml = (await get('/sitemap.xml')).body;
-  const paths = [...xml.matchAll(/<loc>https?:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]).slice(0, 40);
-  for (const round of ['cold', 'warm', 'warm again']) {
-    const q = [...paths], out = [];
-    await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (q.length) out.push(await get(q.shift())); }));
-    console.log(round, out.length, 'pages; bad', out.filter((r) => r.status !== 200).length, 'page-hits', out.filter((r) => r.how.startsWith('page-hit')).length, 'median ms', med(out.map((r) => r.ms)));
+/** Why a page is not whole, or null. A page can say 200 and still be cut off. */
+const broken = (r) =>
+  r.status !== 200 ? `status ${r.status} ${r.how}`
+  : !r.body.trimEnd().endsWith('</html>') ? `cut off at ${r.body.length} characters`
+  : /Application error|__next_error__/.test(r.body) ? 'error page'
+  : null;
+const quantile = (a, q) => { const s = a.filter((x) => !Number.isNaN(x)).sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * q))]); };
+const spread = (a) => `${quantile(a, 0.5)} (p95 ${quantile(a, 0.95)}, max ${quantile(a, 1)})`;
+function report(name, list) {
+  const bad = list.map((r) => [r.path, broken(r)]).filter(([, why]) => why);
+  console.log(`${name}: ${list.length - bad.length}/${list.length} whole; ms ${spread(list.map((r) => r.ms))}; in worker ms ${spread(list.map((r) => r.worker))}; queries ${spread(list.map((r) => r.db))}; rows ${spread(list.map((r) => r.rows))}; connections ${spread(list.map((r) => r.conns))}`);
+  for (const [path, why] of bad.slice(0, 5)) console.log('  BAD', path, why);
+}
+
+try {
+  await get('/'); // start the isolate
+  const map = await (await fetch(`${origin}/sitemap.xml`)).text();
+  const all = [...map.matchAll(/<loc>https?:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]);
+  // Spread over the whole site, not only its first folder.
+  const paths = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / pages)) === 0).slice(0, pages);
+  if (!paths.length) throw new Error('No pages in the sitemap');
+
+  const uncached = [], cached = [], dataOnly = [];
+  for (const p of paths) {
+    await bump(); // a new version: neither the page nor its data is cached
+    uncached.push(await get(p));
+    dataOnly.push(await get(`${p}?utm_source=x`)); // skips the page cache only
+    cached.push(await get(p));
   }
-  const q = paths.map((p) => `${p}?utm_source=x`), out = []; // skips the page cache, uses the data cache
-  await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (q.length) out.push(await get(q.shift())); }));
-  console.log('data cache only', out.length, 'pages; bad', out.filter((r) => r.status !== 200).length, 'median ms', med(out.map((r) => r.ms)));
+  report('uncached, one at a time', uncached);
+  report('data cached, page rendered', dataOnly);
+  report('page cached', cached);
+  const same = cached.filter((r, i) => r.how.startsWith('page-hit') && r.body === uncached[i].body).length;
+  console.log(`cached pages identical to the first render: ${same}/${paths.length}`);
+
+  await bump();
+  const queue = [...paths], together = [];
+  await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) together.push(await get(queue.shift())); }));
+  report('uncached, six readers at once', together);
+
+  // Publish, then read at once: the stored file first, then its row, as the publish worker does.
+  const bucket = await testBucket();
+  const path = 'spike-fresh.md';
+  let stale = 0, reads = 0, notWhole = 0, during = 0;
+  const lag = [];
+  try {
+    for (let i = 1; i <= 12; i++) {
+      const mark = `edition-${Date.now()}-${i}`;
+      const text = `# Freshness test\n\nThis page says ${mark}.\n`;
+      await bucket.put(`${SITE}/main/raw/${path}`, text, 'text/markdown');
+      const racing = Promise.all([1, 2, 3].map(() => get('/spike-fresh')));
+      await db.query(`INSERT INTO "Blob" (id, site_id, path, app_path, size, sha, metadata, extension, created_at, updated_at)
+        VALUES ('spikefresh', $1, $2, '/spike-fresh', $3, $4, '{"title":"Freshness test"}', 'md', now(), now())
+        ON CONFLICT (site_id, path) DO UPDATE SET sha = excluded.sha, updated_at = excluded.updated_at`, [SITE, path, text.length, mark]);
+      const t = performance.now();
+      const after = await Promise.all([1, 2, 3, 4, 5].map(() => get('/spike-fresh')));
+      lag.push(performance.now() - t);
+      reads += after.length;
+      stale += after.filter((r) => !r.body.includes(mark)).length;
+      notWhole += after.filter(broken).length;
+      during += (await racing).length;
+    }
+    await db.query(`DELETE FROM "Blob" WHERE id = 'spikefresh'`);
+    const gone = await get('/spike-fresh');
+    console.log(`freshness: 12 publishes, ${reads} reads straight after (and ${during} during): ${stale} stale, ${notWhole} not whole; ms until all 5 readers had the new page ${spread(lag)}; deleted page answers ${gone.status}`);
+  } finally {
+    await db.query(`DELETE FROM "Blob" WHERE id = 'spikefresh'`);
+    await bucket.close();
+  }
+} finally {
+  await db.end();
 }

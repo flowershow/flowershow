@@ -1,0 +1,29 @@
+{
+  // Spike flwrprd-8ks, Postgres variant. Test Worker only: no routes, no
+  // production bindings. Its own name, buckets and Hyperdrive, so the SQLite
+  // prototype (flowershow-cf-spike) is untouched.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "flowershow-cf-neon",
+  "account_id": "83025b28472d6aa2bf5ae59f3724aa78",
+  "main": "spike/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "flowershow-cf-neon" }],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "flowershow-cf-neon-content" },
+    { "binding": "CACHE_BUCKET", "bucket_name": "flowershow-cf-neon-cache" }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // Placeholder. Create it with query caching off (spike/README.md).
+      "id": "00000000000000000000000000000000",
+      // Throwaway local container only.
+      "localConnectionString": "postgres://spike:spike@localhost:55432/spike"
+    }
+  ],
+  "observability": { "enabled": true }
+}

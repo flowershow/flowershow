@@ -123,6 +123,7 @@ export const PAGE_BLOB_WHERE = { appPath: { not: null } };
 export const RAW_HTML_BLOB_WHERE = {
   path: {
     endsWith: '.html',
+    mode: 'insensitive' as const,
     notIn: [...SITE_CHROME_FILES],
   },
 };
