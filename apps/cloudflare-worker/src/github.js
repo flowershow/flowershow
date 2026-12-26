@@ -36,26 +36,53 @@ export async function fetchGitHubRepoTree(ghRepository, ghBranch, token) {
   return resp.json();
 }
 
+/** The site's config.json can't be used. The message is shown to the site owner. */
+export class InvalidSiteConfigError extends Error {}
+
+/**
+ * The site's config.json at `configPath`, read from the same commit as
+ * `gitHubTree` so the two always belong together. Returns {} when the tree has
+ * no such file. A failed request throws. A file that can't be used throws an
+ * InvalidSiteConfigError, whose message must not quote the file: the publish
+ * status of a public site shows it to anyone.
+ */
 export async function fetchGitHubConfig(
   ghRepository,
-  ghBranch,
+  gitHubTree,
+  configPath,
   token,
-  rootDir,
 ) {
-  const configPath = rootDir
-    ? `${rootDir.replace(/^\/+|\/+$/g, '')}/config.json`
-    : 'config.json';
+  const item = gitHubTree.tree.find(
+    ({ path, type }) => path === configPath && type !== 'tree',
+  );
+  if (!item) return {};
+  const stream = await fetchGitHubFileStream(ghRepository, item.sha, token);
+  // trim() also drops a leading byte order mark, which JSON.parse rejects.
+  const text = (await new Response(stream).text()).trim();
+  if (!text) return {};
+
+  let config;
   try {
-    const resp = await githubFetch(
-      `/repos/${ghRepository}/contents/${configPath}?ref=${encodeURIComponent(ghBranch)}`,
-      token,
-    );
-    const data = await resp.json();
-    const decoded = atob(data.content.replace(/\n/g, ''));
-    return JSON.parse(decoded);
+    config = JSON.parse(text);
   } catch {
-    return {};
+    throw new InvalidSiteConfigError(
+      'config.json is not valid JSON, so nothing was published. Fix it and push again.',
+    );
   }
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new InvalidSiteConfigError(
+      'config.json must contain a JSON object, so nothing was published. Fix it and push again.',
+    );
+  }
+  for (const key of ['contentInclude', 'contentExclude']) {
+    const paths = config[key] ?? [];
+    if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string')) {
+      throw new InvalidSiteConfigError(
+        `${key} in config.json must be a list of paths, so nothing was published. Fix it and push again.`,
+      );
+    }
+  }
+  return config;
 }
 
 /** The blob's raw bytes as a stream, so large files are never held in memory. */

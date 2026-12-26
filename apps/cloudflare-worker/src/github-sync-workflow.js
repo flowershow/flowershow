@@ -7,6 +7,7 @@ import {
   fetchGitHubRepoTree,
   getGitHubInstallationToken,
   GitHubRateLimitError,
+  InvalidSiteConfigError,
 } from './github.js';
 import {
   deleteFile,
@@ -75,21 +76,10 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
       `;
       });
 
-      // Fetch site config (contentInclude / contentExclude)
-      const { contentInclude: includes = [], contentExclude: excludes = [] } =
-        await step.do('fetch-site-config', async () => {
-          return fetchGitHubConfig(
-            ghRepository,
-            ghBranch,
-            accessToken,
-            rootDir,
-          );
-        });
-
       const normalizedRoot = normalizeRootDir(rootDir);
 
-      // Work out which files to upsert and delete, store the batches, and
-      // return only their counts.
+      // Work out which files to upsert and delete (config.json can include and
+      // exclude paths), store the batches, and return only their counts.
       const counts = await step.do('plan-sync', async () => {
         const gitHubTree = await fetchGitHubRepoTree(
           ghRepository,
@@ -103,6 +93,23 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
             `GitHub returned only part of the file list of ${ghRepository} (over 100,000 entries or 7 MB). Sync stopped so that no files are deleted from the site.`,
           );
         }
+        let config;
+        try {
+          config = await fetchGitHubConfig(
+            ghRepository,
+            gitHubTree,
+            `${normalizedRoot}config.json`,
+            accessToken,
+          );
+        } catch (err) {
+          // Retrying can't fix the file; any other error retries this step.
+          if (err instanceof InvalidSiteConfigError) {
+            return { configError: err.message };
+          }
+          throw err;
+        }
+        const includes = config.contentInclude ?? [];
+        const excludes = config.contentExclude ?? [];
         const existingBlobs = await sql`
           SELECT path, sha FROM "Blob" WHERE site_id = ${siteId}
         `;
@@ -135,6 +142,24 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           deleteBatches: deleteBatches.length,
         };
       });
+
+      // Show the owner what is wrong in the publish history, then stop before
+      // any file changes. Not done in the catch block, which also runs when the
+      // runtime resets the instance.
+      if (counts.configError) {
+        await step.do('record-config-error', async () => {
+          await sql`
+            INSERT INTO "PublishFile" (id, publish_id, path, change_type, status, error)
+            VALUES (${`${publishId}-config`}, ${publishId}, 'config.json', 'updated', 'error', ${counts.configError})
+            ON CONFLICT (id) DO NOTHING
+          `;
+          await sql`
+            UPDATE "Publish" SET completed_at = NOW()
+            WHERE id = ${publishId} AND completed_at IS NULL
+          `;
+        });
+        throw new NonRetryableError(counts.configError);
+      }
 
       // Create PublishFile rows for all files to upsert, one step per plan page
       const upsertPages = Math.ceil(counts.upsertBatches / PLAN_PAGE_BATCHES);
