@@ -323,7 +323,7 @@ fl upgrade --plan unlimited      # every site in your account
 
 ## Annotations
 
-With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note. On a private site, only people with the password can, or people invited as commenter or above.
+With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate.
 
 ```bash
 fl --annotations ./my-draft         # publish and turn annotations on for the site

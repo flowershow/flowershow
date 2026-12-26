@@ -332,7 +332,7 @@ Prompts for confirmation before deleting unless `--yes` is provided. Sites with 
 
 ### Annotations
 
-With annotations on, anyone with the link can select text on a page and leave a note; on a private site, only people with the password, or people invited as commenter or above (see https://flowershow.app/docs/reference/annotations).
+With annotations on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate (see https://flowershow.app/docs/reference/annotations).
 
 ```bash
 fl --annotations ./my-draft                           # publish and turn annotations on for the site
