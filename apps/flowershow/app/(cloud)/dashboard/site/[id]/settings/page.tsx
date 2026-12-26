@@ -1039,7 +1039,7 @@ export default async function SiteSettingsPage(props: {
           )}
           <Form
             title="Annotations"
-            description="Let anyone who can view your pages select text and leave a note, with no account. Off by default. When off, it's off on every page; when on, a page can opt out with annotations: false in its frontmatter. Pages with annotations on aren't indexed by search engines. Manage notes in the Annotations tab."
+            description="Let anyone who can view your pages select text and leave a note, with no account. If only invited people can open your site, they need to be a commenter or above, and sign in. Off by default. When off, it's off on every page; when on, a page can opt out with annotations: false in its frontmatter. Pages with annotations on aren't indexed by search engines. Manage notes in the Annotations tab."
             helpText={
               <a
                 className="underline"
