@@ -46,6 +46,8 @@ export default function HomePage() {
   const [liveUrl, setLiveUrl] = useState<string>('');
   const [siteId, setSiteId] = useState<string>('');
   const [error, setError] = useState<string>('');
+  // The site was created, but processing reported a problem or timed out.
+  const [warning, setWarning] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [siteIds, setSiteIds] = useState<string[]>([]);
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -95,6 +97,7 @@ export default function HomePage() {
     const startTime = Date.now();
     setState('uploading');
     setError('');
+    setWarning('');
     setShowPublishModal(true);
 
     try {
@@ -150,8 +153,25 @@ export default function HomePage() {
         }),
       );
 
-      // Wait for processing to complete
-      await waitForPublish(result.siteId);
+      // The site exists from here on, so keep what is needed to claim it even
+      // if processing fails. One token works for all sites from this browser.
+      setAnonymousToken(result.ownershipToken);
+      saveSiteId(result.siteId);
+
+      // Wait for processing to complete. A page can be live and still report a
+      // problem (e.g. invalid frontmatter), so show the link either way.
+      try {
+        await waitForPublish(result.siteId);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Processing failed';
+        trackPublishFailed(message, method);
+        setWarning(message);
+        setLiveUrl(result.liveUrl);
+        setSiteId(result.siteId);
+        setState('published');
+        return;
+      }
 
       // Track success with time to publish
       const timeToPublishMs = Date.now() - startTime;
@@ -160,13 +180,6 @@ export default function HomePage() {
 
       // Track that user sees the claim prompt
       trackClaimPromptShown(result.siteId, 'modal');
-
-      // Store the reusable ownership token (same token for all sites from this browser)
-      const token = result.ownershipToken;
-      setAnonymousToken(token);
-
-      // Save site ID to localStorage
-      saveSiteId(result.siteId);
 
       // Refetch sites to get the new one
       refetchSites();
@@ -223,16 +236,18 @@ export default function HomePage() {
     try {
       const response = await fetch(EXAMPLE_URL);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      setText(await response.text());
+      const example = await response.text();
+      setText((current) => current || example);
     } catch (err) {
       console.error('Failed to load the example:', err);
-      setText(FALLBACK_EXAMPLE);
+      setText((current) => current || FALLBACK_EXAMPLE);
     }
   };
 
   const handlePublishAnother = () => {
-    // After a failure this is "Try again": keep the pasted text.
-    if (state === 'published') setText('');
+    // After a problem this is "try again": keep the pasted text.
+    if (state === 'published' && !warning) setText('');
+    setWarning('');
     setState('idle');
     setShowPublishModal(false);
     setLiveUrl('');
@@ -892,6 +907,7 @@ export default function HomePage() {
           state={state as 'uploading' | 'published' | 'error'}
           liveUrl={liveUrl}
           error={error}
+          warning={warning}
           copied={copied}
           onCopyUrl={handleCopyUrl}
           onSaveSite={handleSaveSite}

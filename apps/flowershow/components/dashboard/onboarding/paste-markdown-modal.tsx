@@ -3,7 +3,7 @@
 import { pageSlugFromPath } from '@flowershow/core';
 import { CheckCircleIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { readApiError } from '@/lib/api-error';
 import { sha256Hex } from '@/lib/client-sha256';
 import {
@@ -45,6 +45,8 @@ export default function PasteMarkdownModal({
   const [markdown, setMarkdown] = useState('');
   // null until typed in: the name then follows the text's first heading.
   const [typedName, setTypedName] = useState<string | null>(null);
+  // Uploaded from this dialog: fixing and publishing it again may replace it.
+  const uploadedPath = useRef<string | null>(null);
   const utils = api.useUtils();
 
   const isPage = target === 'page';
@@ -88,7 +90,7 @@ export default function PasteMarkdownModal({
     setError(null);
 
     try {
-      if (await isTaken(address)) {
+      if (path !== uploadedPath.current && (await isTaken(address))) {
         throw new Error(
           isPage
             ? `Your site already has a page at ${address}. Choose another name.`
@@ -121,6 +123,7 @@ export default function PasteMarkdownModal({
         ),
       );
 
+      uploadedPath.current = path;
       setState('processing');
       await waitForPublish(siteId);
       void utils.site.getLatestPublishState.invalidate({ id: siteId });
@@ -145,6 +148,7 @@ export default function PasteMarkdownModal({
       setState('idle');
       setMarkdown('');
       setTypedName(null);
+      uploadedPath.current = null;
       setError(null);
     }, 200);
   };
@@ -257,7 +261,10 @@ export default function PasteMarkdownModal({
           )}
 
           {error && (
-            <p className="text-center text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="text-center text-sm text-red-600 dark:text-red-400"
+            >
               {error}
             </p>
           )}

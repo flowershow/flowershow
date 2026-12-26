@@ -177,7 +177,8 @@ export default function SiteSettingsHeader({ site }: { site: FullSite }) {
           )}
         </div>
       </div>
-      {canPaste && (
+      {/* Stays open if a publish from elsewhere makes canPaste false. */}
+      {(canPaste || showPaste) && (
         <PasteMarkdownModal
           target="page"
           siteId={site.id}

@@ -11,7 +11,7 @@ interface PublishBoxProps {
   onTextChange: (text: string) => void;
   onPublishText: () => void;
   onPublishFiles: (files: File[]) => void;
-  /** Fill the box with an example page. */
+  /** Fill the empty box with an example page. */
   onExample: () => void;
 }
 
@@ -85,7 +85,9 @@ export function PublishBox({
           <button
             type="button"
             onClick={onExample}
-            className="text-sm text-gray-500 underline hover:text-gray-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+            // Never replaces text; hidden but keeps its space.
+            disabled={!!text}
+            className="disabled:invisible text-sm text-gray-500 underline hover:text-gray-700 dark:text-zinc-400 dark:hover:text-zinc-200"
           >
             Try an example
           </button>

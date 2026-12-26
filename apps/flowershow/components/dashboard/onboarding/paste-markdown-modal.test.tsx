@@ -167,6 +167,12 @@ describe('PasteMarkdownModal', () => {
     publish();
     await screen.findByText('Bad frontmatter');
     expect(screen.queryByText('Published successfully!')).toBeNull();
+
+    // The page may be live by now: fixing it must not count as a clash.
+    mocks.status = { status: 'complete' };
+    mocks.getBlob.mockResolvedValue({ id: 'b1' });
+    publish();
+    await screen.findByText('Published successfully!');
   });
 
   it.each(['permalink: /about', 'publish: false'])(

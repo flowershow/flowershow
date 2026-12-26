@@ -47,6 +47,10 @@ describe('PublishBox', () => {
     const { box } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Try an example' }));
     expect(box).toHaveValue('# Example');
+    // It never replaces text that is already there
+    expect(
+      screen.getByRole('button', { name: 'Try an example' }),
+    ).toBeDisabled();
   });
 
   it('publishes files dropped on the text box', () => {

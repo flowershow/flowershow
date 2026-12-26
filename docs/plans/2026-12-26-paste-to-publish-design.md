@@ -2,6 +2,8 @@
 
 Date: 2026-12-26. Bead: `flowershow-mcrj`. GitHub: #1155.
 
+![The page with text pasted](assets/2026-12-26-paste-to-publish.webp)
+
 ## Goal
 
 Paste text into a box on Flowershow and get a live page, with no files and no account. Paste is the easy, primary way on the public page; drag and drop comes second.
@@ -35,8 +37,8 @@ Paste text into a box on Flowershow and get a live page, with no files and no ac
 ```
 
 - One screen, no tabs or modes. The file strip is a click target too, and files dropped on the text box also publish as files (otherwise the browser would open them).
-- "Try an example" fills the box instead of downloading a file.
-- After Publish: the existing dialog (live URL, copy, visit, save, publish another). If publishing fails, "Try again" returns to the box with the text still there. "Publish another" clears it.
+- "Try an example" fills the empty box instead of downloading a file.
+- After Publish: the existing dialog (live URL, copy, visit, save, publish another). If publishing fails, "Try again" returns to the box with the text still there. "Publish another" clears it. If the site was created but processing reports a problem (for example invalid frontmatter, which still publishes the page), the dialog shows the link with the problem, and keeps the text.
 - The headline, the three steps, the FAQ and the nav label change from "drop" to "paste or drop". The URL stays `/dragndrop`, since it is linked from many places.
 
 ## Decisions
@@ -55,7 +57,7 @@ A **Paste a page** button in the site header, next to Visit, opens the existing 
 - It checks before replacing anything. Before uploading, the modal looks the address up; if it is taken, or the lookup fails, it stops and asks for another name. The welcome screen gets the same check for the home page, and points to **Paste a page** instead. The check runs in the browser, so two people pasting the same name within seconds could still collide. That is accepted for v1.
 - Refused names: the home page (`readme`, `index`) and addresses the site builds itself (`tags`, `changelog`, `blog`, `posts`).
 - Text with a `permalink` is refused, since that overrides the page name and could take over another page. Text with `publish: false` is refused here and on the public page, since it would never go live.
-- Success is shown only when this publish has been processed, and errors are shown. Closing the dialog stays on the current tab, because editors can't open Settings.
+- Success is shown only when the site's latest publish has been processed, and errors are shown. If something else publishes to the site at the same moment, the dialog may report that publish instead; accepted for v1. Closing the dialog stays on the current tab, because editors can't open Settings.
 - Hidden on sites that sync from GitHub, because the next sync would remove the page, and on sites with nothing published yet, which have the welcome screen.
 - Access is enforced by the server as it is today: `POST /api/sites/id/:id/files` needs the publish role.
 
