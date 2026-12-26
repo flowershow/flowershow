@@ -20,16 +20,30 @@ import { computeGitBlobSha, hashGitBlobStream } from './github.js';
 import {
   deleteFile,
   deleteStoragePrefix,
-  getPublishIdFromMetadata,
   MAX_BUFFERED_BYTES,
   openFileStream,
   readFileBytes,
+  statFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
 
 // Converted Markdown and extracted images (written by DocConversionWorkflow).
 // They are not Blobs, so their own R2 events are ignored.
 const DERIVED_KEY = /^[^/]+\/main\/derived\//;
+
+/** Seconds to wait before each retry: one per `max_retries` in wrangler.flowershow.toml. */
+export const RETRY_DELAYS = [5, 30, 120];
+
+/** Whether trying again cannot help. */
+function isPermanent(err) {
+  // Class 22 and 23: Postgres rejects the data. Not 23503 (a row it refers to
+  // was just deleted): a second try starts from the current rows.
+  return (
+    err?.code === 'NOT_FOUND' ||
+    err?.code === 'TOO_LARGE' ||
+    (/^2[23]\w{3}$/.test(err?.code) && err.code !== '23503')
+  );
+}
 
 export async function handleMessage({ msg, storage, sql, typesense, env }) {
   const rawKey = msg.body.object.key;
@@ -42,150 +56,101 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
   // page's row.
   if (branch !== 'main') return msg.ack();
 
-  if (msg.body.action === 'DeleteObject') {
-    if (isConvertiblePath(path)) {
-      // Also when no Blob row exists: a conversion may have written derived
-      // objects before (or without) creating one.
-      await deleteStoragePrefix(
-        storage,
-        `${siteId}/main/${derivedPrefix(path)}`,
-      );
+  const key = `${siteId}/${branch}/raw/${path}`;
+  const attempt = msg.attempts ?? 1;
+  let publishId = null;
+  let source = 'worker_process_file';
+  try {
+    const stored = await statFile(storage, key);
+    if (msg.body.action === 'DeleteObject') {
+      // Published again since (this may be a late retry): keep the new page.
+      if (stored) return msg.ack();
+      source = 'worker_delete_file';
+      await removeDeletedFile({ storage, sql, typesense, env, siteId, path });
+      return msg.ack();
     }
-    const deleted = await sql`
-      DELETE FROM "Blob"
-      WHERE site_id = ${siteId} AND path = ${path}
-      RETURNING id
-    `;
-    if (deleted.length === 0) return;
+    // Deleted before we got to it: its DeleteObject event cleans up.
+    if (!stored) return msg.ack();
+    publishId = stored.publishId;
+    const file = { storage, sql, typesense, env, siteId, path, key, publishId };
+
+    if (isConvertiblePath(path)) {
+      // Converted in its own workflow (not in this shared batch isolate); the
+      // workflow upserts the Blob, flips the PublishFile and revalidates.
+      await startDocConversion(file);
+      return msg.ack();
+    }
+    if (isFilePagePath(path)) {
+      source = 'worker_file_page';
+      await processFilePage({ ...file, attempt });
+    } else if (isMarkdownPage(path)) {
+      await processMarkdownFile({ ...file, branch });
+    } else {
+      source = 'worker_non_markdown';
+      await processNonMarkdownFile(file);
+    }
+  } catch (err) {
+    const delaySeconds = isPermanent(err)
+      ? undefined
+      : RETRY_DELAYS[attempt - 1];
+    console.error(
+      {
+        siteId,
+        path,
+        attempt,
+        retryInSeconds: delaySeconds ?? null,
+        error: { message: err.message, stack: err.stack, name: err.name },
+        cause: err.cause?.message,
+      },
+      'Error processing file',
+    );
+    // The PublishFile stays 'uploading', so the publish waits for the retry.
+    if (delaySeconds) return msg.retry({ delaySeconds });
+    try {
+      await updatePublishFile(sql, publishId, path, 'error', err.message);
+    } catch (e) {
+      // Database still down: the publish finalizer expires the row instead.
+      console.error('Could not record the failure:', e.message);
+    }
+    await captureError(env, {
+      siteId,
+      path,
+      error_message: err.cause?.message ?? err.message,
+      error_name: err.name,
+      source,
+    });
+  }
+  // Also after a final error: this may have been the publish's last file.
+  await revalidateIfPublishDone({ sql, env, siteId, publishId });
+  msg.ack();
+}
+
+/** Drop what was made from a file that is no longer stored. Safe to repeat. */
+async function removeDeletedFile({
+  storage,
+  sql,
+  typesense,
+  env,
+  siteId,
+  path,
+}) {
+  if (isConvertiblePath(path)) {
+    // Also when no Blob row exists: a conversion may have written derived
+    // objects before (or without) creating one.
+    await deleteStoragePrefix(storage, `${siteId}/main/${derivedPrefix(path)}`);
+  }
+  const deleted = await sql`
+    DELETE FROM "Blob"
+    WHERE site_id = ${siteId} AND path = ${path}
+    RETURNING id
+  `;
+  if (deleted.length > 0) {
     await removeFromTypesense({
       typesense,
       env,
       siteId,
       blobId: deleted[0].id,
       path,
-    });
-    return msg.ack();
-  }
-
-  try {
-    const key = `${siteId}/${branch}/raw/${path}`;
-    const publishId = await getPublishIdFromMetadata(storage, key);
-
-    if (isConvertiblePath(path)) {
-      // Converted in its own workflow (not in this shared batch isolate); the
-      // workflow upserts the Blob, flips the PublishFile and revalidates.
-      await startDocConversion({
-        storage,
-        sql,
-        env,
-        siteId,
-        path,
-        key,
-        publishId,
-      });
-      return msg.ack();
-    }
-
-    if (isFilePagePath(path)) {
-      try {
-        await processFilePage({
-          storage,
-          sql,
-          typesense,
-          env,
-          siteId,
-          path,
-          key,
-          publishId,
-        });
-        await revalidateIfPublishDone({ sql, env, siteId, publishId });
-      } catch (e) {
-        console.error('Error processing file page:', {
-          siteId,
-          path,
-          error: { message: e.message, stack: e.stack, name: e.name },
-        });
-        await updatePublishFile(sql, publishId, path, 'error', e.message);
-        await revalidateIfPublishDone({ sql, env, siteId, publishId });
-        await captureError(env, {
-          siteId,
-          path,
-          error_message: e.message,
-          error_name: e.name,
-          source: 'worker_file_page',
-        });
-      }
-      return msg.ack();
-    }
-
-    if (!isMarkdownPage(path)) {
-      try {
-        await processNonMarkdownFile({
-          typesense,
-          env,
-          storage,
-          sql,
-          siteId,
-          branch,
-          path,
-          publishId,
-        });
-        await revalidateIfPublishDone({ sql, env, siteId, publishId });
-      } catch (e) {
-        console.error('Error processing non-markdown file:', {
-          siteId,
-          path,
-          error: { message: e.message, stack: e.stack, name: e.name },
-        });
-        await captureError(env, {
-          siteId,
-          path,
-          error_message: e.message,
-          error_name: e.name,
-          source: 'worker_non_markdown',
-        });
-      }
-      return msg.ack();
-    }
-
-    try {
-      await processMarkdownFile({
-        storage,
-        sql,
-        typesense,
-        env,
-        siteId,
-        branch,
-        path,
-        publishId,
-      });
-    } finally {
-      // Also purge when this file errored: its row is no longer 'uploading',
-      // so it may have been the last one.
-      await revalidateIfPublishDone({ sql, env, siteId, publishId });
-    }
-    msg.ack();
-  } catch (err) {
-    const rawKey = msg.body.object.key;
-    let siteId, path;
-    try {
-      ({ siteId, path } = parseObjectKey(rawKey));
-    } catch {
-      // key parse failed; use raw key for logging
-    }
-    console.error(
-      {
-        key: rawKey,
-        error: { message: err.message, stack: err.stack, name: err.name },
-      },
-      'Error processing message',
-    );
-    await captureError(env, {
-      siteId,
-      path,
-      error_message: err.message,
-      error_name: err.name,
-      source: 'worker_process_file',
     });
   }
 }
@@ -195,12 +160,10 @@ export async function handleMessage({ msg, storage, sql, typesense, env }) {
  * from (siteId, path, sha, publishId), so a redelivered queue message for the
  * same upload finds the instance already there and is treated as done, while
  * publishing the same bytes again starts a new one that settles its own
- * PublishFile. When the workflow cannot be started, the PublishFile gets an
- * error (so it never stays `uploading`) and the message is retried.
+ * PublishFile. Throws when the workflow cannot be started; the caller retries.
  */
 async function startDocConversion({
   storage,
-  sql,
   env,
   siteId,
   path,
@@ -225,15 +188,9 @@ async function startDocConversion({
     });
   } catch (err) {
     if (/already[ _]exists|duplicate/i.test(String(err?.message))) return;
-    await updatePublishFile(
-      sql,
-      publishId,
-      path,
-      'error',
-      'Could not start converting this Word document.',
-    );
-    await revalidateIfPublishDone({ sql, env, siteId, publishId });
-    throw err;
+    throw new Error('Could not start converting this Word document.', {
+      cause: err,
+    });
   }
 }
 
@@ -386,40 +343,31 @@ async function processMarkdownFile({
   siteId,
   branch,
   path,
+  key,
   publishId,
 }) {
-  const key = `${siteId}/${branch}/raw/${path}`;
+  const contentBytes = await readFileBytes(storage, key);
+  const markdown = new TextDecoder().decode(contentBytes);
+  const sha = await computeGitBlobSha(contentBytes);
+  const size = contentBytes.length;
 
-  try {
-    const contentBytes = await readFileBytes(storage, key);
-    const markdown = new TextDecoder().decode(contentBytes);
-    const sha = await computeGitBlobSha(contentBytes);
-    const size = contentBytes.length;
-
-    const { fileError } = await indexMarkdownPage({
-      storage,
-      sql,
-      typesense,
-      env,
-      siteId,
-      branch,
-      path,
-      markdown,
-      sha,
-      size,
-      publishId,
-    });
-    if (fileError) {
-      await updatePublishFile(sql, publishId, path, 'error', fileError);
-    } else {
-      await updatePublishFile(sql, publishId, path, 'success');
-    }
-  } catch (e) {
-    console.error('Error in processMarkdownFile:', {
-      error: { message: e.message, stack: e.stack, name: e.name },
-    });
-    await updatePublishFile(sql, publishId, path, 'error', e.message);
-    throw e;
+  const { fileError } = await indexMarkdownPage({
+    storage,
+    sql,
+    typesense,
+    env,
+    siteId,
+    branch,
+    path,
+    markdown,
+    sha,
+    size,
+    publishId,
+  });
+  if (fileError) {
+    await updatePublishFile(sql, publishId, path, 'error', fileError);
+  } else {
+    await updatePublishFile(sql, publishId, path, 'success');
   }
 }
 
@@ -446,6 +394,7 @@ export async function indexMarkdownPage({
   markdown,
   sha,
   size,
+  publishId,
   extraMetadata,
 }) {
   const { metadata, body, permalink, shouldPublish, frontmatterError } =
@@ -455,12 +404,11 @@ export async function indexMarkdownPage({
     });
 
   if (!shouldPublish) {
-    // Delete from R2; the resulting DeleteObject event drives Blob/Typesense cleanup.
-    try {
-      await deleteFile(storage, siteId, branch, path);
-    } catch (deleteError) {
-      console.error('Error deleting from storage:', deleteError.message);
-    }
+    // Settle the file first: once it is deleted, a retry can no longer find its
+    // publish. A failed delete throws, so a page being hidden never stays public
+    // unnoticed. The resulting DeleteObject event drives Blob/Typesense cleanup.
+    await updatePublishFile(sql, publishId, path, 'success');
+    await deleteFile(storage, siteId, branch, path);
     return { blobId: null, fileError: null };
   }
 
@@ -513,54 +461,47 @@ async function processNonMarkdownFile({
   storage,
   sql,
   siteId,
-  branch,
   path,
+  key,
   publishId,
 }) {
-  const key = `${siteId}/${branch}/raw/${path}`;
+  const { size, stream } = await openFileStream(storage, key);
+  const isImage = isSupportedImagePath(path);
+  // Images over MAX_BUFFERED_BYTES get dimensions from their start only.
+  const { sha, head } = await hashGitBlobStream(
+    stream,
+    size,
+    isImage ? MAX_BUFFERED_BYTES : 0,
+  );
 
-  try {
-    const { size, stream } = await openFileStream(storage, key);
-    const isImage = isSupportedImagePath(path);
-    // Images over MAX_BUFFERED_BYTES get dimensions from their start only.
-    const { sha, head } = await hashGitBlobStream(
-      stream,
-      size,
-      isImage ? MAX_BUFFERED_BYTES : 0,
-    );
-
-    let width = null;
-    let height = null;
-    if (isImage) {
-      try {
-        const dimensions = extractImageDimensions(path, head);
-        width = dimensions.width;
-        height = dimensions.height;
-      } catch (dimError) {
-        console.error('Could not extract dimensions:', dimError.message);
-      }
+  let width = null;
+  let height = null;
+  if (isImage) {
+    try {
+      const dimensions = extractImageDimensions(path, head);
+      width = dimensions.width;
+      height = dimensions.height;
+    } catch (dimError) {
+      console.error('Could not extract dimensions:', dimError.message);
     }
-
-    await upsertBlob(sql, siteId, path, {
-      sha,
-      size,
-      width,
-      height,
-    });
-    // A canvas is a page: it outranks a PDF at the same address.
-    await claimAddress({
-      sql,
-      typesense,
-      env,
-      siteId,
-      appPath: computeAppPath(path),
-      path,
-    });
-    await updatePublishFile(sql, publishId, path, 'success');
-  } catch (e) {
-    await updatePublishFile(sql, publishId, path, 'error', e.message);
-    throw e;
   }
+
+  await upsertBlob(sql, siteId, path, {
+    sha,
+    size,
+    width,
+    height,
+  });
+  // A canvas is a page: it outranks a PDF at the same address.
+  await claimAddress({
+    sql,
+    typesense,
+    env,
+    siteId,
+    appPath: computeAppPath(path),
+    path,
+  });
+  await updatePublishFile(sql, publishId, path, 'success');
 }
 
 // Our compatibility date predates workerd's global Buffer, and gray-matter,
@@ -855,41 +796,37 @@ export function extractTags(body, metadata) {
 }
 
 export async function syncTags(sql, siteId, blobId, tags) {
-  // Fold each tag to its case-insensitive identity: the DB's (blob_id, identity)
-  // unique key enforces that `#Book`/`#book` are one row per blob. `tags` is
-  // already deduped by identity upstream (mergePageTags), so identities here are
-  // distinct — `tag` carries the display casing.
-  const rows = tags.map((t) => ({
-    tag: t.tag,
-    source: t.source,
-    identity: tagIdentity(t.tag),
+  // One row per case-insensitive identity, as the DB's (blob_id, identity) unique
+  // key requires. `tag` carries the display casing. The caller has deduped most
+  // of them, but `##a` and `a` only meet here; the last one wins.
+  const byIdentity = new Map(
+    tags.map((t) => [tagIdentity(t.tag), { tag: t.tag, source: t.source }]),
+  );
+  const rows = [...byIdentity].map(([identity, t]) => ({
+    id: generateId(),
+    identity,
+    ...t,
   }));
-  const newIdentitySet = new Set(rows.map((r) => r.identity));
 
-  // Wrap the read-diff-write in a transaction so concurrent publishes of the
-  // same blob can't interleave and leave stale or duplicate rows. Same
-  // constraint as syncLinks: fetch_types:false breaks sql.array(), so diff in
-  // JS — fetch existing rows, delete stale ones by scalar ID.
-  await sql.begin(async (sql) => {
-    const existing = await sql`
-      SELECT id, identity FROM "Tag"
-      WHERE blob_id = ${blobId}
-    `;
-    for (const row of existing) {
-      if (!newIdentitySet.has(row.identity)) {
-        await sql`DELETE FROM "Tag" WHERE id = ${row.id}`;
-      }
-    }
-
-    for (const { tag, source, identity } of rows) {
-      await sql`
-        INSERT INTO "Tag" (id, site_id, blob_id, tag, identity, source)
-        VALUES (${generateId()}, ${siteId}, ${blobId}, ${tag}, ${identity}, ${source})
-        ON CONFLICT (blob_id, identity)
-        DO UPDATE SET tag = EXCLUDED.tag, source = EXCLUDED.source
-      `;
-    }
-  });
+  // One statement, so it is all-or-nothing without a transaction. A transaction
+  // would hold its locks over several round trips and make parallel publishes of
+  // a site wait for each other. Tags that haven't changed aren't written.
+  // The list goes as JSON because fetch_types:false breaks sql.array().
+  await sql`
+    WITH wanted AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb)
+        AS t(id text, tag text, identity text, source text)
+    ), stale AS (
+      DELETE FROM "Tag"
+      WHERE blob_id = ${blobId} AND identity NOT IN (SELECT identity FROM wanted)
+    )
+    INSERT INTO "Tag" (id, site_id, blob_id, tag, identity, source)
+    SELECT id, ${siteId}, ${blobId}, tag, identity, source::"TagSource" FROM wanted
+    ORDER BY identity
+    ON CONFLICT (blob_id, identity)
+    DO UPDATE SET tag = EXCLUDED.tag, source = EXCLUDED.source
+    WHERE ("Tag".tag, "Tag".source) IS DISTINCT FROM (EXCLUDED.tag, EXCLUDED.source)
+  `;
 }
 
 /**

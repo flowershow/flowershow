@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   computeAppPath,
   extractImageDimensions,
@@ -9,6 +9,7 @@ import {
   handleMessage,
   revalidateIfPublishDone,
   isSupportedImagePath,
+  RETRY_DELAYS,
   normalizePermalink,
   parseMarkdown,
   parseObjectKey,
@@ -16,6 +17,7 @@ import {
   syncTags,
 } from '../../src/queue-consumer.js';
 import { computeGitBlobSha } from '../../src/github.js';
+import wranglerConfig from '../../wrangler.flowershow.toml?raw';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zx9QAAAAASUVORK5CYII=';
@@ -390,42 +392,32 @@ test('extractTags - no tags returns empty array', () => {
   expect(extractTags('plain body', {})).toEqual([]);
 });
 
-// syncTags — reconciles the Tag table for one blob on (re)publish. Uses an
-// in-memory mock of the postgres.js tagged-template client that routes by the
-// leading SQL keyword and honours the (blob_id, identity) upsert semantics.
+// syncTags — reconciles the Tag table for one blob on (re)publish, in one
+// statement. The mock applies that statement's meaning to an in-memory table;
+// the SQL itself runs only against a real Postgres.
 
 function createMockTagSql(initial = []) {
   let store = initial.map((r) => ({ ...r }));
-  const run = (strings, values) => {
-    const text = strings.join('?').replace(/\s+/g, ' ').trim();
-    if (text.startsWith('SELECT id, identity FROM "Tag"')) {
-      const blobId = values[0];
-      return store
-        .filter((r) => r.blob_id === blobId)
-        .map((r) => ({ id: r.id, identity: r.identity }));
-    }
-    if (text.startsWith('DELETE FROM "Tag"')) {
-      const id = values[0];
-      store = store.filter((r) => r.id !== id);
-      return [];
-    }
-    if (text.startsWith('INSERT INTO "Tag"')) {
-      const [id, site_id, blob_id, tag, identity, source] = values;
-      const existing = store.find(
-        (r) => r.blob_id === blob_id && r.identity === identity,
+  const sql = async (strings, ...values) => {
+    expect(strings.join('?')).toContain('INSERT INTO "Tag"');
+    const [json, blobId, siteId, insertBlobId] = values;
+    expect(insertBlobId).toBe(blobId);
+    const wanted = JSON.parse(json);
+    store = store.filter(
+      (r) =>
+        r.blob_id !== blobId || wanted.some((w) => w.identity === r.identity),
+    );
+    for (const w of wanted) {
+      const row = store.find(
+        (r) => r.blob_id === blobId && r.identity === w.identity,
       );
-      if (existing) {
-        existing.tag = tag;
-        existing.source = source;
-      } else {
-        store.push({ id, site_id, blob_id, tag, identity, source });
-      }
-      return [];
+      if (row) Object.assign(row, { tag: w.tag, source: w.source });
+      else store.push({ ...w, site_id: siteId, blob_id: blobId });
     }
-    throw new Error(`unexpected SQL: ${text}`);
+    sql.statements++;
+    return [];
   };
-  const sql = (strings, ...values) => Promise.resolve(run(strings, values));
-  sql.begin = async (fn) => fn(sql);
+  sql.statements = 0;
   sql.rows = () => store;
   return sql;
 }
@@ -515,16 +507,27 @@ test("syncTags - clearing all tags deletes the blob's existing rows", async () =
   expect(sql.rows().filter((r) => r.blob_id === 'b1')).toEqual([]);
 });
 
-test('syncTags - runs the diff inside a transaction', async () => {
-  const sql = createMockTagSql([]);
-  let began = false;
-  const inner = sql.begin;
-  sql.begin = (fn) => {
-    began = true;
-    return inner(fn);
+test('syncTags - sends one row per identity, or Postgres rejects them all', async () => {
+  let sent;
+  const sql = async (_strings, json) => {
+    sent = JSON.parse(json);
   };
-  await syncTags(sql, 's1', 'b1', [{ tag: 'book', source: 'inline' }]);
-  expect(began).toBe(true);
+  await syncTags(sql, 's1', 'b1', [
+    { tag: '#a', source: 'frontmatter' },
+    { tag: 'a', source: 'inline' },
+  ]);
+  expect(sent.map((r) => [r.identity, r.tag])).toEqual([['a', 'a']]);
+});
+
+test('syncTags - uses one statement, however many tags', async () => {
+  const sql = createMockTagSql([]);
+  await syncTags(
+    sql,
+    's1',
+    'b1',
+    ['a', 'b', 'c'].map((tag) => ({ tag, source: 'inline' })),
+  );
+  expect(sql.statements).toBe(1);
 });
 
 test('parseMarkdown - computes description from the opening sentence and flags it', async () => {
@@ -645,7 +648,6 @@ function createRecordingSql() {
     if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
     return [];
   };
-  sql.begin = async (fn) => fn(sql);
   return { sql, queries };
 }
 
@@ -694,6 +696,8 @@ function putMessage(path) {
       object: { key: `site-1/main/raw/${path}` },
     },
     ack: vi.fn(),
+    retry: vi.fn(),
+    attempts: 1,
   };
 }
 
@@ -1041,7 +1045,6 @@ function publishSql(pending) {
     }
     return base(strings, ...values);
   };
-  sql.begin = base.begin;
   return { sql, queries };
 }
 
@@ -1122,7 +1125,7 @@ test('handleMessage - revalidates even when the last markdown file errors', asyn
   storage.client.get = async () => {
     throw new Error('r2 read failed');
   };
-  const msg = putMessage('a.md');
+  const msg = { ...putMessage('a.md'), attempts: 4 }; // the last try
 
   await handleMessage({
     msg,
@@ -1240,11 +1243,11 @@ test('handleMessage - a docx deleted before it was read is acked without a workf
   expect(queries).toEqual([]);
 });
 
-test('handleMessage - a failure to start the workflow is not acked and sets the PublishFile error', async () => {
+test('handleMessage - a workflow that never starts sets the PublishFile error after the last try', async () => {
   const { sql, queries } = createRecordingSql();
   const { typesense } = createTypesenseMock();
   const create = vi.fn().mockRejectedValue(new Error('workflows down'));
-  const msg = putMessage('report.docx');
+  const msg = { ...putMessage('report.docx'), attempts: 4 };
   const storage = createR2Storage('docx');
   storage.client.head = async () => ({
     customMetadata: { 'publish-id': 'pub-1' },
@@ -1258,7 +1261,7 @@ test('handleMessage - a failure to start the workflow is not acked and sets the 
     env: { DOC_CONVERSION_WORKFLOW: { create } },
   });
 
-  expect(msg.ack).not.toHaveBeenCalled();
+  expect(msg.retry).not.toHaveBeenCalled();
   const update = queries.find((q) => q.text.startsWith('UPDATE "PublishFile"'));
   expect(update.text).toContain("status = 'error'");
   expect(update.values).toEqual([
@@ -1322,6 +1325,7 @@ test('handleMessage - deleting a docx removes its derived folder even without a 
   const storage = {
     type: 'r2',
     client: {
+      head: async () => null,
       list: async ({ prefix }) => {
         listed.push(prefix);
         return {
@@ -1387,7 +1391,6 @@ test('handleMessage - a canvas demotes a PDF at the same address', async () => {
     }
     return baseSql(strings, ...values);
   };
-  wrapped.begin = async (fn) => fn(wrapped);
   const { typesense, calls } = createTypesenseMock();
   const msg = putMessage('x.canvas');
 
@@ -1416,7 +1419,6 @@ test('handleMessage - a published Markdown page demotes a PDF at the same addres
     }
     return baseSql(strings, ...values);
   };
-  wrapped.begin = async (fn) => fn(wrapped);
   const { typesense, calls } = createTypesenseMock();
   const msg = putMessage('report.md');
 
@@ -1432,4 +1434,213 @@ test('handleMessage - a published Markdown page demotes a PDF at the same addres
   expect(demote.text).toContain('app_path = NULL, metadata = NULL');
   expect(demote.values).toEqual(['pdf-1']);
   expect(calls.deleted).toContainEqual({ siteId: 'site-1', id: 'pdf-1' });
+});
+
+// flowershow-ky9t: a file whose processing failed was acked and never retried.
+describe('handleMessage - failed files are retried', () => {
+  /** SQL whose Blob write fails `failures` times, like a database blip. */
+  function createFlakySql(failures) {
+    const { sql, queries } = createRecordingSql();
+    let left = failures;
+    const flaky = (strings, ...values) => {
+      if (strings.join('?').includes('INSERT INTO "Blob"') && left-- > 0) {
+        return Promise.reject(new Error('connection lost'));
+      }
+      return sql(strings, ...values);
+    };
+    return { sql: flaky, queries };
+  }
+  const storageFor = () => {
+    const storage = createR2Storage('# Hi');
+    storage.client.head = async () => ({
+      customMetadata: { 'publish-id': 'pub-1' },
+    });
+    return storage;
+  };
+  const statusUpdates = (queries) =>
+    queries.filter((q) => q.text.startsWith('UPDATE "PublishFile"'));
+  const deliver = (sql, path, attempts) => {
+    const msg = { ...putMessage(path), attempts };
+    const create = vi.fn();
+    return handleMessage({
+      msg,
+      storage: storageFor(),
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: { DOC_CONVERSION_WORKFLOW: { create } },
+    }).then(() => msg);
+  };
+
+  test.each(['page.md', 'custom.css', 'data.csv'])(
+    '%s: retried without an error status, then succeeds',
+    async (path) => {
+      const { sql, queries } = createFlakySql(1);
+
+      const first = await deliver(sql, path, 1);
+      expect(first.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+      expect(first.ack).not.toHaveBeenCalled();
+      expect(statusUpdates(queries)).toEqual([]);
+
+      const second = await deliver(sql, path, 2);
+      expect(second.ack).toHaveBeenCalled();
+      expect(second.retry).not.toHaveBeenCalled();
+      expect(statusUpdates(queries).at(-1).text).toContain("'success'");
+    },
+  );
+
+  test.each(['page.md', 'custom.css', 'data.csv'])(
+    '%s: after the last try the file is marked as failed',
+    async (path) => {
+      const { sql, queries } = createFlakySql(9);
+      const msg = await deliver(sql, path, 4);
+      expect(msg.retry).not.toHaveBeenCalled();
+      expect(msg.ack).toHaveBeenCalled();
+      expect(statusUpdates(queries)).toHaveLength(1);
+      expect(statusUpdates(queries)[0].text).toContain("status = 'error'");
+    },
+  );
+
+  test('a Word document whose conversion cannot start is retried', async () => {
+    const { sql, queries } = createRecordingSql();
+    const msg = putMessage('report.docx');
+    const create = vi.fn().mockRejectedValue(new Error('workflows down'));
+    await handleMessage({
+      msg,
+      storage: storageFor(),
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: { DOC_CONVERSION_WORKFLOW: { create } },
+    });
+    expect(msg.retry).toHaveBeenCalled();
+    expect(statusUpdates(queries)).toEqual([]);
+  });
+
+  /** Delivers `path`; `storage` and `sql` default to working ones. */
+  const run = async ({ path, attempts = 1, action = 'PutObject', ...over }) => {
+    const { sql, queries } = createRecordingSql();
+    const { typesense, calls } = createTypesenseMock();
+    const msg = { ...putMessage(path), attempts };
+    msg.body.action = action;
+    const storage = over.storage ?? storageFor();
+    await handleMessage({
+      msg,
+      storage,
+      sql: over.sql ?? sql,
+      typesense,
+      env: {},
+    });
+    return { msg, queries, calls };
+  };
+
+  test('the database still down on the last try: no throw, message done', async () => {
+    const down = () => Promise.reject(new Error('connection lost'));
+    const { msg } = await run({ path: 'page.md', attempts: 4, sql: down });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(msg.retry).not.toHaveBeenCalled();
+  });
+
+  test('storage failing on the first look at the file is retried', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => {
+      throw new Error('r2 down');
+    };
+    const { msg } = await run({ path: 'page.md', storage });
+    expect(msg.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+  });
+
+  test('a file deleted before it was read is done, with no row written', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => null;
+    const { msg, queries } = await run({ path: 'page.md', storage });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(queries).toEqual([]);
+  });
+
+  test('data Postgres rejects is an error at once', async () => {
+    const { sql, queries } = createRecordingSql();
+    const rejecting = (strings, ...values) =>
+      strings.join('').includes('INSERT INTO "Blob"')
+        ? Promise.reject(
+            Object.assign(new Error('bad text'), { code: '22021' }),
+          )
+        : sql(strings, ...values);
+    const { msg } = await run({ path: 'page.md', sql: rejecting });
+    expect(msg.retry).not.toHaveBeenCalled();
+    expect(statusUpdates(queries)[0].text).toContain("status = 'error'");
+  });
+
+  test('a retried CSV is added to search even when its row was stored before', async () => {
+    const { sql } = createRecordingSql();
+    const first = await run({ path: 'data.csv' });
+    const sha = first.queries.find((q) =>
+      q.text.startsWith('INSERT INTO "Blob"'),
+    ).values[5];
+    const stored = (strings, ...values) =>
+      strings.join('').includes('SELECT id, sha, metadata')
+        ? [{ id: 'blob-1', sha, metadata: { title: 'data' } }]
+        : sql(strings, ...values);
+    const unchanged = await run({ path: 'data.csv', sql: stored });
+    expect(unchanged.calls.upsert).toBe(0);
+    const retried = await run({ path: 'data.csv', attempts: 2, sql: stored });
+    expect(retried.calls.upsert).toBe(1);
+  });
+
+  test('a retried PDF gets its text extracted again', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'x' });
+    for (const attempts of [1, 1, 2]) {
+      await handleMessage({
+        msg: { ...putMessage('report.pdf'), attempts },
+        storage: storageFor(),
+        sql: createRecordingSql().sql,
+        typesense: createTypesenseMock().typesense,
+        env: { DOC_CONVERSION_WORKFLOW: { create } },
+      });
+    }
+    const [first, again, retry] = create.mock.calls.map(([c]) => c.id);
+    expect(again).toBe(first);
+    expect(retry).not.toBe(first);
+  });
+
+  test('publish: false settles the file before deleting it, and retries a failed delete', async () => {
+    const storage = createR2Storage('---\npublish: false\n---\n# Hi');
+    storage.client.head = async () => ({
+      customMetadata: { 'publish-id': 'pub-1' },
+    });
+    storage.client.delete = async () => {
+      throw new Error('r2 down');
+    };
+    const { msg, queries } = await run({ path: 'page.md', storage });
+    expect(statusUpdates(queries)[0].text).toContain("'success'");
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  test('a delete is retried when the database is unreachable', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => null;
+    const { msg } = await run({
+      path: 'page.md',
+      action: 'DeleteObject',
+      storage,
+      sql: () => Promise.reject(new Error('connection lost')),
+    });
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  test('a late delete keeps a page that was published again', async () => {
+    const { msg, queries } = await run({
+      path: 'page.md',
+      action: 'DeleteObject',
+      attempts: 2,
+    });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(queries).toEqual([]);
+  });
+
+  test('there is one delay per max_retries in the wrangler config', () => {
+    const retries = [...wranglerConfig.matchAll(/max_retries = (\d+)/g)].map(
+      (m) => Number(m[1]),
+    );
+    expect(retries.length).toBeGreaterThan(0);
+    for (const n of retries) expect(n).toBe(RETRY_DELAYS.length);
+  });
 });
