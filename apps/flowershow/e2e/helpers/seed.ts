@@ -34,6 +34,7 @@ import { extractImageDimensions, parseMarkdown } from './processing-utils';
 
 const TEST_SITE_DIR = path.resolve(__dirname, '../fixtures/test-site');
 const LISTINGS_SITE_DIR = path.resolve(__dirname, '../fixtures/listings-demo');
+const STATIC_MDX_SITE_DIR = path.resolve(__dirname, '../fixtures/static-mdx');
 // Pre-converted output for convertible files (e.g. .docx), generated once with
 // the worker's converter. Mirrors the site layout: derived/<path>/index.md plus
 // images. Lives outside test-site so it is not seeded as site content.
@@ -100,6 +101,15 @@ export const LISTINGS_SITE = {
 };
 export const LISTINGS_SITE_SUBDOMAIN = `${LISTINGS_SITE.projectName}-${TEST_USER.username}`;
 export const LISTINGS_SITE_BASE_URL = `http://${LISTINGS_SITE_SUBDOMAIN}.${process.env.NEXT_PUBLIC_SITE_DOMAIN || 'localhost:3000'}`;
+
+// The only seeded site on the list in lib/mdx-static-sites.ts, so every other
+// spec tests what sites off the list get.
+export const STATIC_MDX_SITE = {
+  id: 'e2e-static-mdx-site-id',
+  projectName: 'e2e-static-mdx',
+};
+export const STATIC_MDX_SITE_SUBDOMAIN = `${STATIC_MDX_SITE.projectName}-${TEST_USER.username}`;
+export const STATIC_MDX_SITE_BASE_URL = `http://${STATIC_MDX_SITE_SUBDOMAIN}.${process.env.NEXT_PUBLIC_SITE_DOMAIN || 'localhost:3000'}`;
 
 // Site roles (e2e/specs/site-roles.spec.ts): a Premium site owned by TEST_USER
 // with two admins and an editor. No content is uploaded; only the dashboard
@@ -664,6 +674,7 @@ async function revalidateCache(
     PASSWORD_SITE.id,
     PASSWORD_CUSTOM_DOMAIN_SITE.id,
     LISTINGS_SITE.id,
+    STATIC_MDX_SITE.id,
     MEMBERS_SITE.id,
     MEMBERS_CUSTOM_DOMAIN_SITE.id,
   ],
@@ -827,6 +838,20 @@ export async function seed(): Promise<void> {
     },
   });
 
+  await db.site.upsert({
+    where: { id: STATIC_MDX_SITE.id },
+    create: {
+      id: STATIC_MDX_SITE.id,
+      projectName: STATIC_MDX_SITE.projectName,
+      subdomain: STATIC_MDX_SITE_SUBDOMAIN,
+      userId: TEST_USER.id,
+    },
+    update: {
+      projectName: STATIC_MDX_SITE.projectName,
+      subdomain: STATIC_MDX_SITE_SUBDOMAIN,
+    },
+  });
+
   // 5c. Roles site: owner TEST_USER, two admins and an editor (no content)
   for (const { user } of ROLES_MEMBERS) {
     await db.user
@@ -933,6 +958,9 @@ export async function seed(): Promise<void> {
   await uploadFixturesForSite(LISTINGS_SITE.id, db, s3, {
     dir: LISTINGS_SITE_DIR,
     encodeAppPath: true,
+  });
+  await uploadFixturesForSite(STATIC_MDX_SITE.id, db, s3, {
+    dir: STATIC_MDX_SITE_DIR,
   });
 
   // 7. Seed backlink Link records for backlinks e2e tests

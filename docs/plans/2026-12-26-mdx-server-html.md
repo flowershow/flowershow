@@ -90,7 +90,7 @@ Build the swap design with the reviewer's fixes, behind a per-site switch that s
 
 A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap design was built, off by default.
 
-**The switch** is a list of site ids in `lib/mdx-static-sites.ts`. It holds only the e2e test sites, so merging changes nothing for real sites. To turn a site on or off, edit the list and deploy. It covers `.md` pages rendered as MDX too.
+**The switch** is a list of site ids in `lib/mdx-static-sites.ts`. It holds only one e2e test site, so merging changes nothing for real sites. To turn a site on or off, edit the list and deploy. It covers `.md` pages rendered as MDX too.
 
 | Problem from the review | Answer |
 | --- | --- |
@@ -105,4 +105,4 @@ A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap desi
 
 **Before listing a site with a lot of maths:** a formula is many nested elements, so a page with more than about 70 may get no static version.
 
-**What a reader of a listed site can notice:** text appears at once instead of after loading. Charts and custom styles then appear and can move the text. A text selection made before that moment is lost.
+**What a reader of a listed site can notice:** text appears at once instead of after loading. Charts and custom styles then appear and can move the text. A text selection made before that moment is lost, and a click just then can miss. Two existing e2e tests hit this when the switch was on for their site, because they act right after the page loads. Look at it on flowershow.app before listing anyone else.

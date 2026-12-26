@@ -1,7 +1,6 @@
 import { expect, test } from '../helpers/fixtures';
 
-// lib/mdx-static-sites.ts switches this on for the e2e test sites. The other
-// seeded sites, such as listings, cover MDX pages without it.
+// Runs on its own site, the only one lib/mdx-static-sites.ts switches on.
 test('an MDX page has its text in the HTML, and the browser takes over', async ({
   page,
   basePath,

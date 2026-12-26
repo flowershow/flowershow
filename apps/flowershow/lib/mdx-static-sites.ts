@@ -4,9 +4,8 @@
  * To switch one on or off, edit this list.
  */
 const STATIC_MDX_SITES = new Set([
-  // The e2e test sites. Real sites have generated ids.
-  'e2e-test-site-id',
-  'e2e-premium-site-id',
+  // An e2e test site. Real sites have generated ids.
+  'e2e-static-mdx-site-id',
 ]);
 
 export const hasStaticMdx = (siteId: string) => STATIC_MDX_SITES.has(siteId);
