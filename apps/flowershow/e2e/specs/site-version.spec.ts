@@ -24,6 +24,11 @@ test.describe('site version', () => {
   const versionOf = async (siteId: string) =>
     (await db.siteVersion.findUnique({ where: { siteId } }))?.version;
 
+  /** A write to a site that is being deleted is refused; the worker retries. */
+  const ignoreBeingDeleted = (error: unknown) => {
+    if (!/site is being deleted/.test(String(error))) throw error;
+  };
+
   test.afterAll(async () => {
     await db.user.deleteMany({ where: { id: { in: ids } } });
   });
@@ -203,10 +208,12 @@ test.describe('site version', () => {
       const publishers = [0, 1, 2, 3].map(async (n) => {
         for (let sha = 1; !stop; sha++) {
           const path = 'abcd'[(sha + n) % 4]!;
-          await db.blob.updateMany({
-            where: { siteId, path },
-            data: { sha: `${n}-${sha}` },
-          });
+          await db.blob
+            .updateMany({
+              where: { siteId, path },
+              data: { sha: `${n}-${sha}` },
+            })
+            .catch(ignoreBeingDeleted);
         }
       });
       await new Promise((done) => setTimeout(done, 50));
@@ -220,6 +227,48 @@ test.describe('site version', () => {
       await Promise.all(publishers);
       expect(await versionOf(siteId)).toBeUndefined();
     }
+  });
+
+  // Such a write must fail. If it left the version alone instead, the new
+  // content would be served under the old version once the delete is undone.
+  test('a write during a delete that is rolled back never keeps the version', async () => {
+    const { siteId } = await createSite(`version-k-${Date.now()}`);
+    const file = { siteId, size: 1, sha: 'x', extension: 'md' };
+    const a = await db.blob.create({ data: { ...file, path: 'a.md' } });
+    const b = await db.blob.create({ data: { ...file, path: 'b.md' } });
+    const before = await versionOf(siteId);
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    let refused = false;
+    const [, deletion] = await Promise.all([
+      // Holds up the delete at its first file until it gives up
+      db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Blob" WHERE id = ${a.id} FOR UPDATE`;
+        await wait(1500);
+      }),
+      wait(100)
+        .then(() =>
+          db.$transaction([
+            db.$executeRaw`SET LOCAL lock_timeout = '800ms'`,
+            db.site.delete({ where: { id: siteId } }),
+          ]),
+        )
+        .then(
+          () => 'deleted',
+          () => 'rolled back',
+        ),
+      wait(400).then(() =>
+        db.blob
+          .update({ where: { id: b.id }, data: { sha: 'y' } })
+          .catch((error) => {
+            ignoreBeingDeleted(error);
+            refused = true;
+          }),
+      ),
+    ]);
+    expect(deletion).toBe('rolled back');
+    const { sha } = await db.blob.findUniqueOrThrow({ where: { id: b.id } });
+    if (refused) expect(sha).toBe('x');
+    else expect(await versionOf(siteId)).not.toBe(before);
   });
 
   // Skipping a version that another writer holds would break this: pages made

@@ -1,4 +1,4 @@
-const ATTEMPTS = 6;
+const ATTEMPTS = 8;
 const PAUSE_MS = 200;
 
 /** Prisma's "record to delete does not exist". */

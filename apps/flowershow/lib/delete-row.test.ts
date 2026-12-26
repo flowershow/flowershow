@@ -36,6 +36,6 @@ describe('deleteRow', () => {
     const done = expect(deleteRow(remove)).rejects.toThrow('deadlock');
     await vi.runAllTimersAsync();
     await done;
-    expect(remove).toHaveBeenCalledTimes(6);
+    expect(remove).toHaveBeenCalledTimes(8);
   });
 });
