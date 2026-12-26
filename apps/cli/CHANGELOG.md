@@ -5,6 +5,8 @@
 - New `fl create --from-github owner/repo`: create a site that syncs from a GitHub repository, with `--branch`, `--root-dir` and `--name`. If the Flowershow GitHub App can't read the repository yet, the error gives the link a person has to open; then run the command again. Running it for an existing site starts a new sync.
 - New `fl domain set <domain>`, `fl domain status` and `fl domain remove`: manage a site's custom domain without the dashboard. `set` and `status` print the exact DNS records to add and whether the domain is working yet. The site must be on Premium, and only its owner can change the domain.
 - All of these take `--json`: one object on stdout with `ok`, and on failure `error` (the message), `code` (a stable code such as `premium_required` or `domain_in_use`) and any link a person has to open, such as `upgradeUrl` or `installUrl`.
+- `fl` no longer exits 0 while files are still being processed. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. A normal publish still finishes within seconds. Scripts with their own time limit: allow for the longer wait.
+- `fl` lists files the server couldn't delete and exits non-zero, instead of saying "Already in sync".
 
 ## 2.12.0
 

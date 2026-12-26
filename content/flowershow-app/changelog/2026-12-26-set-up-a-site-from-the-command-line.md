@@ -28,3 +28,4 @@ You need `fl` 2.13.0 or later. More: [[publish-github-repo|Publishing a GitHub r
 - A domain that another site already uses now gets a clear message, and its `www` version counts as in use too.
 - Changing which repositories the Flowershow GitHub App can read no longer stops your other sites from syncing.
 - Domains typed with capital letters now work.
+- `fl` waits until your files are really published. If a file fails, can't be deleted or isn't confirmed in time, it says which and exits with an error, instead of reporting success.
