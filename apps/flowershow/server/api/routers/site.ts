@@ -37,7 +37,6 @@ import { buildSiteTree } from '@/lib/build-site-tree';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
 import {
   type ContentType,
-  deleteProject,
   fetchDerivedMarkdown,
   fetchFile,
   generatePresignedUploadUrl,
@@ -429,23 +428,28 @@ export const siteRouter = createTRPCRouter({
         }
       } else if (key === 'rootDir') {
         const newRoot = toNullIfEmpty(value);
-
+        const { ghBranch, installationRepository } = site;
+        if (!repoFullName || !ghBranch || !installationRepository) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message:
+              "This site isn't connected to GitHub right now, so its root directory can't change. Connect it first.",
+          });
+        }
+        // The sync replaces the old folder's files with the new one's. Save only
+        // once it has started: if it can't, nothing changes.
+        await triggerGitHubSyncWorkflow({
+          siteId: id,
+          ghRepository: repoFullName,
+          ghBranch,
+          rootDir: newRoot,
+          githubInstallationId:
+            installationRepository.installation.installationId.toString(),
+        });
         await ctx.db.site.update({
           where: { id },
           data: { rootDir: newRoot },
         });
-        await deleteProject(id).catch(() => {}); // TODO handle it in a better way
-        if (repoFullName && site.ghBranch) {
-          await triggerGitHubSyncWorkflow({
-            siteId: id,
-            ghRepository: repoFullName,
-            ghBranch: site.ghBranch,
-            rootDir: newRoot,
-            githubInstallationId:
-              site.installationRepository?.installation?.installationId?.toString() ??
-              undefined,
-          });
-        }
       } else {
         const converted = parseIfBoolString(value);
         await ctx.db.site.update({
