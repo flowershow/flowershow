@@ -36,7 +36,7 @@ content in your-page-title.md
 
 **Resulting page title:** "your-page-title"
 
-Your home page is the exception: if it has no title or heading and its file is called `README` or `index`, the browser tab and link previews show your site's name, and the page shows no heading.
+Your home page is the exception: a title that is only `README` or `index` says nothing to visitors, so your site's name is shown instead. Add a title or a `# Heading` to choose your own.
 
 > [!hint]
 > With the filename fallback, you can use descriptive filenames like `Complete Guide to Markdown Syntax.md` — the page title will be "Complete Guide to Markdown Syntax" and the URL path will be `/Complete+Guide+to+Markdown+Syntax`.
@@ -47,7 +47,7 @@ Flowershow uses the following precedence order for page titles (highest to lowes
 
 1. **Frontmatter `title` field** (highest precedence)
 2. **First level 1 heading** (`# Heading`)
-3. **Filename** (fallback)
+3. **Filename** (fallback; your site's name on a home page called `README` or `index`)
 
 ## SEO
 

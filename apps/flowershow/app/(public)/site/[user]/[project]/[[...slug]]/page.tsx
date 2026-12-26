@@ -271,7 +271,7 @@ export async function generateMetadata(props: {
     ? `#${tagFromHref(decodedSlug.slice('/tags/'.length))}`
     : undefined;
   const title = buildPageTitle(
-    displayTitle(metadata, decodedSlug) ??
+    displayTitle(metadata, decodedSlug, siteName) ??
       (isChangelogFallback
         ? 'Changelog'
         : isTagIndexRoute
@@ -668,7 +668,11 @@ async function renderSitePage(
         });
 
   const metadata = blob.metadata as PageMetadata | null; // TODO types
-  const pageTitle = displayTitle(metadata, decodedSlug);
+  const pageTitle = displayTitle(
+    metadata,
+    decodedSlug,
+    resolveSiteName(siteConfig, site.projectName),
+  );
 
   // A CHANGELOG.md with no version headings is just a normal page
   if (changelog?.kind === 'file' && !hasVersionSections(pageContent ?? '')) {
