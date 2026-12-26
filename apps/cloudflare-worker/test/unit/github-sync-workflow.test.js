@@ -338,6 +338,7 @@ async function runSync({
   resetAtStep,
   finalizerExists = false,
   fetchConfig = async () => ({}),
+  rootDir = '',
 }) {
   vi.resetModules();
   const bucket = createFakeBucket(bucketKeys);
@@ -408,7 +409,7 @@ async function runSync({
       siteId: 'site1',
       ghRepository: 'org/repo',
       ghBranch: 'design-system-site',
-      rootDir: '',
+      rootDir,
       githubInstallationId: '1',
     },
   };
@@ -496,6 +497,20 @@ describe('GitHubSyncWorkflow', () => {
     await run;
 
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
+  });
+
+  it('reads config.json from the root directory', async () => {
+    const fetchConfig = vi.fn(async () => ({}));
+    const tree = makeTree([makeItem('site/page.md', 's1')]);
+    const { run } = await runSync({ tree, fetchConfig, rootDir: '/site/' });
+    await run;
+
+    expect(fetchConfig).toHaveBeenCalledWith(
+      'org/repo',
+      tree,
+      'site/config.json',
+      'token',
+    );
   });
 
   it('changes no files when the config.json request fails', async () => {
@@ -607,6 +622,19 @@ describe('GitHubSyncWorkflow', () => {
     expect(finalizer).toHaveBeenCalledOnce();
   });
 
+  it('stops with the same error after a runtime reset while recording it', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([makeItem('page.md', 'sha1')]),
+      fetchConfig: async () => {
+        throw new InvalidSiteConfigError('config.json is not valid');
+      },
+      resetAtStep: 'record-config-error',
+    });
+
+    await expect(run).rejects.toThrow('config.json is not valid');
+    expect(bucket.objects.size).toBe(0);
+  });
+
   // A reset after create() but before the step result is stored runs
   // start-publish-finalizer again, and the finalizer then exists already.
   it('carries on when the finalizer was already started by an earlier attempt', async () => {
@@ -692,6 +720,14 @@ describe('fetchGitHubConfig', () => {
     const fetchMock = respond(200, '\uFEFF{"contentExclude":["/privé"]}');
     expect(await read()).toEqual({ contentExclude: ['/privé'] });
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/git\/blobs\/sha1$/);
+  });
+
+  it('rejects a file that is not UTF-8', async () => {
+    respond(
+      200,
+      Uint8Array.from('{"contentExclude":["/privé"]}', (c) => c.charCodeAt(0)),
+    );
+    await expect(read()).rejects.toThrow(InvalidSiteConfigError);
   });
 
   it('treats an empty file and null lists as unset', async () => {

@@ -14,7 +14,7 @@ description: Reference for all available options in the config.json site configu
 
 Place `config.json` in the root of your published content folder. For most users that means the root of the repository. If you publish only a subfolder of your vault or repo, place the file inside that subfolder.
 
-If your site syncs from GitHub and `config.json` isn't valid JSON, or `contentInclude` or `contentExclude` isn't a list of paths, the sync stops and your publish history shows what to fix. Your site's files stay as they are until you fix the file and push again.
+If your site syncs from GitHub and `config.json` isn't valid JSON (saved as UTF-8), or `contentInclude` or `contentExclude` isn't a list of paths, the sync stops and your publish history shows what to fix. That sync changes no files; fix the file and push again.
 
 ## Options
 

@@ -57,16 +57,17 @@ export async function fetchGitHubConfig(
   );
   if (!item) return {};
   const stream = await fetchGitHubFileStream(ghRepository, item.sha, token);
-  // trim() also drops a leading byte order mark, which JSON.parse rejects.
-  const text = (await new Response(stream).text()).trim();
-  if (!text) return {};
+  const bytes = await new Response(stream).arrayBuffer();
 
   let config;
   try {
+    // `fatal`: replaced characters would leave paths that match no file.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!text.trim()) return {};
     config = JSON.parse(text);
   } catch {
     throw new InvalidSiteConfigError(
-      'config.json is not valid JSON, so nothing was published. Fix it and push again.',
+      'config.json is not valid UTF-8 JSON, so nothing was published. Fix it and push again.',
     );
   }
   if (typeof config !== 'object' || config === null || Array.isArray(config)) {
