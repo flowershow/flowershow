@@ -81,6 +81,7 @@ import {
 } from '@/lib/changelog';
 import { filePageYieldsTo } from '@/lib/file-page';
 import { resolveContentLink } from '@/lib/resolve-link';
+import { startedPublishing } from '@/lib/new-account';
 import PostHogClient from '@/lib/server-posthog';
 import {
   deepMerge,
@@ -333,6 +334,7 @@ export const siteRouter = createTRPCRouter({
       await posthog.shutdown();
 
       await reconcileAfterSiteChange(ctx.session.user.id, created.id);
+      await startedPublishing(ctx.session.user.id);
 
       const fresh = await ctx.db.site.findUnique({
         where: { id: created.id },
