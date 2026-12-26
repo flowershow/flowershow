@@ -16,6 +16,7 @@ import {
   safeExtractDescription,
   syncTags,
 } from '../../src/queue-consumer.js';
+import { isDraft } from '@flowershow/core';
 import { computeGitBlobSha } from '../../src/github.js';
 import wranglerConfig from '../../wrangler.flowershow.toml?raw';
 
@@ -910,6 +911,99 @@ test('parseMarkdown with invalid frontmatter still honours publish: false and dr
   });
   expect(draft.shouldPublish).toBe(true);
   expect(draft.metadata.draft).toBe(true);
+});
+
+// Each spelling must mean the same with and without another broken line.
+const BROKEN = 'title: foo: bar';
+const flagsOf = async (markdown) => {
+  const { metadata, shouldPublish, frontmatterError } = await parseMarkdown({
+    markdown,
+    path: 'page.md',
+  });
+  return {
+    publish: shouldPublish,
+    draft: isDraft(metadata),
+    broken: frontmatterError !== null,
+  };
+};
+
+test.each([
+  ['publish: false', false, false],
+  ['publish: False', false, false],
+  ['publish: FALSE', false, false],
+  ['publish: false # wip', false, false],
+  ['publish:   false  ', false, false],
+  ['publish : false', false, false],
+  ['publish:\tfalse', false, false],
+  ['"publish": false', false, false],
+  ["'publish': false", false, false],
+  ['publish: !!bool false', false, false],
+  ['publish:\n  false', false, false],
+  ['draft: true', true, true],
+  ['draft: True', true, true],
+  ['draft: TRUE # later', true, true],
+  ['draft: "true"', true, true],
+  ["'draft': 'True'", true, true],
+  // Not markers in valid YAML either
+  ['publish: "false"', true, false],
+  ['publish: no', true, false],
+  ['publish: true', true, false],
+  ['publish: fAlse', true, false],
+  ['publish: false alarm', true, false],
+  ['Publish: false', true, false],
+  ['draft: false', true, false],
+  ['draft: yes', true, false],
+  ['draft: true story', true, false],
+  ['meta:\n  publish: false\n  draft: true', true, false],
+  ['note: |\n  publish: false\n  draft: true', true, false],
+  ['# publish: false', true, false],
+])(
+  'parseMarkdown reads %j the same when another line is broken',
+  async (lines, publish, draft) => {
+    const valid = `---\ntitle: x\n${lines}\n---\n# Hi`;
+    expect(await flagsOf(valid)).toEqual({ publish, draft, broken: false });
+    const expected = { publish, draft, broken: true };
+    expect(await flagsOf(`---\n${BROKEN}\n${lines}\n---\n# Hi`)).toEqual(
+      expected,
+    );
+    expect(await flagsOf(`---\n${lines}\n${BROKEN}\n---\n# Hi`)).toEqual(
+      expected,
+    );
+    const crlf = `---\n${BROKEN}\n${lines}\n---\n# Hi`.replaceAll('\n', '\r\n');
+    expect(await flagsOf(crlf)).toEqual(expected);
+  },
+);
+
+test.each([
+  ['indented block', '---\n  title: a: b\n  publish: False\n---\n# Hi'],
+  ['wrong indentation', '---\n  title: a\npublish: false\n---\n# Hi'],
+  ['line after it wrongly indented', '---\npublish: false\n\tdesc: y\n---\n# Hi'],
+  ['stray line under it', '---\npublish: false\n  stray\ntitle: a: b\n---\n# Hi'],
+  ['given twice', '---\npublish: false\npublish: false\n---\n# Hi'],
+  ['long closing line', '---\ntitle: a: b\npublish: False\n----\n# Hi'],
+  ['never closed', '---\ntitle: My page\npublish: false\n\n# Hi\n\nText.'],
+  ['never closed, after a list', '---\ntags:\n- a\npublish: False\n# Hi\n\nText.'],
+])('parseMarkdown honours publish in a broken block (%s)', async (_, markdown) => {
+  expect(await flagsOf(markdown)).toEqual({
+    publish: false,
+    draft: false,
+    broken: true,
+  });
+});
+
+const BODY = 'Set this:\n\ndraft: true\npublish: false\n\n```yaml\ndraft: true\npublish: false\n```\n';
+test.each([
+  ['broken block', `---\n${BROKEN}\n---\n# Hi\n\n${BODY}`],
+  ['never closed', `---\n${BROKEN}\n\n# Hi\n\n${BODY}`],
+  ['never closed, no blank line', `---\n${BROKEN}\n# Hi\ndraft: true\npublish: false\n`],
+  ['never closed, text first', '---\nSome text\ndraft: true\npublish: false\n\n# Hi: a: b'],
+  ['starts with a line across the page', `---\n\n${BODY}`],
+])('parseMarkdown ignores publish and draft in the body (%s)', async (_, markdown) => {
+  expect(await flagsOf(markdown)).toEqual({
+    publish: true,
+    draft: false,
+    broken: true,
+  });
 });
 
 test('parseMarkdown with valid frontmatter has no frontmatterError', async () => {

@@ -584,12 +584,61 @@ const FRONTMATTER_BLOCK =
   /^\uFEFF?---[^\n]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 
 /**
+ * The lines of a frontmatter block YAML can't parse: up to the closing `---`,
+ * as gray-matter reads it. A block that is never closed runs into the body, so
+ * only the unbroken run of `key:` lines right under the opening `---` counts.
+ */
+function brokenBlockLines(markdown) {
+  const lines = markdown.replace(/^\uFEFF/, '').split(/\r?\n/).slice(1);
+  const close = lines.findIndex((line) => line.startsWith('---'));
+  if (close !== -1) return lines.slice(0, close);
+  const body = lines.findIndex(
+    (line) => !/^(?:\s+\S|- |["']?[\w-]+["']?\s*:(?:\s|$))/.test(line),
+  );
+  return body === -1 ? lines : lines.slice(0, body);
+}
+
+/**
+ * `publish` and `draft` from a frontmatter block YAML can't parse. Each
+ * top-level entry is parsed on its own, so its value means exactly what it
+ * would if the rest of the block were valid.
+ */
+function readFlags(markdown) {
+  const parse = (yaml) => {
+    try {
+      return matter(`---\n${yaml}\n---`, {}).data;
+    } catch {
+      return null;
+    }
+  };
+  const lines = brokenBlockLines(markdown);
+  const indentOf = (line) => line.match(/^\s*/)[0];
+  const first = lines.find((line) => /^\s*[^\s#]/.test(line)) ?? '';
+  const isTopLevel = (line) =>
+    /^\S/.test(line) || (line.trim() && indentOf(line) === indentOf(first));
+
+  const flags = {};
+  for (const [i, line] of lines.entries()) {
+    if (!isTopLevel(line)) continue;
+    if (!/^\s*(["']?)(?:publish|draft)\1\s*:/.test(line)) continue;
+    const next = lines.findIndex((l, j) => j > i && isTopLevel(l));
+    const entry = lines.slice(i, next === -1 ? undefined : next).join('\n');
+    // The value can be on the next line, or the mistake can be there: then
+    // the line itself counts.
+    for (const data of [parse(entry), parse(line)]) {
+      if (data?.publish === false) flags.publish = false;
+      if (isDraft(data)) flags.draft = true;
+    }
+  }
+  return flags;
+}
+
+/**
  * Split frontmatter from body. Invalid YAML must not drop the page
  * (flowershow-hi1): fall back to empty frontmatter and the body without the
  * block, and return the YAML error (first line, with its line:column) as
- * `frontmatterError` for the caller to report. `publish: false` and
- * `draft: true` lines are still honoured, so a broken block never makes a
- * hidden page public.
+ * `frontmatterError` for the caller to report. `publish` and `draft` are still
+ * read (readFlags).
  */
 export function splitFrontmatter(markdown) {
   try {
@@ -598,15 +647,8 @@ export function splitFrontmatter(markdown) {
   } catch (error) {
     const reason = String(error?.message ?? error).split('\n')[0];
     const block = markdown.match(FRONTMATTER_BLOCK)?.[0] ?? '';
-    const frontmatter = {};
-    if (/^publish[ \t]*:[ \t]*false[ \t]*$/m.test(block)) {
-      frontmatter.publish = false;
-    }
-    if (/^draft[ \t]*:[ \t]*true[ \t]*$/m.test(block)) {
-      frontmatter.draft = true;
-    }
     return {
-      frontmatter,
+      frontmatter: readFlags(markdown),
       body: markdown.slice(block.length),
       frontmatterError: `Invalid YAML frontmatter, so the page was published without it: ${reason}`,
     };
