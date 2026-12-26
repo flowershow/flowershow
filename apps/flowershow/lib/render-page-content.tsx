@@ -12,6 +12,8 @@ import {
   protectWikiLinkAliases,
 } from '@/lib/markdown';
 import { rendersAsMdx } from '@/lib/listing/route';
+import { rehypeStaticCopy, renderStaticMdx } from '@/lib/mdx-static';
+import { hasStaticMdx } from '@/lib/mdx-static-sites';
 import { preprocessMdxForgiving } from '@/lib/preprocess-mdx';
 import { processCanvas } from '@/lib/process-canvas';
 import type { RemarkChangelogOptions } from '@/lib/remark-changelog';
@@ -154,6 +156,16 @@ export async function renderPageContent({
           listing,
         }) as any;
 
+        let staticTree: unknown = null;
+        if (hasStaticMdx(site.id)) {
+          // Last, so it sees what the other plugins made of the page
+          mdxOptions.mdxOptions.rehypePlugins.push(
+            rehypeStaticCopy((tree) => {
+              staticTree = tree;
+            }),
+          );
+        }
+
         const mdxSource = await serialize<PageMetadata>({
           source: protectNonMathDollars(protectWikiLinkAliases(content ?? '')),
           options: mdxOptions,
@@ -171,8 +183,16 @@ export async function renderPageContent({
             />
           );
         } else {
+          let fallback: React.JSX.Element | undefined;
+          try {
+            if (staticTree)
+              fallback = renderStaticMdx(staticTree, imageDimensions);
+          } catch {
+            // No static version: the page appears when the browser renders it.
+          }
           compiledContent = (
             <MDXClient
+              fallback={fallback}
               mdxSource={mdxSource}
               blob={blob}
               site={site}

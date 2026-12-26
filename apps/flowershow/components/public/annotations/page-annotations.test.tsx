@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -24,6 +25,7 @@ import PageAnnotations, {
   placeAddButton,
   SHEET_QUERY,
 } from './page-annotations';
+import { CONTENT_SWAP_EVENT } from '../mdx-client';
 
 const annotation = (over: Record<string, unknown> = {}) => ({
   id: 'a1',
@@ -751,6 +753,32 @@ describe('PageAnnotations', () => {
     );
     delete (document as unknown as { caretPositionFromPoint?: unknown })
       .caretPositionFromPoint;
+  });
+
+  it('highlights the new elements when the content is swapped for the same text', async () => {
+    const highlights = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal('CSS', { highlights });
+    vi.stubGlobal(
+      'Highlight',
+      class {
+        ranges: Range[];
+        constructor(...ranges: Range[]) {
+          this.ranges = ranges;
+        }
+      },
+    );
+    const root = mountContent();
+    apiFetch.mockReturnValueOnce(jsonResponse({ annotations: [annotation()] }));
+    renderOverlay();
+    await screen.findByText('1 comment');
+
+    root.innerHTML = `${root.innerHTML}`;
+    act(() => {
+      document.dispatchEvent(new Event(CONTENT_SWAP_EVENT));
+    });
+    const [range] = highlights.get('fs-annotation')!.ranges;
+    expect(root.contains(range!.startContainer)).toBe(true);
+    expect(range!.toString()).toBe('brown fox');
   });
 
   it('anchors highlights before the comments show, so an immediate click on one works', async () => {
