@@ -1,5 +1,7 @@
 # MDX pages: put the content in the HTML (flowershow-mds5)
 
+**Status: stopped before building, waiting for a decision.** See "Plan review and recommendation" at the end.
+
 **Problem.** An MDX page's HTML has navbar and footer but no body. The body appears only after JavaScript runs, so AI agents and search engines without JavaScript see a blank page. This affects `.mdx` files, and `.md` files on sites or pages with `syntaxMode: mdx`. Ordinary `.md` pages (the default) are fine.
 
 **Done when** `curl` of a published MDX page returns its headings and text, pages with charts and Bases look and work as today, and no code from the page runs on our servers.
@@ -61,3 +63,25 @@ Prototype on our own pages:
 ## Conflicts
 
 `#1646` adds an image caption plugin to the MDX plugin list in `lib/markdown.ts`; `#1642` changes the page and post headers. This plan adds the new plugin from `render-page-content.tsx`, so it doesn't edit either area.
+
+## Plan review and recommendation (Fable, 26 December 2026)
+
+Verdict: build with changes. No page content can run on the server. But the swap design above needs more than it says:
+
+- **Hydration errors on common MDX** such as `<table><tr>` or a `<div>` in a paragraph. The tree must go through an HTML parser first, and the fallback needs its own Suspense boundary.
+- **Special attributes** (`ref`, `key`, `dangerouslySetInnerHTML`) can break the whole page or put raw HTML in it. They need a strict allowlist, and tag names a strict pattern.
+- **Annotations** lose their highlights when the content is swapped.
+- **Reach:** a site whose stored settings lack `syntaxMode` renders every `.md` page as MDX (`lib/listing/route.ts`). How many there are is unknown and needs a read-only count in production.
+- **Limits and a kill switch** are needed, with our own site first.
+
+Every MDX page would change for every reader, so this is too risky to build without a decision.
+
+### Smaller option: `<noscript>`
+
+Put the static HTML in a `<noscript>` tag next to today's renderer. Browsers with JavaScript ignore it, so there is no swap, no hydration, and no effect on annotations, scripts or layout. It still needs the tree walk, the attribute and tag allowlists, and the size limit. It gives readers no earlier text.
+
+**Tested, and it doesn't work well enough.** On a test page whose content was only in `<noscript>`, Claude Code's page reader found nothing, and neither did Readability, a common article extractor. Turndown, an HTML to Markdown converter, did read it.
+
+### Recommendation
+
+Build the swap design with the reviewer's fixes, behind a per-site switch that starts with flowershow.app only. First count, read-only, the sites that render MDX. Until then, `.md` is the format to recommend for pages that agents and search engines should read.
