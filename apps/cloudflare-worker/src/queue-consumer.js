@@ -210,7 +210,7 @@ const REVALIDATE_TIMEOUT_MS = 3000;
  * Purge the app's cached site data as soon as the last file of a publish has
  * been processed, instead of waiting for the PublishFinalizerWorkflow's next
  * 10s poll. The app caches successful tRPC lookups (nav, wiki-links, index,
- * page blobs) for 60s under the site-id tag, so after an overwrite they can
+ * page blobs) under the site-id tag, so after an overwrite they can
  * stay stale for several seconds after `fl` reports success.
  *
  * Never throws (including on timeout), so a revalidate failure never causes a
