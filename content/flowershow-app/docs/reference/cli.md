@@ -243,7 +243,7 @@ Older `fl` versions show the same explanation but have no flag to publish anyway
 
 ## Exit codes
 
-Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors), so you can rely on it in scripts, CI and AI agents.
+Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors, files that fail to process or aren't confirmed as published), so you can rely on it in scripts, CI and AI agents.
 
 ### `fl sync` (deprecated)
 
