@@ -540,7 +540,7 @@ test("syncTags - locks the site's row before touching any tag", async () => {
   expect(text).toContain('SELECT id FROM "Site" WHERE id = ? FOR KEY SHARE');
   // Both writes read `site`, which is what makes Postgres take the lock first.
   const [, stale, insert] = text.split(/DELETE FROM "Tag"|INSERT INTO "Tag"/);
-  expect(stale).toContain('(SELECT id FROM site)');
+  expect(stale).toContain('EXISTS (SELECT FROM site)');
   expect(insert).toContain('(SELECT id FROM site)');
 });
 

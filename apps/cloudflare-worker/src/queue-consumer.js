@@ -822,11 +822,11 @@ export async function syncTags(sql, siteId, blobId, tags) {
         AS t(id text, tag text, identity text, source text)
     ), stale AS (
       DELETE FROM "Tag"
-      WHERE site_id = (SELECT id FROM site)
+      WHERE EXISTS (SELECT FROM site)
         AND blob_id = ${blobId} AND identity NOT IN (SELECT identity FROM wanted)
     )
     INSERT INTO "Tag" (id, site_id, blob_id, tag, identity, source)
-    -- A site that is gone fails the foreign key, as before
+    -- With the site gone, new tags still fail the foreign key
     SELECT id, COALESCE((SELECT id FROM site), ${siteId}), ${blobId}, tag, identity, source::"TagSource" FROM wanted
     ORDER BY identity
     ON CONFLICT (blob_id, identity)
