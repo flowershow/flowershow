@@ -372,7 +372,9 @@ export function getComputedProperty(
     throw new Error(`Formula not found: ${name}`);
   }
   // Get formula expression
-  const expression = formulas[formulaName];
+  const expression = Object.hasOwn(formulas, formulaName)
+    ? formulas[formulaName]
+    : undefined;
   if (!expression) {
     throw new Error(`Formula not found: ${name}`);
   }
@@ -1060,7 +1062,23 @@ function getFileProperty(row: any, property: string, rootDir?: string): any {
 }
 
 /**
- * Resolves member access on objects, handling special cases for dates and other types
+ * The `file` and `formula` objects, which compute each property on read. Their
+ * getters answer only for known names, so any name is safe to read from them.
+ */
+const lazyObjects = new WeakSet<object>();
+
+function lazyObject(get: (property: string) => unknown): object {
+  const obj = new Proxy({}, { get: (_target, prop) => get(String(prop)) });
+  lazyObjects.add(obj);
+  return obj;
+}
+
+/**
+ * Resolves member access on objects, handling special cases for dates and other types.
+ *
+ * Expressions come from page authors and run on our server, so this must only
+ * return the helpers listed here or the object's own data. An inherited member
+ * such as `constructor` leads to `Function`, which runs arbitrary code.
  */
 function resolveMemberAccess(obj: any, property: string): any {
   // Handle date properties and methods
@@ -1322,8 +1340,11 @@ function resolveMemberAccess(obj: any, property: string): any {
     return () => obj.toString();
   }
 
-  // Default property access
-  return obj?.[property];
+  // Own data only, never inherited members (see above)
+  if (obj === null || obj === undefined) return undefined;
+  return lazyObjects.has(obj) || Object.hasOwn(obj, property)
+    ? obj[property]
+    : undefined;
 }
 
 /**
@@ -1343,21 +1364,22 @@ function evalExpr(
 
     case 'Identifier':
       if (node.name === 'file') {
-        return new Proxy({} as any, {
-          get: (_target, prop: string) => getFileProperty(row, prop, rootDir),
-        });
+        return lazyObject((prop) => getFileProperty(row, prop, rootDir));
       }
       if (node.name === 'formula') {
-        return new Proxy({} as any, {
-          get: (_target, formulaName: string) =>
-            getComputedProperty(row, formulaName, formulas, rootDir),
-        });
+        return lazyObject((formulaName) =>
+          getComputedProperty(row, formulaName, formulas, rootDir),
+        );
       }
       if (node.name === 'note') {
         return row.metadata as PageMetadata;
       }
-      if (node.name in GLOBAL_FUNCTIONS) return GLOBAL_FUNCTIONS[node.name];
-      return (row.metadata as PageMetadata)[node.name];
+      if (Object.hasOwn(GLOBAL_FUNCTIONS, node.name)) {
+        return GLOBAL_FUNCTIONS[node.name];
+      }
+      return Object.hasOwn(row.metadata, node.name)
+        ? row.metadata[node.name]
+        : undefined;
 
     case 'MemberExpression': {
       const obj = evalExpr(node.object, row, rootDir, formulas);

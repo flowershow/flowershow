@@ -1,5 +1,5 @@
 import type { Blob, Prisma } from '@prisma/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildFilterStrategy,
   getComputedProperty,
@@ -1603,6 +1603,65 @@ const mkBlob = (
   outgoingLinks: [],
   incomingLinks: [],
   ...extra,
+});
+
+describe('expressions cannot reach the JavaScript runtime', () => {
+  const row = {
+    path: 'a.md',
+    appPath: '/a',
+    metadata: { title: 'A', nested: { a: 1 } },
+  };
+  const escapes = [
+    'today().constructor.constructor',
+    'today().__proto__.constructor.constructor',
+    'today().toString.constructor',
+    'today.constructor',
+    'constructor.constructor',
+    '"a".constructor.constructor',
+    '(5).constructor.constructor',
+    'list(1).constructor.constructor',
+    'list(1)[constructor][constructor]',
+    'title.constructor.constructor',
+    'nested.constructor.constructor',
+    'note.constructor.constructor',
+    'file.constructor.constructor',
+    'file.hasTag.constructor',
+    'formula.constructor.constructor',
+    'if(true, file).constructor.constructor',
+  ];
+  const payload = '("globalThis.__basesRan = true; return true")()';
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, '__basesRan');
+  });
+
+  it.each(escapes)('formula: %s', (escape) => {
+    const formulas = { x: escape + payload };
+    expect(() => getComputedProperty(row, 'x', formulas)).toThrow();
+    expect(globalThis).not.toHaveProperty('__basesRan');
+  });
+
+  it.each(escapes)('filter: %s', (escape) => {
+    const { postFilter } = buildFilterStrategy(escape + payload);
+    expect(postFilter!(row)).toBe(false);
+    expect(globalThis).not.toHaveProperty('__basesRan');
+  });
+
+  it('still reads frontmatter fields that share a built-in name', () => {
+    const named = {
+      ...row,
+      metadata: { constructor: 'Acme', nested: { constructor: 'Inc' } },
+    };
+    const formulas = {
+      x: 'constructor + " " + note.constructor + " " + nested.constructor',
+    };
+    expect(getComputedProperty(named, 'x', formulas)).toBe('Acme Acme Inc');
+  });
+
+  it('still reads file properties through if()', () => {
+    const formulas = { x: 'if(true, file).name' };
+    expect(getComputedProperty(row, 'x', formulas)).toBe('a');
+  });
 });
 
 describe('file.hasTag', () => {
