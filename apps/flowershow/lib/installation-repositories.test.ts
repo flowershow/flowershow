@@ -1,12 +1,22 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { syncInstallationRepositories } from './installation-repositories';
+import {
+  listInstallationRepositories,
+  syncInstallationRepositories,
+} from './installation-repositories';
 
-const row = (id: number, name = `r${id}`, isPrivate = false) => ({
+const LISTED = new Date('2026-12-26T12:00:00Z');
+const row = (
+  id: number,
+  name = `r${id}`,
+  isPrivate = false,
+  createdAt = new Date('2026-12-01'),
+) => ({
   id: `row-${id}`,
   repositoryId: BigInt(id),
   repositoryFullName: `x/${name}`,
   isPrivate,
+  createdAt,
 });
 const repo = (id: number, name = `r${id}`, priv = false) => ({
   id,
@@ -18,6 +28,7 @@ const repo = (id: number, name = `r${id}`, priv = false) => ({
 async function run(
   stored: ReturnType<typeof row>[],
   current: ReturnType<typeof repo>[],
+  complete = true,
 ) {
   const table = {
     findMany: vi.fn(async () => stored),
@@ -28,7 +39,7 @@ async function run(
   await syncInstallationRepositories(
     { gitHubInstallationRepository: table } as any,
     'inst',
-    current,
+    { repositories: current, startedAt: LISTED, complete },
   );
   return table;
 }
@@ -52,6 +63,18 @@ describe('syncInstallationRepositories', () => {
     });
   });
 
+  it('keeps a repository the webhook added after the list was started', async () => {
+    const added = new Date(LISTED.getTime() + 1);
+    const t = await run([row(1), row(2, 'r2', false, added)], [repo(1)]);
+    expect(t.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('deletes nothing from an incomplete list, but still adds', async () => {
+    const t = await run([row(1), row(2)], [repo(2), repo(3)], false);
+    expect(t.deleteMany).not.toHaveBeenCalled();
+    expect(t.createMany).toHaveBeenCalledTimes(1);
+  });
+
   it('updates a renamed or newly private repository in place', async () => {
     const t = await run([row(1)], [repo(1, 'new', true)]);
     expect(t.updateMany).toHaveBeenCalledWith({
@@ -63,5 +86,43 @@ describe('syncInstallationRepositories', () => {
       },
     });
     expect(t.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('listInstallationRepositories', () => {
+  const pages = (...list: { ids: number[]; total: number }[]) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const page = list[Number(new URL(url).searchParams.get('page')) - 1]!;
+        return Response.json({
+          total_count: page.total,
+          repositories: page.ids.map((id) => repo(id)),
+        });
+      }),
+    );
+  const ids = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  it('reads every page', async () => {
+    pages({ ids: ids(1, 100), total: 101 }, { ids: [101], total: 101 });
+    const list = await listInstallationRepositories('token');
+    expect(list.repositories).toHaveLength(101);
+    expect(list.complete).toBe(true);
+  });
+
+  it('notices a repository missed between two pages', async () => {
+    // r1 is removed after page 1, so r101 moves to page 1 and is never seen.
+    pages({ ids: ids(1, 100), total: 102 }, { ids: [102], total: 101 });
+    const list = await listInstallationRepositories('token');
+    expect(list.complete).toBe(false);
+  });
+
+  it('throws when GitHub fails, so nothing is changed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    await expect(listInstallationRepositories('token')).rejects.toThrow();
   });
 });

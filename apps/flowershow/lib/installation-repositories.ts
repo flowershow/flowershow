@@ -4,17 +4,69 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 type Repo = { id: number; name: string; full_name: string; private: boolean };
 
+export type RepositoryList = {
+  repositories: Repo[];
+  startedAt: Date;
+  /** False when GitHub's list changed while we read its pages. */
+  complete: boolean;
+};
+
+const MAX_PAGES = 50;
+
+/** Every repository the installation can read, from GitHub. */
+export async function listInstallationRepositories(
+  installationToken: string,
+): Promise<RepositoryList> {
+  const startedAt = new Date();
+  const byId = new Map<number, Repo>();
+  let total = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetch(
+      `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          Authorization: `Bearer ${installationToken}`,
+        },
+      },
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to fetch repositories: ${res.statusText}`);
+    }
+    const body = (await res.json()) as {
+      total_count: number;
+      repositories: Repo[];
+    };
+    for (const repo of body.repositories) byId.set(repo.id, repo);
+    // The highest count seen: a repository removed between two pages moves the
+    // next one onto a page we have already read.
+    total = Math.max(total, body.total_count);
+    if (body.repositories.length < 100) {
+      return {
+        repositories: [...byId.values()],
+        startedAt,
+        complete: byId.size >= total,
+      };
+    }
+  }
+  throw new Error(`Installation has more than ${MAX_PAGES * 100} repositories`);
+}
+
 /**
  * Make the stored repositories of an installation match GitHub's list.
  *
  * Rows of repositories that are still there keep their id. Sites point at
  * these rows with ON DELETE SET NULL and are found through them on a push, so
  * deleting and recreating a row would silently stop its sites from syncing.
+ * For the same reason a row is deleted only if the list is complete and the row
+ * is older than it: the webhook may have added one meanwhile. A repository that
+ * is really gone is deleted by its webhook or the next refresh.
  */
 export async function syncInstallationRepositories(
   db: Db,
   installationDbId: string,
-  repositories: Repo[],
+  { repositories, startedAt, complete }: RepositoryList,
 ): Promise<void> {
   const stored = await db.gitHubInstallationRepository.findMany({
     where: { installationId: installationDbId },
@@ -23,6 +75,7 @@ export async function syncInstallationRepositories(
       repositoryId: true,
       repositoryFullName: true,
       isPrivate: true,
+      createdAt: true,
     },
   });
   const byRepoId = new Map(
@@ -30,7 +83,12 @@ export async function syncInstallationRepositories(
   );
   const current = new Set(repositories.map((repo) => String(repo.id)));
 
-  const gone = stored.filter((row) => !current.has(String(row.repositoryId)));
+  const gone = stored.filter(
+    (row) =>
+      complete &&
+      row.createdAt < startedAt &&
+      !current.has(String(row.repositoryId)),
+  );
   if (gone.length > 0) {
     await db.gitHubInstallationRepository.deleteMany({
       where: { id: { in: gone.map((row) => row.id) } },

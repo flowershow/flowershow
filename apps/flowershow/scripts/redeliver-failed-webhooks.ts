@@ -13,6 +13,10 @@
  *   # Dry run (preview what would be redelivered):
  *   DRY_RUN=true ... npx tsx scripts/redeliver-failed-webhooks.ts --since 2025-01-01
  *
+ * CAREFUL: events are applied as they arrive, so an old
+ * `installation_repositories.removed` unlinks the sites of a repository that
+ * was added back since, and they stop syncing. Check the dry run for those.
+ *
  * REQUIREMENTS:
  *   - GITHUB_APP_ID env var
  *   - GITHUB_PRIVATE_KEY or GITHUB_PRIVATE_KEY_PATH env var
