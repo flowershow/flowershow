@@ -51,7 +51,7 @@ export function registerBillingRoutes(registry: OpenAPIRegistry) {
       '404': error('Site not found'),
       '409': {
         description:
-          '`subscription_exists`: another plan, or one with a payment problem, has to be changed at `billingUrl`. `payment_received`: paid, and being switched on',
+          '`subscription_exists`: another plan, or one with a payment problem, has to be changed at `billingUrl`. `payment_received`: paid, and being switched on. `checkout_busy`: another link is being made, so try again',
         content: {
           'application/json': {
             schema: z.union([ManageBilling, ErrorResponse]),

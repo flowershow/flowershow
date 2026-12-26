@@ -14,6 +14,7 @@ import {
   isLiveSiteStatus,
   premiumPriceIds,
 } from '@/lib/account-plans';
+import { log, SeverityNumber } from '@/lib/otel-logger';
 import { FLOWERSHOW_PLATFORM, stripe } from '@/lib/stripe';
 import { type BundleTierId, getBundleTierId } from '@/lib/stripe-plans';
 
@@ -25,12 +26,16 @@ import { type BundleTierId, getBundleTierId } from '@/lib/stripe-plans';
  * Callers check that the user owns the site.
  */
 
-type Db = Pick<PrismaClient, 'accountSubscription' | 'subscription' | 'user'>;
+type Db = Pick<
+  PrismaClient,
+  '$transaction' | 'accountSubscription' | 'subscription' | 'user'
+>;
 
 export type CheckoutErrorCode =
   | 'already_premium'
   | 'subscription_exists'
   | 'payment_received'
+  | 'checkout_busy'
   | 'invalid_price'
   | 'plan_unavailable'
   | 'user_not_found';
@@ -57,12 +62,43 @@ export const TIER_COUPON_IDS: Record<BundleTierId, string | undefined> = {
 
 const LINK_LIFETIME_S = 60 * 60;
 
-/**
- * The payment link for `buyer` (a site or user id): the open one for this
- * price, or a new one after closing any other. So at most one link can be paid
- * at a time, however often it is asked for.
- */
+/** One checkout per user at a time, so two requests can't both open a link. */
 async function openCheckout(
+  db: Db,
+  userId: string,
+  ...args: DropFirst<Parameters<typeof findOrCreateSession>>
+): Promise<CheckoutResult> {
+  return db.$transaction(
+    async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { locked: boolean }[]
+      >`SELECT pg_try_advisory_xact_lock(hashtext(${`checkout:${userId}`})) AS locked`;
+      if (!row?.locked) {
+        return {
+          ok: false,
+          code: 'checkout_busy',
+          message:
+            'Another payment link is being made for this account. Try again in a few seconds.',
+        };
+      }
+      return findOrCreateSession(userId, ...args);
+    },
+    { timeout: 30_000 },
+  );
+}
+
+type DropFirst<T extends unknown[]> = T extends [unknown, ...infer R]
+  ? R
+  : never;
+
+/**
+ * The payment link for `buyer` (a site id, or the user id for an account
+ * plan): the open one for this price, or a new one after closing any other
+ * that would pay for the same thing. An account plan covers every site, so it
+ * and a link for one of the user's sites close each other.
+ */
+async function findOrCreateSession(
+  userId: string,
   buyer: string,
   priceId: string,
   couponId: string | undefined,
@@ -72,21 +108,35 @@ async function openCheckout(
   // Our links live an hour, so older sessions can't be paid any more. The
   // Stripe account is shared: keep only this buyer's own.
   const recent: Stripe.Checkout.Session[] = [];
+  let scanned = 0;
   for await (const session of stripe.checkout.sessions.list({
     created: { gte: now - LINK_LIFETIME_S - 60 },
     limit: 100,
   })) {
+    scanned++;
+    if (session.metadata?.platform !== FLOWERSHOW_PLATFORM) continue;
+    const ref = session.client_reference_id;
+    const forAccount = buyer === userId;
     if (
-      session.client_reference_id === buyer &&
-      session.metadata?.platform === FLOWERSHOW_PLATFORM
+      ref === buyer ||
+      ref === userId ||
+      (forAccount && session.metadata.userId === userId)
     ) {
       recent.push(session);
     }
+  }
+  if (scanned > 500) {
+    log('Checkout had to list many Stripe sessions', SeverityNumber.WARN, {
+      scanned,
+    });
   }
 
   // Paid, but the webhook hasn't recorded it: don't sell it again.
   for (const session of recent) {
     if (session.status !== 'complete' || !session.subscription) continue;
+    // Moving from Premium for a site to an account plan is fine: the site's
+    // subscription is folded into it.
+    if (buyer === userId && session.client_reference_id !== userId) continue;
     const subscription = await stripe.subscriptions.retrieve(
       typeof session.subscription === 'string'
         ? session.subscription
@@ -104,7 +154,11 @@ async function openCheckout(
 
   const offer = `${priceId}:${couponId ?? ''}`;
   const open = recent.filter((session) => session.status === 'open');
-  const same = open.find((session) => session.metadata?.offer === offer);
+  const same = open.find(
+    (session) =>
+      session.client_reference_id === buyer &&
+      session.metadata?.offer === offer,
+  );
   for (const session of open) {
     // Throws if it was paid this very moment, which is what we want.
     if (session !== same) await stripe.checkout.sessions.expire(session.id);
@@ -118,9 +172,9 @@ async function openCheckout(
   });
   if (same) return result(same);
 
-  // Two requests at the same moment see the same sessions and send the same
-  // key, so they get one link. The key changes every minute, because Stripe
-  // repeats a failed response for as long as it stays the same.
+  // For a request that is repeated after its answer got lost. The key changes
+  // every minute, because Stripe repeats a failed response while it stays the
+  // same.
   const minute = now - (now % 60);
   return result(
     await stripe.checkout.sessions.create(
@@ -201,10 +255,14 @@ export async function startSiteCheckout(
   // webhook can tell it apart from other products' checkout sessions. It goes
   // on the subscription too, because checkout metadata does NOT flow through
   // to it and customer.subscription.* events only carry the subscription's own.
-  const metadata = { siteId: site.id, platform: FLOWERSHOW_PLATFORM };
+  const metadata = {
+    siteId: site.id,
+    userId: site.userId,
+    platform: FLOWERSHOW_PLATFORM,
+  };
   const settings = `${cloudBase}/site/${site.id}/settings`;
   const what = `Flowershow Premium for the site "${site.projectName}"`;
-  return openCheckout(site.id, priceId, couponId, {
+  return openCheckout(db, site.userId, site.id, priceId, couponId, {
     customer_email: site.user?.email ?? undefined,
     mode: 'subscription',
     payment_method_types: ['card'],
@@ -279,7 +337,7 @@ export async function startAccountCheckout(
   // On both the session and the subscription, as for a site.
   const metadata = { platform: FLOWERSHOW_PLATFORM, kind: 'account', userId };
   const billing = `${cloudBase}/settings/billing`;
-  return openCheckout(userId, priceId, undefined, {
+  return openCheckout(db, userId, userId, priceId, undefined, {
     customer,
     mode: 'subscription',
     payment_method_types: ['card'],

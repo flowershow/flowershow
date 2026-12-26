@@ -40,6 +40,7 @@ const CHECKOUT_ERROR_TRPC_CODE = {
   already_premium: 'BAD_REQUEST',
   subscription_exists: 'BAD_REQUEST',
   payment_received: 'BAD_REQUEST',
+  checkout_busy: 'CONFLICT',
   invalid_price: 'BAD_REQUEST',
   plan_unavailable: 'PRECONDITION_FAILED',
   user_not_found: 'NOT_FOUND',

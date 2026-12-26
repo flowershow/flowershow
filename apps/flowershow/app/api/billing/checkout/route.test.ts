@@ -31,14 +31,17 @@ vi.mock('@/lib/server-posthog', () => ({
     shutdown: vi.fn(),
   }),
 }));
-vi.mock('@/server/db', () => ({
-  default: {
+vi.mock('@/server/db', () => {
+  const db: any = {
+    $queryRaw: vi.fn(),
     site: { findUnique: vi.fn() },
     subscription: { findUnique: vi.fn(), count: vi.fn(async () => 0) },
     accountSubscription: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
-  },
-}));
+  };
+  db.$transaction = vi.fn((fn: any) => fn(db));
+  return { default: db };
+});
 
 import { ACCOUNT_PRICE_IDS, PREMIUM_PRICE_IDS } from '@/lib/account-plans';
 import { validateAccessToken } from '@/lib/cli-auth';
@@ -81,6 +84,7 @@ beforeEach(() => {
     stripeCustomerId: null,
     accountPlanGrant: null,
   });
+  m(prisma.$queryRaw).mockResolvedValue([{ locked: true }]);
   m(stripe.checkout.sessions.list).mockReturnValue([]);
   create.mockImplementation(async (params: any) => ({
     url: 'https://checkout.stripe.test/x',
@@ -185,6 +189,44 @@ describe('POST /api/billing/checkout', () => {
       expect((await (await post(PREMIUM)).json()).checkoutUrl).toBe(
         'https://checkout.stripe.test/x',
       );
+    });
+
+    it('a link for the account and one for a site close each other', async () => {
+      const metadata = { platform: 'flowershow', userId: 'u1', offer: 'x' };
+      recent(session({ metadata }));
+      await post({ plan: 'unlimited', interval: 'month' });
+      expect(expire).toHaveBeenLastCalledWith('cs_old');
+
+      recent(session({ id: 'cs_acc', client_reference_id: 'u1', metadata }));
+      await post(PREMIUM);
+      expect(expire).toHaveBeenLastCalledWith('cs_acc');
+
+      // Links for two different sites can both be paid.
+      expire.mockClear();
+      recent(session({ client_reference_id: 's2', metadata }));
+      await post(PREMIUM);
+      expect(expire).not.toHaveBeenCalled();
+    });
+
+    it('sells an account plan right after Premium for a site', async () => {
+      recent(
+        session({
+          status: 'complete',
+          subscription: 'sub_1',
+          metadata: { platform: 'flowershow', userId: 'u1' },
+        }),
+      );
+      m(stripe.subscriptions.retrieve).mockResolvedValue({ status: 'active' });
+      const res = await post({ plan: 'unlimited', interval: 'month' });
+      expect(res.status).toBe(200);
+    });
+
+    it('makes one link at a time per user', async () => {
+      m(prisma.$queryRaw).mockResolvedValue([{ locked: false }]);
+      const res = await post(PREMIUM);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe('checkout_busy');
+      expect(stripe.checkout.sessions.list).not.toHaveBeenCalled();
     });
 
     it("leaves other buyers' and products' sessions alone", async () => {

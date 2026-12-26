@@ -79,6 +79,9 @@ function makeDb(
   } = {},
 ) {
   return {
+    $transaction: vi.fn((fn: any) =>
+      fn({ $queryRaw: async () => [{ locked: true }] }),
+    ),
     user: {
       findUnique: vi.fn().mockResolvedValue({
         id: 'user-1',

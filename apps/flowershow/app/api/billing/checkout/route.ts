@@ -235,7 +235,10 @@ async function respond(
   wanted: CreateCheckoutRequest,
   result: CheckoutResult,
 ): Promise<NextResponse> {
-  if (!result.ok && result.code === 'payment_received') {
+  if (
+    !result.ok &&
+    (result.code === 'payment_received' || result.code === 'checkout_busy')
+  ) {
     return errorJson(409, result.code, result.message);
   }
   if (!result.ok || !result.url) {
