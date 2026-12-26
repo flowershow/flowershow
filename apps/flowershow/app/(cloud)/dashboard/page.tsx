@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import CreateSiteButton from '@/components/dashboard/create-site-button';
 import DashboardEmptyState from '@/components/dashboard/dashboard-empty-state';
+import FirstSiteCard from '@/components/dashboard/first-site-card';
 import InviteBanner from '@/components/dashboard/invite-banner';
 import { planLine } from '@/components/dashboard/plan-line';
 import SiteCard from '@/components/dashboard/site-card';
@@ -113,9 +114,13 @@ export default async function AllSites() {
                 </p>
               )}
             </div>
-            <CreateSiteButton />
+            {owned.length > 0 && <CreateSiteButton />}
           </div>
-          <SiteCards sites={owned} numbers={numbers} />
+          {owned.length > 0 ? (
+            <SiteCards sites={owned} numbers={numbers} />
+          ) : (
+            <FirstSiteCard />
+          )}
           {shared.length > 0 && (
             <>
               <h2 className="my-0 text-lg font-semibold">Shared with me</h2>
