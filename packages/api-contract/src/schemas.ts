@@ -173,6 +173,11 @@ export type PublishFilesResponse = z.infer<typeof PublishFilesResponseSchema>;
 // PublishFileStatus / StatusResponse / PublicStatusResponse
 // GET /api/sites/id/:siteId/status
 // ---------------------------------------------------------------------------
+export const SiteStatusQuerySchema = z.object({
+  publishId: z.string().min(1).optional(),
+});
+export type SiteStatusQuery = z.infer<typeof SiteStatusQuerySchema>;
+
 export const PublishFileStatusSchema = z.object({
   id: z.string(),
   path: z.string(),

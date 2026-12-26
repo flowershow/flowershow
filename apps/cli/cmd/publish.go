@@ -460,7 +460,8 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	sp.Succeed("Site created")
 	recordSite(site, siteName)
 
-	if err := uploadNewSite(site, discovered); err != nil {
+	publishID, err := uploadNewSite(site, discovered)
+	if err != nil {
 		return err
 	}
 	// Write config only after a fully successful upload in folder mode
@@ -468,7 +469,7 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		_ = linkFolder(folderPath, site, siteName)
 	}
 
-	processed := ui.WaitForSync(site.ID, site.URL, nil)
+	processed := ui.WaitForSync(site.ID, publishID, site.URL, nil)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -651,8 +652,9 @@ func publishToSharedSite(owner, name string, localCfg *localconfig.Config, overw
 	return doSync(site, ref, discovered, sp, startTime)
 }
 
-// uploadNewSite uploads all discovered files to a freshly created site.
-func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
+// uploadNewSite uploads all discovered files to a freshly created site and
+// returns the ID of that publish.
+func uploadNewSite(site api.Site, discovered []files.FileInfo) (string, error) {
 	var fileMetadata []api.FileMetadata
 	for _, f := range discovered {
 		fileMetadata = append(fileMetadata, api.FileMetadata{
@@ -663,7 +665,7 @@ func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
 	}
 	syncPlan, err := api.SyncFiles(site.ID, fileMetadata, false)
 	if err != nil {
-		return failWith(err)
+		return "", failWith(err)
 	}
 
 	allToUpload := append(syncPlan.ToUpload, syncPlan.ToUpdate...)
@@ -693,10 +695,10 @@ func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
 		for _, f := range failedUploads {
 			fmt.Printf("  %s %s\n", ui.Yellow("-"), f)
 		}
-		return fail(fmt.Sprintf("%d file(s) failed to upload to %s. Re-run the same command to retry.", len(failedUploads), site.URL))
+		return "", fail(fmt.Sprintf("%d file(s) failed to upload to %s. Re-run the same command to retry.", len(failedUploads), site.URL))
 	}
 	fmt.Printf("%s Uploaded %d file(s)\n", ui.Green("✓"), len(discovered))
-	return nil
+	return syncPlan.PublishId, nil
 }
 
 // processingError makes a publish whose changes aren't all confirmed exit
@@ -710,6 +712,9 @@ func processingError(r ui.SyncResult) error {
 	}
 	if n := len(r.Pending); n > 0 {
 		problems = append(problems, fmt.Sprintf("%d file(s) were uploaded but not confirmed as published (listed above). If a page is still missing in a few minutes, publish again.", n))
+	}
+	if n := len(r.Overtaken); n > 0 {
+		problems = append(problems, fmt.Sprintf("%d file(s) aren't confirmed, because another publish or a deletion overtook them (listed above). Check your site before you publish again, so that you don't put an older version back.", n))
 	}
 	if n := len(r.NotDeleted); n > 0 {
 		problems = append(problems, fmt.Sprintf("%d file(s) could not be deleted and are still on your site (listed above). Publish again to retry.", n))
@@ -805,12 +810,13 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 	}
 
 	site := api.Site{ID: created.SiteID, ProjectName: created.ProjectName, URL: created.LiveURL}
-	if err := uploadNewSite(site, discovered); err != nil {
+	publishID, err := uploadNewSite(site, discovered)
+	if err != nil {
 		// The site exists; never lose its claim link.
 		fmt.Printf("Claim link for this site: %s\n", created.ClaimURL)
 		return err
 	}
-	processed := ui.WaitForSync(site.ID, site.URL, nil)
+	processed := ui.WaitForSync(site.ID, publishID, site.URL, nil)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -967,7 +973,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		fmt.Printf("%s Deleted %d file(s)\n", ui.Green("✓"), len(syncPlan.Deleted))
 	}
 
-	processed := ui.WaitForSync(site.ID, site.URL, syncPlan.DeleteFailed)
+	processed := ui.WaitForSync(site.ID, syncPlan.PublishId, site.URL, syncPlan.DeleteFailed)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",

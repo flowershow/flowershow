@@ -127,7 +127,7 @@ type SyncFilesResponse struct {
 	PublishId string `json:"publishId,omitempty"`
 }
 
-// BlobStatus is one file of the latest publish, as returned by
+// BlobStatus is one file of a publish, as returned by
 // GET /api/sites/id/:id/status (PublishFileStatus in @flowershow/api-contract).
 // Status is one of "uploading", "success", "error", "canceled", "expired".
 type BlobStatus struct {
@@ -545,8 +545,14 @@ func UploadToR2(uploadURL string, content []byte, contentType string, publishId 
 	return nil
 }
 
-func GetSiteStatus(siteID string) (*SiteStatusResponse, error) {
-	resp, err := Request("GET", fmt.Sprintf("/api/sites/id/%s/status", siteID), nil)
+// GetSiteStatus reads the status of one publish of a site, or of its newest one
+// if publishID is empty.
+func GetSiteStatus(siteID, publishID string) (*SiteStatusResponse, error) {
+	path := fmt.Sprintf("/api/sites/id/%s/status", siteID)
+	if publishID != "" {
+		path += "?publishId=" + url.QueryEscape(publishID)
+	}
+	resp, err := Request("GET", path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get site status: %w", err)
 	}
