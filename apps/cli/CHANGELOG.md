@@ -10,6 +10,7 @@
 - `fl` lists files the server couldn't delete and exits non-zero, instead of saying "Already in sync".
 - A `config.json` that can't be used (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths) stops the publish with a message and changes nothing on the site. Before, `fl` ignored it and published every file, including those it excludes. A folder without a `config.json` publishes as before.
 - `fl settings` shows a site that only invited people can open as private. Before, it said `public`.
+- `fl` and `fl settings` say who can annotate on a private site: people with the password, or invited commenters and above. Before, they said "anyone with this link" for every site.
 - `fl` reports the result of its own publish. Before, if another publish of the same site started while `fl` waited, it reported that one, so it could say everything was fine although one of your files had failed. Files that another publish overtook are listed, and `fl` exits non-zero.
 
 ## 2.12.0

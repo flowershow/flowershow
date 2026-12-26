@@ -332,7 +332,7 @@ Prompts for confirmation before deleting unless `--yes` is provided. Sites with 
 
 ### Annotations
 
-With annotations on, anyone with the link can select text on a page and leave a note (see https://flowershow.app/docs/reference/annotations).
+With annotations on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate (see https://flowershow.app/docs/reference/annotations).
 
 ```bash
 fl --annotations ./my-draft                           # publish and turn annotations on for the site
@@ -348,7 +348,7 @@ fl annotations delete <id> [<id>...]
 fl annotations delete --all --yes                     # --yes is required without a terminal
 ```
 
-`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON — anyone with this link can annotate` while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
+`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON` and who can annotate while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
 
 ## File Filtering
 

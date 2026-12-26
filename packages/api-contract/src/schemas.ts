@@ -1039,6 +1039,8 @@ export const AnnotationSettingsSchema = z.object({
   annotationsEnabled: z.boolean(),
   /** Number of open (unresolved) annotations on the site. */
   openAnnotations: z.number(),
+  /** Who can open the site. On a MEMBERS site only commenters and above can annotate. */
+  privacyMode: z.enum(['PUBLIC', 'PASSWORD', 'MEMBERS']),
 });
 export type AnnotationSettings = z.infer<typeof AnnotationSettingsSchema>;
 

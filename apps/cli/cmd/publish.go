@@ -67,7 +67,7 @@ func init() {
 	rootCmd.Flags().BoolVar(&publishYes, "yes", false, "Skip the new-site confirmation prompt (for scripts and CI)")
 	rootCmd.Flags().BoolVar(&publishOverwrite, "overwrite", false, "Allow publishing an unlinked path into an existing site with the same name, replacing its content")
 	rootCmd.Flags().BoolVar(&publishAnon, "anon", false, "Publish without an account. The site expires in 7 days unless claimed; prints a claim link.")
-	rootCmd.Flags().BoolVar(&publishAnnotations, "annotations", false, "Turn annotations on (or off with --annotations=false): anyone with the link can select text and leave a note")
+	rootCmd.Flags().BoolVar(&publishAnnotations, "annotations", false, "Turn annotations on (or off with --annotations=false): readers can select text and leave a note (on an invited-people-only site, commenters and above)")
 	rootCmd.Flags().BoolVar(&publishOverwriteGitHubSync, "overwrite-github-sync", false, overwriteGitHubSyncUsage)
 	rootCmd.Flags().BoolVar(&publishJSON, "json", false, "Print the result as JSON on stdout (url, siteId, claimUrl, expiresAt, ...); progress goes to stderr. Implies --yes. For scripts and agents.")
 	rootCmd.RunE = func(cmd *cobra.Command, args []string) error {

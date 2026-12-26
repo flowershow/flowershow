@@ -248,7 +248,7 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.annotationsOn[id] = body.Annotations
 		}
-		resp := map[string]interface{}{"annotationsEnabled": f.annotationsOn[id], "openAnnotations": f.openAnnotations[id]}
+		resp := map[string]interface{}{"annotationsEnabled": f.annotationsOn[id], "openAnnotations": f.openAnnotations[id], "privacyMode": f.privacyMode[id]}
 		f.mu.Unlock()
 		writeJSON(w, 200, resp)
 	case path == "/api/user" && r.Method == "GET":
