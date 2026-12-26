@@ -54,12 +54,10 @@ import {
 } from '@/lib/custom-css';
 import { parseCardStyle } from '@/lib/social-card-style';
 import {
-  addDomainToVercel,
-  getDomainVariant,
-  isReservedDomain,
-  removeDomainAndVariantFromVercelProject,
-  validDomainRegex,
-} from '@/lib/domains';
+  removeCustomDomain,
+  type SetDomainErrorCode,
+  setCustomDomain,
+} from '@/lib/custom-domain';
 import { sendEmail } from '@/lib/email';
 import { getEntitlements } from '@/lib/entitlements';
 import { Feature, isFeatureEnabled } from '@/lib/feature-flags';
@@ -176,6 +174,14 @@ async function narrowSiteForCaller(
   } = rest;
   return anonymous;
 }
+
+const DOMAIN_ERROR_TRPC_CODE = {
+  invalid_domain: 'BAD_REQUEST',
+  premium_required: 'FORBIDDEN',
+  domain_in_use: 'CONFLICT',
+  domain_busy: 'CONFLICT',
+  domain_refused: 'INTERNAL_SERVER_ERROR',
+} as const satisfies Record<SetDomainErrorCode, TRPCError['code']>;
 
 export const siteRouter = createTRPCRouter({
   get: publicProcedure
@@ -420,70 +426,20 @@ export const siteRouter = createTRPCRouter({
 
       if (key === 'customDomain') {
         const newDomain = toNullIfEmpty(value);
-        if (newDomain && !isFeatureEnabled(Feature.CustomDomain, site)) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'Custom domains require a Premium plan',
+        if (newDomain) {
+          // Re-saving resets the redirect too, so an owner can undo a stuck one.
+          const result = await setCustomDomain(site, newDomain, {
+            db: ctx.db,
+            resetLive: true,
           });
-        }
-        // Users get an auto-assigned subdomain on our site domain; they must not
-        // be able to claim one of our own domains as a "custom domain".
-        if (newDomain && isReservedDomain(newDomain)) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message:
-              'This domain is not available. Please enter a domain you own.',
-          });
-        }
-        if (!newDomain) {
-          await ctx.db.site.update({
-            where: { id },
-            data: { customDomain: null, customDomainLiveAt: null },
-            select: fullSiteSelect,
-          });
-
-          // Remove old domain from Vercel
-          if (
-            env.NEXT_PUBLIC_VERCEL_ENV === 'production' &&
-            site.customDomain
-          ) {
-            await removeDomainAndVariantFromVercelProject(site.customDomain);
+          if (!result.ok) {
+            throw new TRPCError({
+              code: DOMAIN_ERROR_TRPC_CODE[result.code],
+              message: result.message,
+            });
           }
         } else {
-          if (env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
-            if (!validDomainRegex.test(newDomain)) {
-              throw new TRPCError({
-                code: 'BAD_REQUEST',
-                message: 'Invalid domain',
-              });
-            }
-
-            await ctx.db.site.update({
-              where: { id },
-              // Redirect to the domain only once a request comes through it.
-              // Re-saving resets it too, so an owner can undo a stuck redirect.
-              data: { customDomain: newDomain, customDomainLiveAt: null },
-              select: fullSiteSelect,
-            });
-
-            // Provision domain(s) in Vercel (best-effort)
-            await Promise.all([
-              addDomainToVercel(newDomain),
-              // www ↔ apex variant redirects to the registered domain at Vercel's edge
-              addDomainToVercel(getDomainVariant(newDomain), newDomain),
-            ]);
-
-            // If the site had a different customDomain before, we need to remove it from Vercel
-            if (site.customDomain && site.customDomain !== newDomain) {
-              await removeDomainAndVariantFromVercelProject(site.customDomain);
-            }
-          } else {
-            // Non-production: only update DB
-            await ctx.db.site.update({
-              where: { id },
-              data: { customDomain: value, customDomainLiveAt: null },
-            });
-          }
+          await removeCustomDomain(site, { db: ctx.db });
         }
       } else if (key === 'rootDir') {
         const newRoot = toNullIfEmpty(value);

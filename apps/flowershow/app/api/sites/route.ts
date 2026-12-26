@@ -30,6 +30,7 @@ import { reconcileAfterSiteChange } from '@/lib/site-plans';
 import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
 import { createSiteCollection, deleteSiteCollection } from '@/lib/typesense';
 import { validateSiteName } from '@/lib/validate-site-name';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
 import { githubSyncConflict } from '@/lib/github-sync-guard';
 
@@ -148,6 +149,7 @@ export async function POST(request: NextRequest) {
           projectName: true,
           subdomain: true,
           customDomain: true,
+          customDomainLiveAt: true,
           userId: true,
           createdAt: true,
         },
@@ -181,16 +183,14 @@ export async function POST(request: NextRequest) {
           projectName: true,
           subdomain: true,
           customDomain: true,
+          customDomainLiveAt: true,
           userId: true,
           createdAt: true,
         },
       });
     }
 
-    // Generate site URL (prefer custom domain for premium sites)
-    const siteUrl = site.customDomain
-      ? `https://${site.customDomain}`
-      : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
+    const siteUrl = siteApiUrl(site);
 
     await createSiteCollection(site.id);
 
@@ -326,6 +326,7 @@ export async function GET(request: NextRequest) {
         projectName: true,
         subdomain: true,
         customDomain: true,
+        customDomainLiveAt: true,
         createdAt: true,
         updatedAt: true,
         _count: {
@@ -346,9 +347,7 @@ export async function GET(request: NextRequest) {
           id: site.id,
           projectName: site.projectName,
           subdomain: site.subdomain,
-          url: site.customDomain
-            ? `https://${site.customDomain}`
-            : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`,
+          url: siteApiUrl(site),
           fileCount: site._count.blobs,
           updatedAt: site.updatedAt.toISOString(),
           createdAt: site.createdAt.toISOString(),

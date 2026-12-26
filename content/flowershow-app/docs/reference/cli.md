@@ -287,6 +287,18 @@ fl settings                  # uses the .flowershow file in the current folder
 fl settings --name <site-name>
 ```
 
+### Custom domain
+
+Connect your own domain without opening the dashboard (requires `fl` 2.13.0 or later and a Premium site):
+
+```bash
+fl domain set docs.example.com --name <site-name>   # save it and print the DNS records to add
+fl domain status --name <site-name>                 # check it now
+fl domain remove --name <site-name>
+```
+
+Add the records at your DNS provider, then run `fl domain status` until it says `active`. See [Custom domain](/docs/reference/custom-domain#from-the-command-line-or-api) for `--json` output and the API.
+
 ## Annotations
 
 With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note.

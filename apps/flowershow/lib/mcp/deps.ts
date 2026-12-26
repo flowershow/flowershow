@@ -14,7 +14,6 @@ import { createAnonSite } from '@/lib/anon-site';
 import { verifySiteClaimToken } from '@/lib/anonymous-user';
 import { claimAnonSite } from '@/lib/claim-anon-site';
 import { fetchFile, getContentType } from '@/lib/content-store';
-import { getSiteUrl } from '@/lib/get-site-url';
 import PostHogClient from '@/lib/server-posthog';
 import {
   PREMIUM_REQUIRED,
@@ -26,6 +25,7 @@ import {
   siteRole,
 } from '@/lib/site-authz';
 import { loadServerFileState } from '@/lib/site-file-state';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
 import { markMcpInternal } from './internal-request';
 import {
@@ -306,12 +306,13 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
         select: {
           projectName: true,
           customDomain: true,
+          customDomainLiveAt: true,
           subdomain: true,
           user: { select: { username: true } },
         },
       });
       if (!site) throw new ApiError(404, 'not_found', 'Site not found');
-      return getSiteUrl(site);
+      return siteApiUrl(site);
     },
 
     async listSites(userId) {
@@ -334,6 +335,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           id: true,
           projectName: true,
           customDomain: true,
+          customDomainLiveAt: true,
           subdomain: true,
           user: { select: { username: true } },
           publishes: {
@@ -352,7 +354,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           {
             siteId: s.id,
             name: s.projectName,
-            url: getSiteUrl(s),
+            url: siteApiUrl(s),
             lastPublishedAt: s.publishes[0]?.startedAt.toISOString() ?? null,
             role: restRole(access),
             access,
@@ -445,12 +447,13 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           id: true,
           projectName: true,
           customDomain: true,
+          customDomainLiveAt: true,
           subdomain: true,
           user: { select: { username: true } },
         },
       });
       if (!site) throw new ApiError(404, 'not_found', 'Site not found.');
-      return { siteId: site.id, name: site.projectName, url: getSiteUrl(site) };
+      return { siteId: site.id, name: site.projectName, url: siteApiUrl(site) };
     },
 
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

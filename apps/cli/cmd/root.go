@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"errors"
+	"io"
 	"os"
 
 	"github.com/flowershow/publish/internal/config"
@@ -34,9 +36,35 @@ site is created; subsequent runs sync only the changed files.`,
 
 // Execute runs the root command.
 func Execute() {
-	if code := exitCode(rootCmd.Execute(), os.Stderr); code != 0 {
+	if code := execute(os.Args[1:], os.Stdout, os.Stderr); code != 0 {
 		os.Exit(code)
 	}
+}
+
+func execute(args []string, stdout, stderr io.Writer) int {
+	rootCmd.SetArgs(args)
+	err := rootCmd.Execute()
+	// Wrong flags or arguments fail before a command runs, so its --json
+	// handling never saw them.
+	var reported *reportedError
+	if err != nil && !errors.As(err, &reported) && wantsJSON(args) {
+		_ = runWithJSON(stdout, func() (interface{}, error) {
+			return nil, &reportedError{msg: err.Error(), code: "usage"}
+		})
+	}
+	return exitCode(err, stderr)
+}
+
+func wantsJSON(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "--json" || a == "--json=true" {
+			return true
+		}
+	}
+	return false
 }
 
 func init() {

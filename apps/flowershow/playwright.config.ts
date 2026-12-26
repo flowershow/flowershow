@@ -39,6 +39,9 @@ export default defineConfig({
       name: 'setup',
       testDir: './e2e',
       testMatch: 'setup.ts',
+      // Not a project that depends on all others: `--shard` splits only projects
+      // nothing depends on, so every shard would run the whole suite.
+      teardown: 'teardown',
     },
     {
       name: 'chromium',
@@ -170,17 +173,6 @@ export default defineConfig({
       name: 'teardown',
       testDir: './e2e',
       testMatch: 'teardown.ts',
-      dependencies: [
-        'chromium',
-        'custom-domain',
-        'password-protection',
-        'password-custom-domain',
-        'members-site',
-        'members-custom-domain',
-        'docs-screenshots',
-        'listings',
-        'site-roles',
-      ],
     },
   ],
 });

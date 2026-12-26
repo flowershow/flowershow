@@ -26,10 +26,10 @@ End-to-end tests using [Playwright](https://playwright.dev/) against a running l
 # Full run: seed DB → run tests (all browser projects) → teardown
 pnpm test:e2e
 
-# Run a single spec file (with seed)
+# Run a single spec file (seeds first, cleans up after)
 npx playwright test frontmatter
 
-# Run a single spec file (without seed)
+# Run a single spec file against data that is already there (see "setup only" below)
 npx playwright test --project=chromium --no-deps frontmatter
 
 # Run links-and-embeds against the free site only
@@ -50,8 +50,9 @@ npx playwright test --project=site-roles --no-deps
 # Run the members-only site specs (subdomain and custom domain) only
 npx playwright test --project=members-site --project=members-custom-domain --no-deps
 
-# Run setup only (seed data — seeds free, premium, password-protected and listings sites)
-npx playwright test --project=setup
+# Run setup only (seed data — seeds free, premium, password-protected and listings sites).
+# Without --no-deps the teardown follows and removes the data again.
+npx playwright test --project=setup --no-deps
 
 # Run teardown only (clean up seeded data)
 npx playwright test --project=teardown
@@ -86,9 +87,15 @@ The Playwright config defines ten projects:
 7. **site-roles** — runs `site-roles.spec.ts` on the dashboard host (`NEXT_PUBLIC_CLOUD_DOMAIN`, default `cloud.flowershow.local:3000`): editors cannot reach settings, members or analytics, nor invite, change roles or change settings through tRPC or REST; admins cannot change or remove other admins, set the custom domain or delete the site; the owner can demote an admin. Each test resets the roles site's members first (`resetRolesSiteMembers`)
 8. **members-site** — runs `members-site.spec.ts` against the members-only site on its subdomain (`e2e-members-site-test-user.localhost:3000`): Premium, `privacyMode: 'MEMBERS'`, with a viewer and a commenter as members (`resetMembersSiteMembers`). Anonymous readers are sent to a **This site is private** sign-in page (no password, noindex, not in the sitemap); a signed-in non-member (the roles editor) confirms on cloud authorize and lands on the no-access page, which never shows the email; the viewer reads pages, raw files and privately cached images, cannot comment (**Ask for commenter access**) and is locked out on the next request after removal; the commenter's note carries the account name; the owner switches who can read and the gate follows. In order, in one worker
 9. **members-custom-domain** — runs `members-site-custom-domain.spec.ts` against the members-only site on its live custom domain (`e2e-members.flowershow.local:3000`): no redirect loop, a viewer signs in through the **Continue** confirm (a custom domain always asks), and a subdomain cookie does not open the custom domain
-10. **teardown** — deletes seeded data (depends on every browser project above)
+10. **teardown** — deletes seeded data. It is the setup project's `teardown`, so it runs last, also when tests fail
 
 Using `--project=chromium --no-deps` skips the setup and teardown projects, running only the browser tests against whatever data is already in the DB.
+
+## In CI
+
+`.github/workflows/e2e.yml` splits the suite over parallel jobs with `--shard`. Each shard has its own machine, database, storage and dev server, and seeds its own data; `e2e` is the one result that says whether all of them passed. Each shard uploads its report as `playwright-report-<n>`.
+
+A new project must not depend on other test projects: Playwright runs dependencies in full on every shard. Tests that rely on an earlier test in the same file need `mode: 'default'` or `'serial'`, or a shard can start halfway through.
 
 ## Shared constants
 
