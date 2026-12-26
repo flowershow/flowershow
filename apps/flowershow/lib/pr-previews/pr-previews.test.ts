@@ -206,6 +206,19 @@ describe('pull request events', () => {
     expect(setSiteRestricted).toHaveBeenCalledWith('preview-1', true);
   });
 
+  it("one site's failure does not stop another site's build", async () => {
+    db.site.findMany
+      .mockResolvedValueOnce([
+        liveSite({ id: 'live-dev', ghBranch: 'dev', previews: [{ id: 'p' }] }),
+        liveSite(),
+      ])
+      .mockRejectedValueOnce(new Error('db down'));
+    await expect(handlePullRequestEvent(event('synchronize'))).rejects.toThrow(
+      'db down',
+    );
+    expect(builds()).toHaveLength(1);
+  });
+
   it('a build that cannot start still ends the preview of a closed pull request', async () => {
     vi.mocked(triggerGitHubSyncWorkflow).mockRejectedValue(new Error('down'));
     github.prReads = [pullRequest()];

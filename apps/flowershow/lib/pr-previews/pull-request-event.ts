@@ -108,17 +108,15 @@ export async function handlePullRequestEvent(event: PullRequestEvent) {
       prPreviewsBlocked(site) === null,
   );
   // Moved to another base branch since: pushes no longer update the preview.
-  await settleAll(
-    sites.filter(
-      (site) => site.previews.length > 0 && site.ghBranch !== pr.baseBranch,
-    ),
-    (site) => removePreview(site.id, ref),
+  const moved = sites.filter(
+    (site) => site.previews.length > 0 && site.ghBranch !== pr.baseBranch,
   );
-  if (buildable.length === 0) return;
-  const changed = await listChangedFiles(ref);
-  await settleAll(buildable, async (site) => {
-    // An existing preview is always updated, even if its content changes are gone.
-    if (
+  const changed = buildable.length > 0 ? await listChangedFiles(ref) : [];
+  await settleAll([...moved, ...buildable], async (site) => {
+    if (site.ghBranch !== pr.baseBranch) {
+      await removePreview(site.id, ref);
+    } else if (
+      // An existing preview is always updated, even if its content changes are gone.
       site.previews.length > 0 ||
       changesSite(changed, site.rootDir, await readLiveConfig(site.id))
     ) {
@@ -198,24 +196,26 @@ async function buildPreview(
 
   const publishId = randomUUID();
   const previewId = await savePreview(site, ref.number, pr.headSha, publishId);
-  await setSiteRestricted(previewId, false);
   // Search is a nicety: a preview without it still shows the pages.
   await createSiteCollection(previewId).catch((error: unknown) =>
     console.error(`No search for preview ${previewId}`, error),
   );
   let startError: unknown;
-  await triggerGitHubSyncWorkflow({
-    siteId: previewId,
-    ghRepository: ref.repository,
-    ghBranch: pr.headSha,
-    rootDir: site.rootDir,
-    gitCommitSha: pr.headSha,
-    gitCommitMessage: `Pull request #${ref.number}`,
-    githubInstallationId: ref.installationId,
-    previewPublishId: publishId,
-  }).catch((error: unknown) => {
-    startError = error;
-  });
+  try {
+    await setSiteRestricted(previewId, false);
+    await triggerGitHubSyncWorkflow({
+      siteId: previewId,
+      ghRepository: ref.repository,
+      ghBranch: pr.headSha,
+      rootDir: site.rootDir,
+      gitCommitSha: pr.headSha,
+      gitCommitMessage: `Pull request #${ref.number}`,
+      githubInstallationId: ref.installationId,
+      previewPublishId: publishId,
+    });
+  } catch (error) {
+    startError = error; // reported below, unless the preview has to go anyway
+  }
 
   // It may have closed, or the site changed, while we were setting this up.
   const [now, live] = await Promise.all([
@@ -225,7 +225,12 @@ async function buildPreview(
       select: { ...liveSiteSelect, prPreviews: true },
     }),
   ]);
-  if (!now.open || !live?.prPreviews || prPreviewsBlocked(live) !== null) {
+  if (
+    !now.open ||
+    !live?.prPreviews ||
+    now.baseBranch !== live.ghBranch ||
+    prPreviewsBlocked(live) !== null
+  ) {
     await removePreview(site.id, ref);
   } else if (now.headSha !== pr.headSha) {
     // A newer push came in, and its event may have run before this one's.

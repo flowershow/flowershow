@@ -170,7 +170,7 @@ Where the code differs from the design above, and why:
 - **A lapsed plan** ends previews at the next nightly job, rather than letting them run out.
 - **A pull request moved to another base branch** loses its preview at the next push or nightly job.
 - **Umami and Google Analytics** set in `config.json` are off in previews too.
-- **A preview row can't be managed as a site:** its settings, access and plan can't be changed.
+- **A preview refuses most site management:** its dashboard settings, read access, plan and GitHub connection can't be changed.
 - **An existing preview is always rebuilt on a push,** even if the pull request no longer changes a published file, so it never shows old content.
 
 ## Not in v1

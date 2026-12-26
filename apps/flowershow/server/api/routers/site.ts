@@ -2452,7 +2452,12 @@ export const siteRouter = createTRPCRouter({
         where: { id: siteId },
       });
 
-      if (!site || !isSiteOwner(ctx.session.user.id, site)) {
+      // A pull request preview takes its files from the live site's repository.
+      if (
+        !site ||
+        site.previewPrNumber != null ||
+        !isSiteOwner(ctx.session.user.id, site)
+      ) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',

@@ -62,7 +62,7 @@ const FAILURE_REASONS: Record<PreviewFailure, string> = {
   failed: 'Something went wrong. Push again to retry.',
   too_large: 'The site is too large to preview (over 5,000 files or 1 GB).',
   bad_config:
-    '`config.json` could not be read. Check that it is valid JSON, then push again.',
+    '`config.json` could not be read: it is not valid JSON, or GitHub did not return it. Check the file, then push again.',
 };
 
 export function failedComment(preview: {
