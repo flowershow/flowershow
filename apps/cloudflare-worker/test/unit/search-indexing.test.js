@@ -86,7 +86,6 @@ function createRecordingSql(rows = {}) {
     if (text.startsWith('DELETE FROM "Blob"')) return rows.deleted ?? [];
     return [];
   };
-  sql.begin = async (fn) => fn(sql);
   return { sql, queries };
 }
 

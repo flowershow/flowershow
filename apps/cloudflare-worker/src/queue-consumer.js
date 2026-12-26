@@ -801,36 +801,31 @@ export async function syncTags(sql, siteId, blobId, tags) {
   // already deduped by identity upstream (mergePageTags), so identities here are
   // distinct — `tag` carries the display casing.
   const rows = tags.map((t) => ({
+    id: generateId(),
     tag: t.tag,
-    source: t.source,
     identity: tagIdentity(t.tag),
+    source: t.source,
   }));
-  const newIdentitySet = new Set(rows.map((r) => r.identity));
 
-  // Wrap the read-diff-write in a transaction so concurrent publishes of the
-  // same blob can't interleave and leave stale or duplicate rows. Same
-  // constraint as syncLinks: fetch_types:false breaks sql.array(), so diff in
-  // JS — fetch existing rows, delete stale ones by scalar ID.
-  await sql.begin(async (sql) => {
-    const existing = await sql`
-      SELECT id, identity FROM "Tag"
-      WHERE blob_id = ${blobId}
-    `;
-    for (const row of existing) {
-      if (!newIdentitySet.has(row.identity)) {
-        await sql`DELETE FROM "Tag" WHERE id = ${row.id}`;
-      }
-    }
-
-    for (const { tag, source, identity } of rows) {
-      await sql`
-        INSERT INTO "Tag" (id, site_id, blob_id, tag, identity, source)
-        VALUES (${generateId()}, ${siteId}, ${blobId}, ${tag}, ${identity}, ${source})
-        ON CONFLICT (blob_id, identity)
-        DO UPDATE SET tag = EXCLUDED.tag, source = EXCLUDED.source
-      `;
-    }
-  });
+  // One statement, so it is all-or-nothing without a transaction. A transaction
+  // would hold its locks over several round trips and make parallel publishes of
+  // a site wait for each other. Tags that haven't changed aren't written.
+  // The list goes as JSON because fetch_types:false breaks sql.array().
+  await sql`
+    WITH wanted AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb)
+        AS t(id text, tag text, identity text, source text)
+    ), stale AS (
+      DELETE FROM "Tag"
+      WHERE blob_id = ${blobId} AND identity NOT IN (SELECT identity FROM wanted)
+    )
+    INSERT INTO "Tag" (id, site_id, blob_id, tag, identity, source)
+    SELECT id, ${siteId}, ${blobId}, tag, identity, source::"TagSource" FROM wanted
+    ORDER BY identity
+    ON CONFLICT (blob_id, identity)
+    DO UPDATE SET tag = EXCLUDED.tag, source = EXCLUDED.source
+    WHERE ("Tag".tag, "Tag".source) IS DISTINCT FROM (EXCLUDED.tag, EXCLUDED.source)
+  `;
 }
 
 /**

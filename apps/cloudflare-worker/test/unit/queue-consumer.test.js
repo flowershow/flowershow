@@ -392,42 +392,32 @@ test('extractTags - no tags returns empty array', () => {
   expect(extractTags('plain body', {})).toEqual([]);
 });
 
-// syncTags — reconciles the Tag table for one blob on (re)publish. Uses an
-// in-memory mock of the postgres.js tagged-template client that routes by the
-// leading SQL keyword and honours the (blob_id, identity) upsert semantics.
+// syncTags — reconciles the Tag table for one blob on (re)publish, in one
+// statement. The mock applies that statement's meaning to an in-memory table;
+// the SQL itself runs only against a real Postgres.
 
 function createMockTagSql(initial = []) {
   let store = initial.map((r) => ({ ...r }));
-  const run = (strings, values) => {
-    const text = strings.join('?').replace(/\s+/g, ' ').trim();
-    if (text.startsWith('SELECT id, identity FROM "Tag"')) {
-      const blobId = values[0];
-      return store
-        .filter((r) => r.blob_id === blobId)
-        .map((r) => ({ id: r.id, identity: r.identity }));
-    }
-    if (text.startsWith('DELETE FROM "Tag"')) {
-      const id = values[0];
-      store = store.filter((r) => r.id !== id);
-      return [];
-    }
-    if (text.startsWith('INSERT INTO "Tag"')) {
-      const [id, site_id, blob_id, tag, identity, source] = values;
-      const existing = store.find(
-        (r) => r.blob_id === blob_id && r.identity === identity,
+  const sql = async (strings, ...values) => {
+    expect(strings.join('?')).toContain('INSERT INTO "Tag"');
+    const [json, blobId, siteId, insertBlobId] = values;
+    expect(insertBlobId).toBe(blobId);
+    const wanted = JSON.parse(json);
+    store = store.filter(
+      (r) =>
+        r.blob_id !== blobId || wanted.some((w) => w.identity === r.identity),
+    );
+    for (const w of wanted) {
+      const row = store.find(
+        (r) => r.blob_id === blobId && r.identity === w.identity,
       );
-      if (existing) {
-        existing.tag = tag;
-        existing.source = source;
-      } else {
-        store.push({ id, site_id, blob_id, tag, identity, source });
-      }
-      return [];
+      if (row) Object.assign(row, { tag: w.tag, source: w.source });
+      else store.push({ ...w, site_id: siteId, blob_id: blobId });
     }
-    throw new Error(`unexpected SQL: ${text}`);
+    sql.statements++;
+    return [];
   };
-  const sql = (strings, ...values) => Promise.resolve(run(strings, values));
-  sql.begin = async (fn) => fn(sql);
+  sql.statements = 0;
   sql.rows = () => store;
   return sql;
 }
@@ -517,16 +507,15 @@ test("syncTags - clearing all tags deletes the blob's existing rows", async () =
   expect(sql.rows().filter((r) => r.blob_id === 'b1')).toEqual([]);
 });
 
-test('syncTags - runs the diff inside a transaction', async () => {
+test('syncTags - uses one statement, however many tags', async () => {
   const sql = createMockTagSql([]);
-  let began = false;
-  const inner = sql.begin;
-  sql.begin = (fn) => {
-    began = true;
-    return inner(fn);
-  };
-  await syncTags(sql, 's1', 'b1', [{ tag: 'book', source: 'inline' }]);
-  expect(began).toBe(true);
+  await syncTags(
+    sql,
+    's1',
+    'b1',
+    ['a', 'b', 'c'].map((tag) => ({ tag, source: 'inline' })),
+  );
+  expect(sql.statements).toBe(1);
 });
 
 test('parseMarkdown - computes description from the opening sentence and flags it', async () => {
@@ -647,7 +636,6 @@ function createRecordingSql() {
     if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
     return [];
   };
-  sql.begin = async (fn) => fn(sql);
   return { sql, queries };
 }
 
@@ -1045,7 +1033,6 @@ function publishSql(pending) {
     }
     return base(strings, ...values);
   };
-  sql.begin = base.begin;
   return { sql, queries };
 }
 
@@ -1392,7 +1379,6 @@ test('handleMessage - a canvas demotes a PDF at the same address', async () => {
     }
     return baseSql(strings, ...values);
   };
-  wrapped.begin = async (fn) => fn(wrapped);
   const { typesense, calls } = createTypesenseMock();
   const msg = putMessage('x.canvas');
 
@@ -1421,7 +1407,6 @@ test('handleMessage - a published Markdown page demotes a PDF at the same addres
     }
     return baseSql(strings, ...values);
   };
-  wrapped.begin = async (fn) => fn(wrapped);
   const { typesense, calls } = createTypesenseMock();
   const msg = putMessage('report.md');
 
@@ -1451,7 +1436,6 @@ describe('handleMessage - failed files are retried', () => {
       }
       return sql(strings, ...values);
     };
-    flaky.begin = async (fn) => fn(flaky);
     return { sql: flaky, queries };
   }
   const storageFor = () => {
