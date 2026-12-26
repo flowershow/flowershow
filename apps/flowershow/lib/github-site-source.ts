@@ -128,7 +128,10 @@ export type SourceCheck =
 
 /** Check the branch (default: the repository's own) and folder on GitHub. */
 export async function checkRepoSource(
-  access: Extract<RepoAccess, { ok: true }>,
+  access: Pick<
+    Extract<RepoAccess, { ok: true }>,
+    'fullName' | 'installationDbId'
+  >,
   branch: string | undefined,
   rootDir: string | null,
 ): Promise<SourceCheck> {

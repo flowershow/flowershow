@@ -64,6 +64,14 @@ vi.mock('@/lib/github', () => ({
   checkIfBranchExists: vi.fn(),
   fetchGitHubRepoTree: vi.fn(),
 }));
+vi.mock('@/lib/github-site-source', async (orig) => ({
+  ...(await orig<typeof import('@/lib/github-site-source')>()),
+  checkRepoSource: vi.fn(),
+}));
+vi.mock('@/lib/running-sync', () => ({ isSyncRunning: vi.fn() }));
+vi.mock('@/lib/cloudflare-worker', () => ({
+  triggerGitHubSyncWorkflow: vi.fn(),
+}));
 vi.mock('@/lib/content-store', () => ({
   deleteProject: vi.fn(),
   fetchFile: vi.fn(),
@@ -77,6 +85,9 @@ import { visitorCookie } from '@/__tests__/helpers/site-identities';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { revalidateTag } from 'next/cache';
+import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
+import { checkRepoSource } from '@/lib/github-site-source';
+import { isSyncRunning } from '@/lib/running-sync';
 import { deleteProject, fetchFile } from '@/lib/content-store';
 import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
@@ -3402,5 +3413,119 @@ describe('site.disconnectGitHub keeps comments working', () => {
   it('pins giscus.repo even when the DB config has no comments settings', async () => {
     const config = await disconnect(null);
     expect(config.giscus).toEqual({ repo: 'user/repo' });
+  });
+});
+
+describe('changing the root directory', () => {
+  const sync = vi.mocked(triggerGitHubSyncWorkflow);
+  const change = (over: Record<string, unknown> = {}, value = '/docs/') => {
+    const update = vi.fn().mockResolvedValue({});
+    const site = {
+      id: 'site-1',
+      userId: 'user-1',
+      members: [],
+      ghRepository: 'acme/handbook',
+      ghBranch: 'main',
+      rootDir: 'old',
+      installationRepository: {
+        repositoryFullName: 'acme/handbook',
+        installation: { id: 'inst', installationId: BigInt(77) },
+      },
+      ...over,
+    };
+    const result = createAuthenticatedCaller({
+      site: { findUnique: vi.fn().mockResolvedValue(site), update },
+    } as any)
+      .site.update({ id: 'site-1', key: SiteUpdateKey.rootDir, value })
+      .then(
+        () => null,
+        (error: Error) => error,
+      );
+    return { update, result };
+  };
+
+  beforeEach(() => {
+    sync.mockReset();
+    vi.mocked(deleteProject).mockClear();
+    vi.mocked(isSyncRunning).mockReset().mockResolvedValue(false);
+    vi.mocked(checkRepoSource)
+      .mockReset()
+      .mockResolvedValue({ ok: true, branch: 'main', isPrivate: false });
+  });
+
+  it.each([
+    ['is not in the repository', 'root_dir_not_found', /no folder "dcos"/],
+    ['cannot be checked', 'github_unavailable', /nothing was changed/],
+  ] as const)('is refused when the folder %s', async (_, code, message) => {
+    vi.mocked(checkRepoSource).mockResolvedValue({
+      ok: false,
+      code,
+      message: 'acme/handbook has no folder "dcos"',
+    });
+    const { update, result } = change({}, 'dcos');
+    expect((await result)?.message).toMatch(message);
+    expect(checkRepoSource).toHaveBeenCalledWith(
+      { fullName: 'acme/handbook', installationDbId: 'inst' },
+      'main',
+      'dcos',
+    );
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each(['../secret', 'a/docs'])('refuses the path %s', async (value) => {
+    const { update, result } = change({}, value);
+    expect((await result)?.message).toMatch(/path inside the repository/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('waits for a running sync', async () => {
+    vi.mocked(isSyncRunning).mockResolvedValue(true);
+    const { update, result } = change();
+    expect((await result)?.message).toMatch(/still syncing/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('syncs the new folder and saves it, without emptying the site', async () => {
+    vi.mocked(checkRepoSource).mockResolvedValue({
+      ok: true,
+      branch: 'trunk', // renamed on GitHub
+      isPrivate: false,
+    });
+    const { update, result } = change();
+    await result; // what it returns is not at issue here
+    expect(sync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rootDir: 'docs',
+        ghBranch: 'trunk',
+        githubInstallationId: '77',
+      }),
+    );
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'site-1' },
+      data: { rootDir: 'docs', ghBranch: 'trunk' },
+    });
+    expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['lost its GitHub link', { installationRepository: null }],
+    ['never had one', { installationRepository: null, ghRepository: null }],
+  ])('is refused when the site %s', async (_, over) => {
+    const { update, result } = change(over);
+    expect((await result)?.message).toMatch(/isn't connected to GitHub/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when the sync cannot start', async () => {
+    sync.mockRejectedValue(new Error('503'));
+    const { update, result } = change();
+    expect(await result).not.toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
   });
 });
