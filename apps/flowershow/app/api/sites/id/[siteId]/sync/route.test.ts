@@ -690,7 +690,9 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
         expect(where.publish.siteId).toBe(SITE_ID);
         return rows.filter(
           (r) =>
-            r.status === where.status &&
+            (where.status.in ?? [where.status]).includes(r.status) &&
+            (!where.publish.startedAt ||
+              r.publish.startedAt > where.publish.startedAt.gt) &&
             (!where.changeType || r.changeType !== where.changeType.not) &&
             (!where.path || where.path.in.includes(r.path)),
         );
@@ -716,6 +718,24 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
         toUpdate: ['a.md'],
         unchanged: ['b.md'],
       });
+    });
+
+    it('sends a file again that was never confirmed (expired)', async () => {
+      const row = { ...FAILED, status: 'expired' };
+      expect((await sync([row])).toUpdate).toEqual(['a.md']);
+    });
+
+    it('checks each file against its own failure', async () => {
+      const bFailedLater = { ...FAILED, path: 'b.md', publish: later };
+      const aOk = { ...FAILED, status: 'success', publish: later };
+      const bOkBefore = {
+        ...bFailedLater,
+        status: 'success',
+        publish: { startedAt: new Date('2026-01-01T12:00:00Z') },
+      };
+      expect(
+        (await sync([FAILED, bFailedLater, aOk, bOkBefore])).toUpdate,
+      ).toEqual(['b.md']);
     });
 
     it('reports it in a dry run too', async () => {

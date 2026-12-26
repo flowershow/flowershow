@@ -82,7 +82,8 @@ export async function loadFailedPaths(siteId: string, paths: string[]) {
   const failures = await prisma.publishFile.findMany({
     where: {
       publish: { siteId },
-      status: 'error',
+      // 'expired': the worker may have stored the hash but not the failure
+      status: { in: ['error', 'expired'] },
       changeType: { not: 'deleted' },
     },
     select: { path: true, publish: { select: { startedAt: true } } },
@@ -98,9 +99,11 @@ export async function loadFailedPaths(siteId: string, paths: string[]) {
   }
   if (failedAt.size === 0) return new Set<string>();
 
+  const oldest = Math.min(...[...failedAt.values()].map((d) => d.getTime()));
   const successes = await prisma.publishFile.findMany({
     where: {
-      publish: { siteId },
+      // No index on path: search only the publishes since the oldest failure
+      publish: { siteId, startedAt: { gt: new Date(oldest) } },
       status: 'success',
       path: { in: [...failedAt.keys()] },
     },
