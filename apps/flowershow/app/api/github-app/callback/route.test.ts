@@ -18,7 +18,12 @@ vi.mock('@/server/db', () => ({
   default: {
     account: { findMany: vi.fn() },
     gitHubInstallation: { findUnique: vi.fn(), upsert: vi.fn() },
-    gitHubInstallationRepository: { deleteMany: vi.fn(), createMany: vi.fn() },
+    gitHubInstallationRepository: {
+      findMany: vi.fn(async () => []),
+      deleteMany: vi.fn(),
+      createMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
   },
 }));
 vi.mock('@/server/auth', () => ({ authOptions: {} }));
