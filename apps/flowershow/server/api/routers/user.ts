@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { AccountDeletedEmail } from '@/emails/account-deleted';
 import { isLiveSiteStatus } from '@/lib/account-plans';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
+import {
+  deleteSiteContent,
+  finishSiteDeletion,
+} from '@/lib/delete-site-content';
 import { fetchGitHubScopeRepositories, fetchGitHubScopes } from '@/lib/github';
 import PostHogClient from '@/lib/server-posthog';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
@@ -342,12 +346,38 @@ export const userRouter = createTRPCRouter({
       const deletedUserEmail = user.email;
       const deletedUserName = user.name?.split(' ')[0] || user.username;
 
-      // Delete user (cascades to all relations per schema)
-      await ctx.db.user.delete({
-        where: { id: userId },
-      });
-
       const posthog = PostHogClient();
+
+      // Site content goes before the user row: if anything fails, the account
+      // and its sites are still there, so the user can try again.
+      let sites: { id: string; customDomain: string | null }[];
+      try {
+        for (const site of user.sites) await deleteSiteContent(site.id);
+        // Read again: a site may have been added meanwhile.
+        sites = await ctx.db.site.findMany({
+          where: { userId },
+          select: { id: true, customDomain: true },
+        });
+        // Delete user (cascades to all relations per schema)
+        await ctx.db.user.delete({
+          where: { id: userId },
+        });
+      } catch (err) {
+        console.error(`Deleting account ${userId} failed`, err);
+        posthog.captureException(err, 'system', {
+          operation: 'delete_account',
+          userId,
+        });
+        await posthog.shutdown();
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message:
+            "Couldn't finish deleting your account, so it is still here. Please try again.",
+        });
+      }
+
+      for (const site of sites) await finishSiteDeletion(site, posthog);
+
       posthog.capture({
         distinctId: userId,
         event: 'account_deleted',

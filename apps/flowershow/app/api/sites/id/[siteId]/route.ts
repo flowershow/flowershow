@@ -13,11 +13,11 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
-import { deleteProject } from '@/lib/content-store';
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import {
+  deleteSiteContent,
+  finishSiteDeletion,
+} from '@/lib/delete-site-content';
 import PostHogClient from '@/lib/server-posthog';
-import { deleteSiteCollection } from '@/lib/typesense';
-import { env } from '@/env.mjs';
 import prisma from '@/server/db';
 
 /**
@@ -193,43 +193,16 @@ export async function DELETE(
 
     const deletedFiles = site._count.blobs;
 
-    // Delete from R2 storage
-    try {
-      await deleteProject(siteId);
-    } catch (storageError) {
-      console.error('Error deleting from storage:', storageError);
-      const posthog = PostHogClient();
-      posthog.captureException(storageError, 'system', {
-        route: 'DELETE /api/sites/id/[siteId]',
-        siteId,
-        operation: 'delete_from_r2',
-      });
-      await posthog.shutdown();
-      // Continue with database deletion even if storage deletion fails
-    }
-
-    // Delete Typesense search collection
-    try {
-      await deleteSiteCollection(siteId);
-    } catch (typesenseError) {
-      console.error('Error deleting Typesense collection:', typesenseError);
-      // Continue with database deletion even if Typesense deletion fails
-    }
+    // Before the row, so a failure (500 below) can be retried
+    await deleteSiteContent(siteId);
 
     // Delete from database (cascades to blobs)
     await prisma.site.delete({
       where: { id: siteId },
     });
 
-    if (site.customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
-      try {
-        await removeDomainAndVariantFromVercelProject(site.customDomain);
-      } catch (domainError) {
-        console.error('Error removing custom domain from Vercel:', domainError);
-      }
-    }
-
     const posthogDel = PostHogClient();
+    await finishSiteDeletion(site, posthogDel);
     const { client_type, client_version } = getClientInfo(request);
     posthogDel.capture({
       distinctId: auth.userId,

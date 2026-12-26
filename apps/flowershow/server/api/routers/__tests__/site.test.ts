@@ -76,7 +76,8 @@ import { visitorCookie } from '@/__tests__/helpers/site-identities';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { revalidateTag } from 'next/cache';
-import { fetchFile } from '@/lib/content-store';
+import { deleteProject, fetchFile } from '@/lib/content-store';
+import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
@@ -2773,6 +2774,26 @@ describe('site router: publish vs admin', () => {
       id: 'site-1',
     });
     expect(rows.map((r) => r.publishedBy)).toEqual(['ada', null]);
+  });
+
+  it('delete removes the content first and keeps the site when that fails', async () => {
+    const db = createMockDb({ site: sharedSite() });
+    const deleteRow = vi.fn();
+    (db.site as any).delete = deleteRow;
+    const { userId } = sharedSite();
+    const before = vi.mocked(deleteProject).mock.calls.length;
+    vi.mocked(deleteProject).mockRejectedValueOnce(new Error('storage'));
+
+    const remove = () =>
+      createCallerAs(db, userId).site.delete({ id: 'site-1' });
+    await expect(remove()).rejects.toThrow();
+    expect(deleteRow).not.toHaveBeenCalled();
+
+    await remove();
+    expect(deleteSiteCollection).toHaveBeenCalledWith('site-1');
+    expect(deleteRow).toHaveBeenCalledTimes(1);
+    // The failed try, then once before and once after the row is deleted.
+    expect(vi.mocked(deleteProject).mock.calls.length - before).toBe(3);
   });
 
   it.each([
