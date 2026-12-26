@@ -1,5 +1,5 @@
 import { SitemapParamsSchema } from '@flowershow/api-contract';
-import { isFilePagePath } from '@flowershow/core';
+import { isFilePagePath, isNotFoundPageFile } from '@flowershow/core';
 import type { NextRequest } from 'next/server';
 import {
   anonRobotsHeaders,
@@ -102,7 +102,9 @@ export async function GET(
     (r) =>
       !(isFilePagePath(r.path) && filePageYieldsTo(r.app_path!, pagePaths)),
   );
-  const listedRows = rows.filter((r) => r.listed);
+  const listedRows = rows.filter(
+    (r) => r.listed && !isNotFoundPageFile(r.path),
+  );
   const xmlItems = listedRows.map((blob) => {
     if (blob.app_path === '/') return '';
     const permalink = (blob.permalink ?? blob.app_path)?.replace(/^\//, '');

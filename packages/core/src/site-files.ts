@@ -14,6 +14,19 @@ export const SITE_FOOTER_PATH = '_footer.html';
 export const SITE_NAVBAR_PATH = '_navbar.html';
 
 /**
+ * Root files that provide a site's own not-found page, as stored on
+ * `Blob.path`. Unlike site chrome they are ordinary Markdown pages, rendered
+ * with a 404 status, and never listed (sitemap, search, sidebar, feeds).
+ */
+export const NOT_FOUND_PAGE_FILES = ['404.md', '404.mdx'];
+
+/** True for a root `404.md` / `404.mdx`; only a leading `/` is ignored. */
+export function isNotFoundPageFile(path: string): boolean {
+  const normalized = path.startsWith('/') ? path.slice(1) : path;
+  return NOT_FOUND_PAGE_FILES.includes(normalized);
+}
+
+/**
  * All reserved root-level site-chrome files, as stored on `Blob.path` (no
  * leading `/`). Custom site chrome is HTML-only. These files are never served
  * as pages or raw files, and page listings (sidebar tree, home-page fallback)

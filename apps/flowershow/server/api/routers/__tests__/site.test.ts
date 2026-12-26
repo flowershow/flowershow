@@ -403,7 +403,11 @@ function createMockDb({
             .map((l) => blobs.find((b) => b.id === l.sourceBlobId))
             .filter((b) => b !== undefined)
             .map((b) => ({
-              sourceBlob: { appPath: b.appPath, metadata: b.metadata },
+              sourceBlob: {
+                path: b.path,
+                appPath: b.appPath,
+                metadata: b.metadata,
+              },
             }));
         }
         return results;
@@ -1254,9 +1258,12 @@ describe('site.getBacklinks', () => {
         appPath: '/source',
         metadata: { title: 'Source Page' },
       }),
+      // the custom 404 page is never advertised
+      makeBlob({ id: 'lost', path: '404.md', appPath: '/404' }),
     ];
     const links = [
       makeLink({ sourceBlobId: 'source', targetBlobId: 'target' }),
+      makeLink({ sourceBlobId: 'lost', targetBlobId: 'target' }),
     ];
     const caller = createCaller(createMockDb({ blobs, links }));
 

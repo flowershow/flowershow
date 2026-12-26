@@ -9,6 +9,8 @@ import {
   isConvertiblePath,
   isFilePagePath,
   isSiteChromeFile,
+  isNotFoundPageFile,
+  NOT_FOUND_PAGE_FILES,
   MARKDOWN_LIKE_EXTENSIONS,
   matchLinkTarget,
   SITE_CHROME_FILES,
@@ -1374,7 +1376,7 @@ export const siteRouter = createTRPCRouter({
                 },
               ],
               // Reserved site-chrome files (`_footer.html`) are not pages.
-              path: { notIn: [...SITE_CHROME_FILES] },
+              path: { notIn: [...SITE_CHROME_FILES, ...NOT_FOUND_PAGE_FILES] },
             },
             select: {
               path: true,
@@ -2492,7 +2494,7 @@ export const siteRouter = createTRPCRouter({
             distinct: ['sourceBlobId'],
             select: {
               sourceBlob: {
-                select: { appPath: true, metadata: true },
+                select: { path: true, appPath: true, metadata: true },
               },
             },
             orderBy: { sourceBlob: { path: 'asc' } },
@@ -2502,7 +2504,11 @@ export const siteRouter = createTRPCRouter({
             links
               // A draft is reachable by URL but never advertised: listing it
               // here would show its title on every page it links to
-              .filter(({ sourceBlob }) => !isDraft(sourceBlob.metadata))
+              .filter(
+                ({ sourceBlob }) =>
+                  !isDraft(sourceBlob.metadata) &&
+                  !isNotFoundPageFile(sourceBlob.path),
+              )
               .map(({ sourceBlob }) => ({
                 appPath: sourceBlob.appPath,
                 title: (sourceBlob.metadata as Record<string, unknown> | null)
@@ -2538,7 +2544,7 @@ export const siteRouter = createTRPCRouter({
             const [allBlobs, links] = await Promise.all([
               ctx.db.blob.findMany({
                 where: { siteId: input.siteId, appPath: { not: null } },
-                select: { id: true, appPath: true, metadata: true },
+                select: { id: true, path: true, appPath: true, metadata: true },
               }),
               ctx.db.link.findMany({
                 where: { siteId: input.siteId, targetBlobId: { not: null } },
@@ -2548,7 +2554,9 @@ export const siteRouter = createTRPCRouter({
             ]);
 
             // A draft is never advertised, so it is not a node (nor its links)
-            const blobs = allBlobs.filter((b) => !isDraft(b.metadata));
+            const blobs = allBlobs.filter(
+              (b) => !isDraft(b.metadata) && !isNotFoundPageFile(b.path),
+            );
             const blobIds = new Set(blobs.map((b) => b.id));
 
             return {
@@ -2597,7 +2605,7 @@ export const siteRouter = createTRPCRouter({
           const [neighborBlobs, interLinks] = await Promise.all([
             ctx.db.blob.findMany({
               where: { id: { in: neighborIdList }, appPath: { not: null } },
-              select: { id: true, appPath: true, metadata: true },
+              select: { id: true, path: true, appPath: true, metadata: true },
             }),
             ctx.db.link.findMany({
               where: {
@@ -2626,7 +2634,9 @@ export const siteRouter = createTRPCRouter({
           // Drop draft neighbours (and their links); a draft focal page keeps
           // itself, since its viewer is already on it
           const blobs = neighborBlobs.filter(
-            (b) => b.id === input.blobId || !isDraft(b.metadata),
+            (b) =>
+              b.id === input.blobId ||
+              (!isDraft(b.metadata) && !isNotFoundPageFile(b.path)),
           );
           const blobIds = new Set(blobs.map((b) => b.id));
 

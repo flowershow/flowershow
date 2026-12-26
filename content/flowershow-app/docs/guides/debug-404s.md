@@ -15,6 +15,23 @@ For your homepage (`/`), Flowershow looks for `/README.md` or `/index.md` at the
 
 If you've set a `rootDir` in site settings (e.g. `/docs`), all paths are resolved relative to that directory. For example, visiting `/quick-start` resolves to `/docs/quick-start.md`, `/docs/quick-start/README.md`, or `/docs/quick-start/index.md`.
 
+## Your own 404 page
+
+Add a `404.md` (or `404.mdx`) file to the root of your site (inside your `rootDir`, if you set one). Flowershow shows it for any address with no page, inside your navbar, footer and theme, and still answers with HTTP status 404.
+
+```markdown
+---
+title: Nothing here
+---
+
+That page has moved or never existed. Try the [home page](/) or the [blog](/blog).
+```
+
+- Use absolute links (`/blog`), since the page can appear at any depth.
+- It is not listed in your sidebar, search, sitemap or feeds, and `/404` itself is also a 404.
+- Frontmatter `layout: plain` drops the page header and width limit. The wrapper has the class `not-found-page`, for `custom.css`.
+- Without a `404.md`, visitors see the default "Page Not Found" message.
+
 ## Common causes
 
 ### Missing index file

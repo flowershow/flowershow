@@ -4,6 +4,7 @@ import {
   isConvertiblePath,
   isFilePagePath,
   isMarkdownLikePage,
+  isNotFoundPageFile,
   isSiteChromeFile,
   normalizeAuthors,
   tagFromHref,
@@ -54,6 +55,7 @@ import { loadCardImages } from '@/lib/social-card-images';
 import { generateScopedCss } from '@/lib/generate-scoped-css';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
+import { notFoundSignal } from '@/lib/not-found-signal';
 import { resolvePageChrome } from '@/lib/page-chrome';
 import { displayDescription } from '@/lib/page-description';
 import { resolveHeroConfig } from '@/lib/hero-config';
@@ -113,7 +115,7 @@ import { resolveConfigRedirect } from '@/lib/config-redirect';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { buildPageTitle, resolveSiteName } from '@/lib/site-config';
 import { ensureLeadingSlash, frontmatterText } from '@/lib/utils';
-import type { PageMetadata } from '@/server/api/types';
+import type { PageMetadata, SiteLookupResult } from '@/server/api/types';
 import { resolveTocStyle, styleOf } from '@/lib/toc-style';
 import { pageLayout, resolveLayout } from '@/lib/layout';
 import { adjacentPages } from '@/lib/page-sequence';
@@ -361,10 +363,33 @@ export async function generateMetadata(props: {
   };
 }
 
-export default async function SitePage(props: {
+type SitePageProps = {
   params: Promise<RouteParams>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+export default async function SitePage(props: SitePageProps) {
+  // not-found.tsx waits on this: it must be resolved on every way out
+  const signal = notFoundSignal();
+  let site: SiteLookupResult | undefined;
+  let missing: SiteLookupResult | null = null;
+  try {
+    return await renderSitePage(props, (found) => {
+      site = found;
+    });
+  } catch (error) {
+    // notFound() (a redirect or error lands here too, and shows no 404)
+    missing = site ?? null;
+    throw error;
+  } finally {
+    signal.resolve(missing);
+  }
+}
+
+async function renderSitePage(
+  props: SitePageProps,
+  onSite: (site: SiteLookupResult) => void,
+) {
   const params = await props.params;
   const projectName = decodeURIComponent(params.project);
   const userName = decodeURIComponent(params.user);
@@ -372,6 +397,7 @@ export default async function SitePage(props: {
   const decodedSlug = slug.replace(/%20/g, '+');
 
   const site = await getSite(userName, projectName);
+  onSite(site);
   const siteHostname =
     site.customDomain ?? `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
@@ -415,6 +441,15 @@ export default async function SitePage(props: {
   if (!blob) redirectIfConfigured(siteConfig, decodedSlug);
 
   if (blob && isSiteChromeFile(blob.path)) {
+    notFound();
+  }
+  // `/404` is itself a real 404 (showing the custom page); `publish: false`
+  // pages are refused here too, so the 404 knows its site.
+  if (
+    blob &&
+    (isNotFoundPageFile(blob.path) ||
+      (blob.metadata as PageMetadata | null)?.publish === false)
+  ) {
     notFound();
   }
 
