@@ -564,13 +564,10 @@ function summarise(
       `Some files failed to process${failed.length ? `:\n${failed.join('\n')}` : '.'}`,
     );
   }
-  const overtaken =
-    last && last.status !== 'pending'
-      ? (last.blobs ?? []).filter((b) => b.status === 'canceled')
-      : [];
+  const overtaken = (last?.blobs ?? []).filter((b) => b.status === 'canceled');
   if (overtaken.length) {
     parts.push(
-      `Not confirmed, because another publish of this site sent or removed these files at the same time (check the site before publishing them again, so that you don't put an older version back): ${overtaken.map((b) => b.path).join(', ')}`,
+      `Not confirmed, because another publish of this site ran at the same time and may have replaced or removed these files (check the site before publishing them again, so that you don't put an older version back): ${overtaken.map((b) => b.path).join(', ')}`,
     );
   }
   if (target.claimUrl) {

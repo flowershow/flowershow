@@ -230,7 +230,7 @@ describe('publish (anonymous)', () => {
     expect(res.message).toContain('index.md: bad frontmatter');
   });
 
-  it.each(['complete', 'error'])(
+  it.each(['complete', 'error', 'pending'])(
     'names files that another publish overtook (%s)',
     async (status) => {
       deps = makeDeps({
@@ -239,10 +239,16 @@ describe('publish (anonymous)', () => {
           blobs: [
             { path: 'a.md', status: 'canceled', error: null },
             { path: 'b.md', status: 'success', error: null },
+            ...(status === 'error'
+              ? [{ path: 'c.md', status: 'error', error: 'bad' }]
+              : []),
           ],
         }),
       });
-      const res = await publish({ files: [html] }, { kind: 'anon' }, deps);
+      const res = await publish({ files: [html] }, { kind: 'anon' }, deps, {
+        pollDeadlineMs: 0,
+      });
+      if (status === 'error') expect(res.message).toContain('c.md: bad');
       expect(res.message).toMatch(
         /Not confirmed, .*another publish.*: a\.md$/m,
       );
@@ -269,6 +275,7 @@ describe('publish (anonymous)', () => {
       { kind: 'user', userId: 'u1' },
       deps,
     );
+    expect(deps.status).not.toHaveBeenCalled();
     expect(res.message).not.toMatch(/other\.md|still processing/);
   });
 });
