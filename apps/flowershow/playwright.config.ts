@@ -8,6 +8,7 @@ import {
   PASSWORD_CUSTOM_DOMAIN_SITE_CUSTOM_DOMAIN,
   PASSWORD_SITE_BASE_URL,
   PREMIUM_SITE_CUSTOM_DOMAIN,
+  STATIC_MDX_SITE_BASE_URL,
 } from './e2e/helpers/seed';
 
 dotenv.config();
@@ -57,6 +58,8 @@ export default defineConfig({
         '**/password-protection-custom-domain.spec.ts',
         // List blocks run against their own seeded site (the listings project).
         '**/listings*.spec.ts',
+        // Its own site too (the static-mdx project).
+        '**/static-mdx.spec.ts',
         // Site roles run on the dashboard host (the site-roles project).
         '**/site-roles.spec.ts',
         // Members-only sites run under their own projects below.
@@ -157,6 +160,16 @@ export default defineConfig({
         basePath: '',
       } as any,
       testMatch: ['**/listings*.spec.ts'],
+      dependencies: ['setup'],
+    },
+    {
+      name: 'static-mdx',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: STATIC_MDX_SITE_BASE_URL,
+        basePath: '',
+      } as any,
+      testMatch: ['**/static-mdx.spec.ts'],
       dependencies: ['setup'],
     },
     {
