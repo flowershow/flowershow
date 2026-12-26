@@ -15,7 +15,7 @@ describe('getEntitlements', () => {
   it('PREMIUM has all features and premium limits', () => {
     const e = getEntitlements({ plan: 'PREMIUM' });
     expect(e.isPaid).toBe(true);
-    expect(e.features.size).toBe(9);
+    expect(e.features.size).toBe(10);
     for (const f of Object.values(Feature))
       expect(e.features.has(f)).toBe(true);
     expect(e.limits.siteSoftBytes).toBe(5 * GB);
