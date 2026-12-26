@@ -6,6 +6,7 @@ import { PremiumDowngradeEmail } from '@/emails/premium-downgrade';
 import { PremiumExpiredEmail } from '@/emails/premium-expired';
 import { PremiumUpgradeEmail } from '@/emails/premium-upgrade';
 import { RenewalReminderEmail } from '@/emails/renewal-reminder';
+import { isLiveSiteStatus } from '@/lib/account-plans';
 import { sendEmail } from '@/lib/email';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
 import PostHogClient from '@/lib/server-posthog';
@@ -150,10 +151,10 @@ export async function POST(req: Request) {
             where: { siteId: checkoutSession.metadata.siteId },
           });
 
-          // If there's an existing canceled subscription, delete it
+          // If there's an existing subscription that is over, delete it
           if (
             existingSubscription &&
-            existingSubscription.status === 'canceled'
+            !isLiveSiteStatus(existingSubscription.status)
           ) {
             await prisma.subscription.delete({
               where: { id: existingSubscription.id },

@@ -4,6 +4,7 @@
 
 - New `fl create --from-github owner/repo`: create a site that syncs from a GitHub repository, with `--branch`, `--root-dir` and `--name`. If the Flowershow GitHub App can't read the repository yet, the error gives the link a person has to open; then run the command again. Running it for an existing site starts a new sync.
 - New `fl domain set <domain>`, `fl domain status` and `fl domain remove`: manage a site's custom domain without the dashboard. `set` and `status` print the exact DNS records to add and whether the domain is working yet. The site must be on Premium, and only its owner can change the domain.
+- New `fl upgrade`: get a payment link for Premium (one site) or, with `--plan unlimited` or `--plan ultra`, for your whole account. It never charges: you confirm the payment on Stripe's page.
 - All of these take `--json`: one object on stdout with `ok`, and on failure `error` (the message), `code` (a stable code such as `premium_required` or `domain_in_use`) and any link a person has to open, such as `upgradeUrl` or `installUrl`.
 
 ## 2.12.0

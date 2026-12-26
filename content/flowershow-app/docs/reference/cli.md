@@ -310,6 +310,17 @@ fl domain remove --name <site-name>
 
 Add the records at your DNS provider, then run `fl domain status` until it says `active`. See [Custom domain](/docs/reference/custom-domain#from-the-command-line-or-api) for `--json` output and the API.
 
+### Upgrade
+
+Get a payment link for a paid plan (requires `fl` 2.13.0 or later):
+
+```bash
+fl upgrade --name <site-name>    # Premium for one site
+fl upgrade --plan unlimited      # every site in your account
+```
+
+`fl` never charges you. Open the link, check the price on Stripe's page and confirm there, then run the command again to see that the plan is on. Add `--interval year` to pay yearly and `--json` for scripts and agents. The API is `POST https://cloud.flowershow.app/api/billing/checkout` with `{"plan": "premium", "interval": "month", "siteId": "…"}`.
+
 ## Annotations
 
 With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note.

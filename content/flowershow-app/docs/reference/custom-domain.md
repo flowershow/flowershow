@@ -113,7 +113,7 @@ fl domain set docs.mycompany.com --name my-site --json
 
 Add every record with `"required": true` at your DNS provider, then run `fl domain status --name my-site --json` until `status` is `active`. `pending_verification` means the TXT record is still missing, `pending_dns` means the A or CNAME record is. `fl domain remove` takes the domain off again.
 
-The API is `GET`, `PUT` (`{"domain": "docs.mycompany.com"}`) and `DELETE` on `https://cloud.flowershow.app/api/sites/id/{siteId}/domain`, with a token from [cloud.flowershow.app/tokens](https://cloud.flowershow.app/tokens) as `Authorization: Bearer fs_pat_…`. It returns the same fields without `ok`. Only the site's owner can change the domain.
+The API is `GET`, `PUT` (`{"domain": "docs.mycompany.com"}`) and `DELETE` on `https://cloud.flowershow.app/api/sites/id/{siteId}/domain`, with a token from [cloud.flowershow.app/tokens](https://cloud.flowershow.app/tokens) as `Authorization: Bearer fs_pat_…`. It returns the same fields without `ok`. Only the site's owner can change the domain. If the site isn't on Premium, `fl upgrade --name my-site` gives a payment link for a person to open.
 
 > [!note]
 > Behind a proxy such as Cloudflare, Flowershow can't see that your DNS is right until someone opens the site through the domain. Open it once, then check the status again.

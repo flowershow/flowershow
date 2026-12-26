@@ -76,30 +76,28 @@ Claims and removals of one apex/`www` pair take the same advisory lock, so they 
 
 Creating the site moves from `POST /api/sites` into `lib/create-site.ts`, used by both routes.
 
-## Leg 3: Premium (design only, stops for Rufus)
+## Leg 3: Premium
 
 **Most of this is already solved.** Every site an account owns is Premium while the account is on Unlimited or Ultra, or has a plan granted by hand, and both create routes apply that straight away. On such an account `fl create` then `fl domain set` works with no upgrade step. What is missing is the account on the Free plan.
 
-**Recommended: return a Stripe Checkout link; never charge.**
+**Built: return a Stripe Checkout link; never charge.**
 
-- `fl upgrade [--name site] [--plan premium|unlimited|ultra] [--interval month|year] --json`, over `POST /api/billing/checkout` `{ plan, interval, siteId? }`, returns `{ checkoutUrl, plan, interval, amount, currency, expiresAt }`. Already covered: `{ alreadyPremium: true, via }` and no link.
-- `GET /api/billing/plan` says what the account has. The agent polls it, or the site's `plan`, after the person pays.
+- `fl upgrade [--name site] [--plan premium|unlimited|ultra] [--interval month|year] --json`, over `POST /api/billing/checkout` `{ plan, interval, siteId? }`, returns `{ checkoutUrl, amount, currency, expiresAt, alreadyPremium, … }`.
+- It defaults to Premium for one site, paid monthly: the smallest commitment. The person can still change their mind on Stripe's page.
+- Running it again is how an agent sees that the person has paid (`alreadyPremium: true`), so there is no separate status endpoint.
 - The person sees the price on Stripe's page and presses Subscribe. That is the explicit confirmation. The API has no way to charge.
-- `premium_required` errors from leg 1 then point at this command.
-- It reuses the dashboard's two checkout mutations, moved into a shared function with the same guards. Two guards change: a Stripe idempotency key per site, plan, interval and time window, so asking twice gives the same link; and the per-site check blocks any subscription that isn't over (`isLiveSiteStatus`), not only `active` ones. Two links for *different* plans could still both be paid, so links expire after 30 minutes.
-- Built and tested in Stripe test mode only.
+- It shares `lib/checkout.ts` with the dashboard. Two guards got stricter for both: asking twice within half an hour gives the same session (Stripe idempotency key), and any subscription that isn't over blocks a new one, not only `active` ones. Links for *different* plans or intervals could still both be paid, so links last at most 61 minutes.
+- Tested in Stripe test mode only.
 
 **Option B: charge a saved card.** Fully hands-off, but a leaked or misused token could spend money, and "the person confirmed" would rest on the agent's word. Banks can also demand a 3-D Secure check, which needs a browser anyway. Per-site Premium buyers have no account-level Stripe customer to charge either. Not recommended.
 
 **Option C: build nothing.** Enough if the only user is an account that already has a plan. Free accounts would still need the dashboard once.
 
-**Decision for Rufus:** go with the checkout link? And should `fl upgrade` default to per-site Premium or to Unlimited?
-
 ## MCP server
 
 The REST handlers can be called in-process like today's tools, so these are thin wrappers for a later PR:
 
-- **Expose:** `create-site-from-github` (returns `installUrl` when a person must act), `set-domain`, `domain-status`, and with leg 3 `get-upgrade-link`.
+- **Expose:** `create-site-from-github` (returns `installUrl` when a person must act), `set-domain`, `domain-status`, and `get-upgrade-link`.
 - **Leave out:** removing a domain and anything that charges. They are rare, and a chat misreading is costly.
 - Today's only OAuth scope covers creating and publishing sites. Domains and billing links go beyond what people agreed to, so they need a new scope and fresh consent.
 
