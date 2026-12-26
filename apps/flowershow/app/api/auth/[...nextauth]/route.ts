@@ -16,8 +16,9 @@ export async function GET(
   const login = failedEmailLinkLogin({
     requestUrl: request.url,
     location,
-    // NextAuth's own origin, which it takes from its settings.
-    baseUrl: new URL(location, request.url).origin,
+    // Not NextAuth's origin: NEXTAUTH_URL may name another host (it does
+    // locally), and only the cloud host has the login page.
+    baseUrl: `${env.VERCEL_URL ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`,
     allowedHosts: [
       env.NEXT_PUBLIC_HOME_DOMAIN,
       env.NEXT_PUBLIC_CLOUD_DOMAIN,
