@@ -186,6 +186,7 @@ export interface PageMetadata {
       };
   showEditLink?: boolean;
   showReadingTime?: boolean;
+  showLastUpdated?: boolean;
   /** `false` hides the site navbar on this page (overrides site config). */
   showNavbar?: boolean;
   /** `false` hides the site footer on this page (overrides site config). */

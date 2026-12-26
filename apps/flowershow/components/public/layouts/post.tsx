@@ -3,7 +3,9 @@ import { CalendarIcon, ChevronRightIcon, ClockIcon } from 'lucide-react';
 import Image from '@/components/public/site-image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { UpdatedDate } from '@/components/public/layouts/updated-date';
 import type { Breadcrumb } from '@/lib/breadcrumbs';
+import type { LastUpdated } from '@/lib/last-updated';
 import { formatLongDate } from '@/lib/listing/dates';
 import type { ListingItem } from '@/lib/listing/items';
 import type { PostHero } from '@/lib/post/hero';
@@ -26,6 +28,7 @@ interface PostLayoutProps {
   date?: unknown;
   locale: string;
   readingTime?: string;
+  updated?: LastUpdated;
   hero?: PostHero | null;
   tags?: string[];
   /** false when the full-width Hero replaces the page header (showHero: true). */
@@ -77,14 +80,18 @@ function Byline({
   date,
   locale,
   readingTime,
+  updated,
 }: {
   authors: PostAuthor[];
   date: unknown;
   locale: string;
   readingTime?: string;
+  updated?: LastUpdated;
 }) {
   const hasDate = isFrontmatterDate(date);
-  if (authors.length === 0 && !hasDate && !readingTime) return null;
+  if (authors.length === 0 && !hasDate && !readingTime && !updated) {
+    return null;
+  }
   const avatars = authors.filter((a) => a.avatar).slice(0, MAX_AVATARS);
   // Same wrappers as the page header (themes lay the byline out with them):
   // the authors container holds avatars and names, the date and reading time follow
@@ -116,9 +123,10 @@ function Byline({
           <AuthorNames authors={authors} />
         </div>
       )}
-      {(hasDate || readingTime) && (
+      {(hasDate || readingTime || updated) && (
         <div className="post-byline-meta">
           {hasDate && <PostDate date={date} locale={locale} />}
+          {updated && <UpdatedDate updated={updated} locale={locale} />}
           {readingTime && (
             <span className="page-header-reading-time">
               <ClockIcon
@@ -212,6 +220,7 @@ export function PostLayout({
   date,
   locale,
   readingTime,
+  updated,
   hero,
   tags = [],
   showHeader = true,
@@ -232,6 +241,7 @@ export function PostLayout({
               date={date}
               locale={locale}
               readingTime={readingTime}
+              updated={updated}
             />
             {hero && <Hero hero={hero} />}
           </header>

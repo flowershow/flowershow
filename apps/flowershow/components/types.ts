@@ -121,6 +121,11 @@ export interface SiteConfig {
    */
   showReadingTime?: boolean;
   /**
+   * Show "Updated <date>" in the page header. Off by default; a page can
+   * override it with `showLastUpdated`, and state the date with `updated`.
+   */
+  showLastUpdated?: boolean;
+  /**
    * `false` hides the site navbar on every page. A page can override it with
    * `showNavbar` in frontmatter.
    */
