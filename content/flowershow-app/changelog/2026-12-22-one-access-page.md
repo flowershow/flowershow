@@ -17,6 +17,8 @@ Your site has a new **Access** tab. It shows the people you've invited and, belo
 **Fixes**
 
 - Opening an email sign-in link more than 10 minutes after you started, or in a different browser, now takes you on to the site instead of stopping at a "link has expired" page.
+- The [docs home](/docs) and [agents page](/docs/agents) now show their content to AI agents and search engines, which used to see a blank page, and start with a quick start.
+- If you installed the Flowershow skill with `npx skills add flowershow/flowershow`, it stopped updating when the skill moved to its own repository. To switch, run `npx skills remove flowershow --global`, then `npx skills add flowershow/skills --global`.
 - To cut down on spam sites, new accounts can't be created with a temporary email address. Existing accounts aren't affected.
 
 See [[password-protection|Password protection]] and [[collaborators|Invite people to a site]].

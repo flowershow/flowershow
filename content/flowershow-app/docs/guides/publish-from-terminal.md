@@ -13,7 +13,7 @@ By the end you'll know how to publish files, push updates incrementally, preview
 
 ## What you need
 
-- A Flowershow account (sign up for free at [flowershow.app](https://flowershow.app))
+- A Flowershow account (sign up for free at [flowershow.app](https://flowershow.app)), or none to [try it first](/docs/reference/cli#publish-without-an-account)
 - Some Markdown files you want to publish
 
 ---
@@ -67,7 +67,7 @@ The CLI will:
 1. Scan everything inside `./my-notes`
 2. Create a new site named after the folder
 3. Upload all the files
-4. Give you a URL like `https://my.flowershow.app/@{username}/my-notes`
+4. Give you a URL like `https://my-notes-{username}.flowershow.me`
 
 ### From a single file
 

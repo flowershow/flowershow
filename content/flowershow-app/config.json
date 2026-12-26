@@ -392,6 +392,10 @@
       "to": "/docs"
     },
     {
+      "from": "/docs/custom-domains",
+      "to": "/docs/reference/custom-domain"
+    },
+    {
       "from": "/publish",
       "to": "/cli"
     },

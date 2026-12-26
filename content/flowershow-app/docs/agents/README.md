@@ -7,6 +7,27 @@ New here? See [publishing with your AI](/ai) for a quick overview.
 
 Flowershow is designed to work well with AI agents and coding assistants. Ask your AI to publish, and it turns your Markdown, HTML and converted documents into a website, then configures and styles the site for you.
 
+## For AI agents
+
+Read the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md) first. It is one file with the complete steps to install `fl`, publish, update, configure and connect a domain. Installing it is optional.
+
+The short version, for an agent with a terminal:
+
+```bash
+# Install fl without sudo (macOS / Linux)
+export FL_INSTALL_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+curl -fsSL https://flowershow.app/install.sh | sh
+
+# Publish without an account (7 days, with a claim link)
+fl --anon --yes ./my-folder
+
+# Or publish to your account
+fl login
+fl --yes ./my-folder
+```
+
+Starting from an empty folder? Write a `README.md`, publish it with `fl --anon --yes .`, and you have a live link to share plus a claim link to keep the site. To look something up, use the [docs index](/docs/sitemap.md) and add `.md` to any docs URL.
+
 ## Get started
 
 - **Claude or ChatGPT app:** add the connector URL `https://flowershow.app/api/mcp`, then ask it to publish. No account needed to try it. See [Publish from Claude and ChatGPT](/docs/agents/mcp).

@@ -3,6 +3,9 @@ title: Getting Started
 description: Go from markdown files to a live website in under a minute.
 ---
 
+> [!tip] AI agents: read the skill first
+> The [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md) is one file with the complete steps to set up, publish, configure and connect a domain. Read it before these pages, so you don't have to piece the steps together.
+
 Pick the method that fits how you work.
 
 - [[from-obsidian|From Obsidian]] — publish directly from your vault, no GitHub account needed

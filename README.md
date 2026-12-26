@@ -25,24 +25,27 @@ Just login in the website and you can publish in seconds by drag and drop, from 
 The CLI is a single binary called `fl`.
 
 ```bash
-# Install (macOS / Linux)
+# Install (macOS / Linux). To avoid sudo, first run: export FL_INSTALL_DIR="$HOME/.local/bin"
 curl -fsSL https://raw.githubusercontent.com/flowershow/flowershow/main/apps/cli/install.sh | sh
 
-# Log in and publish a folder or file
+# Try it without an account: live for 7 days, with a claim link to keep it
+fl --anon ./my-notes
+
+# Or log in and publish a folder or file to your account
 fl login
 fl ./my-notes
 ```
 
 Windows: download `fl_windows_amd64.zip` from the [latest release](https://github.com/flowershow/flowershow/releases/latest) and put `fl.exe` on your `PATH`. Full details: [CLI reference](https://flowershow.app/docs/reference/cli).
 
-Using an AI agent (Claude, ChatGPT, Codex, Cursor)? See https://flowershow.app/docs/agents.
+**Using an AI agent** (Claude Code, Codex, Cursor)? Have it read the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md), one file that covers installing `fl`, publishing, configuration and custom domains. For Claude and ChatGPT chats, see https://flowershow.app/docs/agents.
 
 ---
 ---
 
 # For Developers (contributing to Flowershow itself)
 
-**You do not need anything below to use Flowershow.** To install and publish, see [Install and publish](#install-and-publish) above. This section is only for people developing the Flowershow platform from source.
+**You do not need anything below to use Flowershow.** To install and publish, see [Publish](#publish) above. This section is only for people developing the Flowershow platform from source.
 
 ## Monorepo Structure
 
