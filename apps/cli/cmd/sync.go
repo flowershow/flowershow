@@ -51,9 +51,11 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 
 	// Checked before anything changes, here or on the server.
 	var siteCfg *siteconfig.Config
-	if info, err := os.Stat(inputPath); err == nil && info.IsDir() {
-		if siteCfg, err = siteconfig.Read(inputPath); err != nil {
-			return fail(err.Error())
+	if absPath, err := filepath.Abs(inputPath); err == nil { // "" is the current folder
+		if info, err := os.Stat(absPath); err == nil && info.IsDir() {
+			if siteCfg, err = siteconfig.Read(absPath); err != nil {
+				return fail(err.Error())
+			}
 		}
 	}
 

@@ -53,6 +53,12 @@ func TestPublish_BrokenConfig_ChangesNothing(t *testing.T) {
 		out, err := captureOutput(t, func() error { return runSync(dir, "notes", false, false) })
 		check(t, f, out, err)
 	})
+	t.Run("fl sync, empty path", func(t *testing.T) {
+		f := setupFakeAPI(t, true, "notes")
+		t.Chdir(broken(t, "notes"))
+		out, err := captureOutput(t, func() error { return runSync("", "notes", false, false) })
+		check(t, f, out, err)
+	})
 	t.Run("anonymous folder, logged in", func(t *testing.T) {
 		f := setupFakeAPI(t, true)
 		dir := makeAnonFolder(t, "notes", anonSiteID, "fs_claim_saved")
