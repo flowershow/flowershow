@@ -1,6 +1,6 @@
 # Pull request previews: spec
 
-**Status**: independently reviewed; waiting for Rufus's decision on the new GitHub App permission (2026-12-26). Nothing is built yet.
+**Status**: reviewed twice (Opus, Fable), findings applied; waiting for Rufus's decision on the new GitHub App permission (2026-12-26). Nothing is built yet.
 **Tracks**: bead `flowershow-hpbm`, GitHub #1633.
 
 ## In short
@@ -13,7 +13,7 @@ When someone opens a pull request on a repo that feeds a Flowershow site, Flower
 
 | Choice | Recommended | Backup |
 |---|---|---|
-| GitHub permission | Add one: **Pull requests: read and write**. Each GitHub account owner must approve it before previews work for them. Until then, existing syncs keep working. | Build every pushed branch with no new permission, and show links only in the dashboard. |
+| GitHub permission | Add one: **Pull requests: read and write**. Each GitHub account owner must approve it before previews work for them. Until then, existing syncs keep working. It also technically allows editing and closing pull requests, which we would not do. | A narrower new permission, **Commit statuses: write**: a link in the checks box, with no comment or list of changed pages. With no new permission at all, no link can appear on the pull request. |
 | Who gets it | **Premium sites** first. It is easier to open up later than to take away. | All plans, with a lower cap on Free. |
 | Default | **Off**, one switch per site. A private repo's unmerged drafts should not go online without the owner choosing it. | On for public repos, off for private ones. |
 
@@ -62,43 +62,46 @@ Everything is keyed by `siteId`: `Blob` is unique on `(siteId, path)`, and so ar
 
 ### Data
 
-Two columns on preview rows, one on real sites. All are additive:
+Four columns on preview rows, one on real sites. All are additive:
 
 | Column | Meaning |
 |---|---|
 | `previewOfId` | The live site. `onDelete: SetNull`, so the nightly job can still find and clean up the preview. |
 | `previewPrNumber` | Set only on previews. Site lists filter on it being null. Unique together with `previewOfId`. |
+| `previewHeadSha` | The commit the preview should show. |
+| `previewPublishId` | The current build, set by the app before it starts one, so it can always be found and stopped. |
 | `prPreviews` (real sites) | The switch. Default false. |
 
 A preview row also has `isTemporary = true`, `expiresAt` = last push + 30 days, no `anonymousOwnerId`, and the live site's owner. Rendering settings and plan are copied from the live site on every build, so it looks the same. `customDomain`, `ghRepository`, `ghBranch` and the installation link stay empty, so a push can never match a preview.
 
 ### Address
 
-`{live subdomain}-pr-{number}-{8 characters}.flowershow.me`, with the live part shortened to fit DNS's 63-character limit. It is a single label, so the wildcard domain already covers it. The last part is there because a private repo's drafts would otherwise be guessable. It is derived from a server secret, the live site's id and the pull request number, so reopening gives the same address even after cleanup. `projectName` is set to the same string, because the public lookup by username and site name would otherwise reveal the address.
+`{live subdomain}-pr-{number}-{8 characters}.flowershow.me`, with the live part shortened to fit DNS's 63-character limit. It is a single label, so the wildcard domain already covers it. The last part is there because a private repo's drafts would otherwise be guessable. It is derived from the existing `SITE_ACCESS_JWT_SECRET`, the live site's id and the pull request number, so reopening gives the same address even after cleanup. `projectName` is set to the same string, because the public lookup by username and site name would otherwise reveal the address.
 
 ### GitHub permission and events
 
 The live app holds contents, metadata and administration (read) and repository webhooks (write), and receives `push` and `repository` (checked through GitHub's public API, 2026-12-26). None of these lets it receive pull request events or write on a pull request. **A link on the pull request therefore needs a new permission.**
 
 - **Add:** Pull requests, read and write. This one permission covers the `pull_request` event, the list of changed files, and creating and editing the comment.
-- **Effect on current users:** GitHub emails each account owner a request. Until they approve, the app keeps its current permissions, so **live sync carries on**. Only previews wait for approval.
+- **Effect on current users:** GitHub emails every account that installed the app, including Free users who cannot use previews. In an organisation, only an owner can approve, so a site owner may have to ask them. Approval covers all the repos the app is installed on. Until they approve, the app keeps its current permissions, so **live sync carries on**. Only previews wait for approval.
 - **Suggested later, as a separate change:** drop administration (read) and repository webhooks (write). I found no use of either in this repo; Ola should confirm. Removals take effect at once, so they should not be mixed into this rollout.
 - **Who does it:** Ola owns the app's settings. Doing it early is safe, because the webhook handler ignores events it does not know.
 
-Narrower option considered: "Commit statuses: write" puts a link in the checks list. It gives no pull request events, so we would build every branch and guess when to clean up.
+Narrower option: "Commit statuses: write" puts a link in the checks box, using the `push` events we already get. Pushes to forks never reach us, and deleting a branch would remove its preview. We would build every pushed branch, with or without a pull request, and branches left after a merge would stay up until they expire. Owners must approve this one too, so the choice is about how much access we ask for, not whether we ask.
 
 ### Flow
 
 | Event (`pull_request`) | What happens |
 |---|---|
-| `opened`, `reopened`, `synchronize`, or `edited` with a new base branch | For each site on that repo with the switch on, Premium, public, and `ghBranch` equal to the base branch: check the limits, create or refresh the preview row, then call `/sync` with the pull request's current head commit in place of the branch name. |
-| `closed`, or base branch changed away | End the preview (see Cleanup) and edit the comment. |
+| `opened`, `reopened`, `synchronize` | For each site on that repo with the switch on, Premium, public, and `ghBranch` equal to the base branch: check the limits, create or refresh the preview row, then call `/sync` with the pull request's current head commit in place of the branch name. |
+| `closed` | End the preview (see Cleanup) and edit the comment. |
 | Anything else | Ignored. |
 
-- **Skip unrelated pull requests:** build only if the pull request changes a file inside the site's root directory. A code change in a repo that also holds docs gets no preview and no comment.
+- **Skip unrelated pull requests:** build only if the pull request changes a file the sync would publish: inside the site's root directory and not excluded in the live site's config. Dependabot and Renovate are skipped, so they cannot use up the limit. A skipped pull request gets no comment. GitHub returns the changed files in pages, up to 3,000; beyond that, build.
 - **Late, repeated or out-of-order events:** the handler never trusts the event's commit or state. It asks GitHub for the pull request, builds its current head only if it is open, and checks once more after creating the row, in case it closed meanwhile.
-- **Overlapping builds:** the preview's wanted commit travels with the build. A build that is no longer the newest one stops before writing files.
-- **The comment** is written by the finalizer as its last step, for previews only, and a failure there never fails the publish. It first checks that this is the preview's newest publish and that the preview has not ended, so an old build cannot replace a newer comment. It finds the earlier comment by a hidden marker. The sync workflow writes the comment when it fails before the finalizer starts.
+- **Overlapping builds:** a new build stops the one in `previewPublishId` first. Before every batch, the workflow re-reads the preview row and stops if the preview has ended or the row names another build.
+- **Live site guard:** the worker refuses a build whose `siteId` does not match its kind: preview details need a row with `previewPrNumber`, and a live sync needs a row without it. A mistake in the handler then cannot overwrite a live site.
+- **The comment** is written by the finalizer as its last step, for previews only, and a failure there never fails the publish. It first checks that this is the preview's newest publish and that the preview has not ended, so an old build cannot replace a newer comment. After writing, it checks again and corrects the comment if the preview ended meanwhile. The repository, installation and pull request number travel with the build, because the preview row does not hold them. It finds the earlier comment by a hidden marker. The sync workflow writes the comment when it fails before the finalizer starts.
 - **Excluded files:** if the pull request's `config.json` exists but cannot be read, the build fails rather than ignoring `contentExclude`.
 - **Reuse live files:** GitHub allows an installation about 5,000 requests an hour, shared with live sync, and a sync uses one per file. For files whose sha matches the live site, the workflow copies the one in R2 instead of asking GitHub, checks its sha, and falls back to GitHub if a live publish has just replaced it. This only reads the live folder, never writes to it. Without it, a few previews of a large site could delay live publishing.
 
@@ -115,7 +118,7 @@ Narrower option considered: "Commit statuses: write" puts a link in the checks l
 - **Pull requests from forks get no preview in v1** (the head repository's id differs from the base's, or is missing). Anyone can open one, so building them would let a stranger publish pages and scripts under the owner's name and plan. A later version could build one after a maintainer adds a label.
 - **Same-repo pull requests need write access to the repo,** so authors are already trusted collaborators. Their scripts run on the preview's own address, as on any Flowershow site.
 - **The switch, plan and limits come from the database,** never from `config.json` in the pull request.
-- **File names in the comment are escaped,** so a crafted name cannot add links, mentions or markup.
+- **Everything inserted in the comment is escaped,** including file names inside error messages, and link paths are URL-encoded. A crafted name cannot add links, mentions or markup.
 
 ### Limits
 
@@ -125,24 +128,26 @@ Constants in code: 10 open previews per site, and 5,000 files or 1 GB per previe
 
 There is one action, **end preview**, used when a pull request closes, the switch goes off, GitHub is disconnected, the live site becomes restricted, or the site or account is deleted. It:
 
-1. stops any build still running;
+1. sets `expiresAt` to now, so the address returns 404 and no batch of a running build continues;
 2. writes the `_restricted/{siteId}` marker, so the preview's files on the bucket domain close within about a minute (browsers may keep copies they already fetched for up to an hour);
-3. sets `expiresAt` to now, so the address returns 404.
+3. stops the running build, through a worker endpoint with the same secret as `/sync`.
+
+Deleting an account removes its site rows at once, so there the previews' files are deleted directly, because the nightly job could no longer find them.
 
 The nightly job then deletes the row, files and search index. It deletes a row only if it is still expired at that moment, so a preview reopened during the job survives. Reopening removes the marker and builds again. The script that tidies markers must skip ended previews.
 
-The 30-day expiry catches missed webhooks and a removed app. If a Premium plan lapses, no new previews are built and existing ones run out the same way.
+GitHub does not resend an event we accepted but failed to process. So the nightly job also asks GitHub whether each open preview's pull request is still open, and ends the preview if not. The 30-day expiry is the last resort, for example when the app was removed. If a Premium plan lapses, no new previews are built and existing ones run out the same way.
 
 ## Changes needed
 
 - **App:** migration; `pull_request` handler; end-preview action; switch in settings; a preview flag in the public site lookup, so the middleware can add the headers; expiry checks on the social card, search and robots routes and on public reads by site id, which skip them today; a search collection per preview.
-- **Site lists that must leave previews out:** dashboard, account settings, REST, MCP and the root sitemap. The sitemap matters most, because it would publish the secret addresses.
-- **Worker:** optional preview details on `/sync`; a way to stop a build; reuse of live files; size check; comment step in the finalizer; the expiry recheck in the nightly job.
+- **Site lists that must leave previews out:** dashboard, account settings, REST, MCP and the root sitemap, plus any other `site.findMany` or `count` found by searching at build time. The sitemap matters most, because it would publish the secret addresses.
+- **Worker:** optional preview details on `/sync`; a way to stop a build; reuse of live files; size check; comment step in the finalizer; the live site guard; the expiry recheck and pull request check in the nightly job.
 - **Contract, docs, changelog:** the webhook and site lookup entries in `api-contract`, a reference page, and one changelog entry.
 
 ## Testing
 
-- **Unit:** every event and skip rule; late, repeated and simultaneous events; an old build never replaces a newer comment; a reopen during the nightly job; a preview sync never writes or deletes under the live `siteId`; expired previews return 404; previews missing from each list; comment escaping.
+- **Unit:** every event and skip rule; late, repeated and simultaneous events; an old build never replaces a newer comment; a reopen during the nightly job; a preview sync never writes or deletes under the live `siteId`, and the guard refuses a mismatch; expired previews return 404; previews missing from each list; comment escaping.
 - **For real:** a test repo on the dev GitHub App first, then one of our own repos in production. Open, push, close and reopen a pull request, and check that the live site's files and rows are unchanged, that a file's direct bucket address closes, and that a large preview does not hold up live publishing in the shared file queue.
 
 ## Rollout
@@ -156,4 +161,4 @@ To turn it off, disable the `pull_request` handler and run the end-preview actio
 
 ## Not in v1
 
-Previews for restricted sites, forks, branches without a pull request, a list of previews in the dashboard, a banner on preview pages, and visual comparison with the live page.
+The preview shows the branch itself, not the result of merging it. Left out: previews for restricted sites, forks, branches without a pull request, a list of previews in the dashboard, a banner on preview pages, and visual comparison with the live page.
