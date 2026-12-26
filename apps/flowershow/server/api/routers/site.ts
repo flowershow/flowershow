@@ -493,6 +493,8 @@ export const siteRouter = createTRPCRouter({
           where: { id },
           data: { rootDir: newRoot, ghBranch: source.branch },
         });
+        // Previews show the old folder. They come back at their next push.
+        await endPreviews({ previewOfId: id });
       } else {
         const converted = parseIfBoolString(value);
         await ctx.db.site.update({
@@ -2463,6 +2465,7 @@ export const siteRouter = createTRPCRouter({
         },
         select: fullSiteSelect,
       });
+      await endPreviews({ previewOfId: input.siteId });
 
       await triggerGitHubSyncWorkflow({
         siteId: input.siteId,

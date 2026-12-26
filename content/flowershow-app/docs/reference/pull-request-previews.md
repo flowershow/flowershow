@@ -16,7 +16,7 @@ You need a site that syncs [[from-github|from GitHub]], and you need to be its o
 2. Tick **Preview pull requests**.
 3. If you see **Approve it on GitHub**, click it and accept the new permission. Flowershow needs it to read pull requests and comment on them. In a GitHub organization, an owner has to do this. Your site keeps syncing while you wait.
 
-Pull requests that are already open get a preview at their next push. If you disconnect or reconnect the repository, previews turn off, so tick the box again.
+Pull requests that are already open get a preview at their next push. If you disconnect or reconnect the repository, previews turn off, so tick the box again. Changing the root directory ends the open previews; each comes back at its next push.
 
 ## What you'll see
 

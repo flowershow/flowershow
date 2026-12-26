@@ -23,6 +23,7 @@ import {
   type SourceCheck,
 } from '@/lib/github-site-source';
 import { isSyncRunning } from '@/lib/running-sync';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import PostHogClient from '@/lib/server-posthog';
 import { SITE_CREATE_LIMIT_MESSAGE } from '@/lib/site-create-limit';
 import { siteApiUrl } from '@/lib/site-host';
@@ -271,6 +272,7 @@ async function resumeExistingSite(
         prPreviews: false,
       },
     });
+    await endPreviews({ previewOfId: site.id });
   }
   // Repairs a first run that failed after the site was saved. The site can
   // sync without it, so a search outage must not stop that.

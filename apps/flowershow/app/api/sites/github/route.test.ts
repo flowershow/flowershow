@@ -20,6 +20,7 @@ vi.mock('@/lib/create-site', () => ({
   finishSiteSetup: vi.fn(),
 }));
 vi.mock('@/lib/fixed-window-limit', () => ({ hitFixedWindow: vi.fn() }));
+vi.mock('@/lib/pr-previews/end-previews', () => ({ endPreviews: vi.fn() }));
 vi.mock('@/lib/github-site-source', async (orig) => ({
   ...(await orig<typeof import('@/lib/github-site-source')>()),
   checkRepoSource: vi.fn(),
@@ -45,6 +46,7 @@ import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
 import { createUserSite, finishSiteSetup } from '@/lib/create-site';
 import { hitFixedWindow } from '@/lib/fixed-window-limit';
 import { checkRepoSource, findRepoAccess } from '@/lib/github-site-source';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import prisma from '@/server/db';
 import { POST } from './route';
 
@@ -299,6 +301,7 @@ describe('POST /api/sites/github', () => {
           prPreviews: false,
         },
       });
+      expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 's1' });
     });
 
     it.each([

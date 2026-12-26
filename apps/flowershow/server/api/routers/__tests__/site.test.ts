@@ -3618,6 +3618,7 @@ describe('changing the root directory', () => {
   beforeEach(() => {
     sync.mockReset();
     vi.mocked(deleteProject).mockClear();
+    vi.mocked(endPreviews).mockClear();
     vi.mocked(isSyncRunning).mockReset().mockResolvedValue(false);
     vi.mocked(checkRepoSource)
       .mockReset()
@@ -3678,6 +3679,8 @@ describe('changing the root directory', () => {
       where: { id: 'site-1' },
       data: { rootDir: 'docs', ghBranch: 'trunk' },
     });
+    // Open previews still show the old folder.
+    expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 'site-1' });
     expect(deleteProject).not.toHaveBeenCalled();
   });
 
