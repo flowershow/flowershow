@@ -46,24 +46,29 @@ describe('removeDomainAndVariantFromVercelProject', () => {
     fetch.mock.calls.map(([url]) => new URL(url).pathname.split('/').pop());
 
   it.each([
-    ['example.com', 'www.example.com'],
-    ['www.example.com', 'example.com'],
-  ])('removes the twin of %s first, then the domain', async (domain, twin) => {
-    // Like Vercel: a domain stays while another one redirects to it.
-    const attached = new Set([domain, twin]);
+    ['www redirects to the domain', 'example.com', 'www.example.com', 2],
+    ['bare redirects to the domain', 'www.example.com', 'example.com', 2],
+    ['the domain redirects to www', 'example.com', 'example.com', 3],
+  ])('removes both names when %s', async (_n, domain, redirecting, calls) => {
+    // Like Vercel: a name stays while the other one redirects to it.
+    const attached = new Set(['example.com', 'www.example.com']);
     let running = 0;
     const fetch = vi.fn(async (url: string) => {
       expect(++running).toBe(1);
       const name = new URL(url).pathname.split('/').pop()!;
-      const refused = name === domain && attached.has(twin);
+      const refused = name !== redirecting && attached.has(redirecting);
       await new Promise((resolve) => setTimeout(resolve, 5));
       if (!refused) attached.delete(name);
       running--;
-      return { json: async () => (refused ? { error: { code: 'x' } } : {}) };
+      return {
+        json: async () => (refused ? { error: { code: 'refused' } } : {}),
+      };
     });
     vi.stubGlobal('fetch', fetch);
-    await removeDomainAndVariantFromVercelProject(domain);
+    const results = await removeDomainAndVariantFromVercelProject(domain);
     expect([...attached]).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(calls);
+    expect(results.some((r) => r.error)).toBe(false);
   });
 
   it('still tries the domain when the twin fails, then reports it', async () => {

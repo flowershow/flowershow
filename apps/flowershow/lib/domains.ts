@@ -73,25 +73,31 @@ export const getDomainVariant = (domain: string) =>
   domain.startsWith('www.') ? domain.slice(4) : `www.${domain}`;
 
 /**
- * Remove a domain and its www/bare twin. The twin goes first: it redirects to
- * the domain, and Vercel keeps a domain that another one redirects to. One at a
- * time, and both even if one fails: callers hold a lock on the pair, and a
- * removal still running after it is released could hit the next holder.
+ * Remove a domain and its www/bare twin. Vercel keeps a domain that another one
+ * redirects to, and normally the twin redirects, so it goes first. Should it be
+ * the other way round, the twin gets a second try. One at a time, and both even
+ * if one fails: callers hold a lock on the pair, and a removal still running
+ * after it is released could hit the next holder.
  */
 export const removeDomainAndVariantFromVercelProject = async (
   domain: string,
 ) => {
-  const results = [];
+  const twin = getDomainVariant(domain);
+  const results = new Map<string, { error?: { code: string } }>();
   const failures: unknown[] = [];
-  for (const name of [getDomainVariant(domain), domain]) {
+  const remove = async (name: string) => {
     try {
-      results.push(await removeDomainFromVercelProject(name));
+      results.set(name, await removeDomainFromVercelProject(name));
     } catch (error) {
       failures.push(error);
     }
-  }
+  };
+  await remove(twin);
+  await remove(domain);
+  const refused = results.get(twin)?.error;
+  if (refused && refused.code !== 'not_found') await remove(twin);
   if (failures.length > 0) throw failures[0];
-  return results;
+  return [...results.values()];
 };
 
 export const removeDomainFromVercelProject = async (domain: string) => {

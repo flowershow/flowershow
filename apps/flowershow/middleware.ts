@@ -564,6 +564,16 @@ export async function fetchSite(
   apiPath: string,
   hostname: string,
 ): Promise<LookedUpSite | null> {
+  const site = await lookUpSite(req, apiPath, hostname);
+  return site === 'not_found' ? null : site;
+}
+
+/** As fetchSite, but tells a site that doesn't exist from a failed lookup (null). */
+async function lookUpSite(
+  req: NextRequest,
+  apiPath: string,
+  hostname: string,
+): Promise<LookedUpSite | 'not_found' | null> {
   try {
     const apiOrigin = `${req.nextUrl.protocol}//${env.NEXT_PUBLIC_ROOT_DOMAIN}`;
     const headers = new Headers();
@@ -576,6 +586,7 @@ export async function fetchSite(
       cache: 'no-store',
       headers,
     });
+    if (res.status === 404) return 'not_found';
     if (!res.ok) throw new Error('Site fetch failed');
     const site = await res.json();
     return (site as LookedUpSite) ?? null;
@@ -595,8 +606,14 @@ export async function fetchSiteByDomain(
   hostname: string,
 ): Promise<{ site: LookedUpSite; domain: string } | null> {
   for (const domain of [hostname, getDomainVariant(hostname)]) {
-    const site = await fetchSite(req, `/api/sites/_domain/${domain}`, hostname);
-    if (site) return { site, domain };
+    const site = await lookUpSite(
+      req,
+      `/api/sites/_domain/${domain}`,
+      hostname,
+    );
+    // After a failure the twin could be someone else's site.
+    if (site === null) return null;
+    if (site !== 'not_found') return { site, domain };
   }
   return null;
 }

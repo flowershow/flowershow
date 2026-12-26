@@ -444,11 +444,11 @@ describe('fetchSite — forwards the site session to the lookup (PR 2)', () => {
 describe('fetchSiteByDomain', () => {
   afterEach(() => vi.unstubAllGlobals());
   const saved = (domain: string | null) => {
-    const fetch = vi.fn(async (url: URL, _init: { headers: Headers }) => ({
-      ok: true,
-      json: async () =>
-        url.pathname === `/api/sites/_domain/${domain}` ? { id: 's1' } : null,
-    }));
+    const fetch = vi.fn(async (url: URL, _init: { headers: Headers }) =>
+      url.pathname === `/api/sites/_domain/${domain}`
+        ? Response.json({ id: 's1' })
+        : Response.json({ error: 'Not found' }, { status: 404 }),
+    );
     vi.stubGlobal('fetch', fetch);
     return fetch;
   };
@@ -475,6 +475,16 @@ describe('fetchSiteByDomain', () => {
     for (const [, init] of fetch.mock.calls) {
       expect(init.headers.get('x-flowershow-site-host')).toBe(host);
     }
+  });
+
+  it('does not try the twin when the lookup itself fails', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ id: 'someone-else' }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await fetchSiteByDomain(makeReq('/'), 'example.com')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('finds nothing when neither name is saved', async () => {
