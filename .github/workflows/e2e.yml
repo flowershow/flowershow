@@ -26,10 +26,24 @@ on:
         type: boolean
         default: false
 
+# A new push to a PR replaces the run for its previous commit: the org can run 20
+# jobs at once. Runs on main, staging and by hand are never cancelled.
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  e2e:
-    timeout-minutes: 45
+  # Each shard is its own machine with its own database, storage and dev server,
+  # and seeds its own data. To change the number of shards, edit only this list.
+  shard:
+    name: e2e shard ${{ matrix.shard }}
+    timeout-minutes: 30
     runs-on: ubuntu-latest
+    strategy:
+      # Let the other shards finish, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     services:
       postgres:
@@ -162,38 +176,39 @@ jobs:
           curl -sv --max-time 10 http://localhost:3000 > /tmp/next-homepage.html || true
 
           echo "=== Running playwright with diagnostic logging ==="
-          timeout 35m bash -c 'DEBUG=pw:webserver,pw:api npx playwright test' \
+          timeout 20m bash -c 'DEBUG=pw:webserver,pw:api npx playwright test --shard="$SHARD"' \
             2>&1 | tee /tmp/playwright-debug.log
         env:
           CI: true
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Capture listing screenshots (opt-in)
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.listing_screenshots }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && matrix.shard == 1 && inputs.listing_screenshots }}
         working-directory: apps/flowershow
         env:
           CI: true
           LISTING_SCREENSHOTS: "1"
         # The main run's teardown project deleted the seeded data: re-seed, then capture
-        run: npx playwright test --project=setup && npx playwright test --project=listings --no-deps listings-screenshots
+        run: npx playwright test --project=setup --no-deps && npx playwright test --project=listings --no-deps listings-screenshots
 
       - name: Upload listing screenshots
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.listing_screenshots }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && matrix.shard == 1 && inputs.listing_screenshots }}
         uses: actions/upload-artifact@v4
         with:
           name: listing-screenshots
           path: apps/flowershow/test-results/listing-screenshots/
 
       - name: Capture docs screenshots (opt-in)
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.docs_screenshots }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && matrix.shard == 1 && inputs.docs_screenshots }}
         working-directory: apps/flowershow
         env:
           CI: true
           DOCS_SCREENSHOTS: "1"
         # The main run's teardown project deleted the seeded data: re-seed, then capture
-        run: npx playwright test --project=setup && npx playwright test --project=docs-screenshots --no-deps docs-screenshots
+        run: npx playwright test --project=setup --no-deps && npx playwright test --project=docs-screenshots --no-deps docs-screenshots
 
       - name: Upload docs screenshots
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.docs_screenshots }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && matrix.shard == 1 && inputs.docs_screenshots }}
         uses: actions/upload-artifact@v4
         with:
           name: docs-screenshots
@@ -211,9 +226,26 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             apps/flowershow/playwright-report
             apps/flowershow/test-results
             apps/flowershow/test-debug-logs
           retention-days: 30
+
+  # The one result to look at: passes only if every shard passed. Before requiring
+  # it, note that PRs touching only content/ don't start this workflow at all.
+  e2e:
+    needs: shard
+    # Without always() a failed shard would skip this job, and a skipped required
+    # check counts as passed.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that every shard passed
+        env:
+          RESULT: ${{ needs.shard.result }}
+        run: |
+          echo "Shards: $RESULT"
+          [ "$RESULT" = "success" ]
