@@ -3489,14 +3489,23 @@ describe('changing the root directory', () => {
   });
 
   it('syncs the new folder and saves it, without emptying the site', async () => {
+    vi.mocked(checkRepoSource).mockResolvedValue({
+      ok: true,
+      branch: 'trunk', // renamed on GitHub
+      isPrivate: false,
+    });
     const { update, result } = change();
     await result; // what it returns is not at issue here
     expect(sync).toHaveBeenCalledWith(
-      expect.objectContaining({ rootDir: 'docs', githubInstallationId: '77' }),
+      expect.objectContaining({
+        rootDir: 'docs',
+        ghBranch: 'trunk',
+        githubInstallationId: '77',
+      }),
     );
     expect(update).toHaveBeenCalledWith({
       where: { id: 'site-1' },
-      data: { rootDir: 'docs' },
+      data: { rootDir: 'docs', ghBranch: 'trunk' },
     });
     expect(deleteProject).not.toHaveBeenCalled();
   });

@@ -471,13 +471,13 @@ export const siteRouter = createTRPCRouter({
         await triggerGitHubSyncWorkflow({
           siteId: id,
           ghRepository: repoFullName,
-          ghBranch,
+          ghBranch: source.branch, // its current name, if it was renamed
           rootDir: newRoot,
           githubInstallationId: installationId.toString(),
         });
         await ctx.db.site.update({
           where: { id },
-          data: { rootDir: newRoot },
+          data: { rootDir: newRoot, ghBranch: source.branch },
         });
       } else {
         const converted = parseIfBoolString(value);
