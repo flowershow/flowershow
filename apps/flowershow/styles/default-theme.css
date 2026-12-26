@@ -203,6 +203,29 @@
 }
 
 @layer components {
+  /* Captioned images: `> [!caption]` (lib/remark-image-caption.ts). The figure
+     is as wide as its images (video and iframes keep the column), and the
+     caption wraps within that width */
+  .image-figure {
+    margin: 2rem auto;
+    text-align: center;
+  }
+  .image-figure:not(:has(iframe, video, audio)) {
+    width: fit-content;
+    max-width: 100%;
+  }
+  .image-figure :where(img, video, iframe) {
+    display: inline-block;
+    max-width: 100%;
+    margin-block: 0;
+  }
+  .image-figure-caption {
+    contain: inline-size;
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--color-foreground-500);
+  }
+
   /* Click-to-enlarge images (components/public/mdx/zoomable-image.tsx) */
   .image-lightbox-trigger {
     cursor: zoom-in;
