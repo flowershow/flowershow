@@ -10,7 +10,6 @@ import {
   InvalidSiteConfigError,
 } from './github.js';
 import {
-  assertConfigWasRead,
   assertCurrentPreview,
   assertPreviewSize,
   assertSyncMatchesSite,
@@ -129,7 +128,6 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         let liveShas = new Map();
         if (previewPublishId) {
           await assertCurrentPreview(sql, siteId, previewPublishId);
-          assertConfigWasRead(siteConfig, gitHubTree, normalizedRoot);
           const allFiles = computeFilesToUpsert(
             [],
             gitHubTree,

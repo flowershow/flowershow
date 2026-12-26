@@ -17,7 +17,6 @@ const MAX_PREVIEW_BYTES = 1024 * 1024 * 1024;
 /** This build should not go on: the preview ended, or a newer build took over. */
 const SUPERSEDED = 'This preview build is no longer the current one.';
 const TOO_LARGE = 'The site is too large to preview.';
-const BAD_CONFIG = 'config.json could not be read.';
 
 export const isSupersededPreview = (err) =>
   Boolean(err?.message?.includes(SUPERSEDED));
@@ -44,19 +43,6 @@ export async function assertCurrentPreview(sql, siteId, publishId) {
     WHERE id = ${siteId} AND preview_publish_id = ${publishId} AND expires_at > NOW()
   `;
   if (rows.length === 0) throw new NonRetryableError(SUPERSEDED);
-}
-
-/**
- * fetchGitHubConfig returns {} when it cannot read the file, which would publish
- * the files its contentExclude leaves out. `{}` itself is 2 or 3 bytes.
- */
-export function assertConfigWasRead(config, gitHubTree, normalizedRoot) {
-  const file = gitHubTree.tree.find(
-    (item) => item.path === `${normalizedRoot}config.json`,
-  );
-  if (file?.size > 3 && Object.keys(config).length === 0) {
-    throw new NonRetryableError(BAD_CONFIG);
-  }
 }
 
 /** `files` are all the files the preview would hold, with their sizes. */

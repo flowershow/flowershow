@@ -1,6 +1,6 @@
 # Pull request previews: spec
 
-**Status**: reviewed twice (Opus, Fable), findings applied; built on branch `feat/branch-previews` as described under "As built" (2026-12-26). It must not be merged until Rufus decides on the new GitHub App permission.
+**Status**: reviewed twice (Opus, Fable), findings applied; built on branch `feat/branch-previews` as described under "As built" (2026-12-26). Rufus approved the new GitHub App permission on 2026-12-26. Because of the migration, the PR (#1644) needs Rufus's OK before it is merged.
 **Tracks**: bead `flowershow-hpbm`, GitHub #1633.
 
 ## In short
@@ -102,7 +102,7 @@ Narrower option: "Commit statuses: write" puts a link in the checks box, using t
 - **Overlapping builds:** a new build stops the one in `previewPublishId` first. Before every batch, the workflow re-reads the preview row and stops if the preview has ended or the row names another build.
 - **Live site guard:** the worker refuses a build whose `siteId` does not match its kind: preview details need a row with `previewPrNumber`, and a live sync needs a row without it. A mistake in the handler then cannot overwrite a live site.
 - **The comment** is written by the finalizer as its last step, for previews only, and a failure there never fails the publish. It first checks that this is the preview's newest publish and that the preview has not ended, so an old build cannot replace a newer comment. After writing, it checks again and corrects the comment if the preview ended meanwhile. The repository, installation and pull request number travel with the build, because the preview row does not hold them. It finds the earlier comment by a hidden marker. The sync workflow writes the comment when it fails before the finalizer starts.
-- **Excluded files:** if the pull request's `config.json` exists but cannot be read, the build fails rather than ignoring `contentExclude`.
+- **Excluded files:** if the pull request's `config.json` exists but cannot be used, the build fails rather than ignoring `contentExclude`.
 - **Reuse live files:** GitHub allows an installation about 5,000 requests an hour, shared with live sync, and a sync uses one per file. For files whose sha matches the live site, the workflow copies the one in R2 instead of asking GitHub, checks its sha, and falls back to GitHub if a live publish has just replaced it. This only reads the live folder, never writes to it. Without it, a few previews of a large site could delay live publishing.
 
 ### Access and search engines
@@ -153,7 +153,7 @@ GitHub does not resend an event we accepted but failed to process. So the nightl
 ## Rollout
 
 1. Ola updates the app's permission.
-2. Deploy the app, then the worker straight after. The app's deploy adds the columns the new worker reads, so **the worker must not go first**: every live sync would fail. The switch is off everywhere, so nothing changes for users. To undo, roll back the worker first.
+2. Deploy the app, then the worker straight after. The app's deploy adds the columns the new worker reads, so **the worker must not go first**: every live sync would fail. The switch is off everywhere, so nothing changes for users. Before undoing it, end every preview: the PR says how, and what would be lost.
 3. Turn it on for one of our own sites, approve the permission there, and run the real test.
 4. Announce it: remove `publish: false` from the changelog entry.
 

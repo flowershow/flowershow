@@ -73,7 +73,10 @@ async function runSync({
   vi.doMock('../../src/github.js', () => ({
     ...actual,
     getGitHubInstallationToken: async () => 'token',
-    fetchGitHubConfig: async () => config,
+    fetchGitHubConfig: async () => {
+      if (config instanceof Error) throw config;
+      return config;
+    },
     fetchGitHubRepoTree: async () => ({ tree }),
     fetchGitHubFileStream: async (_repo, sha) => {
       const { path } = tree.find((item) => item.sha === sha);
@@ -209,10 +212,11 @@ describe('pull request preview builds', () => {
       { files: { 'big.bin': { text: 'x', size: 1024 ** 3 + 1 } } },
     ],
     [
-      'left with an unreadable config.json',
+      'left with an invalid config.json',
       'bad_config',
       {
-        files: { 'config.json': '{"contentExclude": ["/private"', 'a.md': 'a' },
+        files: { 'a.md': 'a' },
+        config: new actual.InvalidSiteConfigError('config.json is not valid'),
       },
     ],
   ])('fails when %s, and publishes nothing', async (_, failure, options) => {

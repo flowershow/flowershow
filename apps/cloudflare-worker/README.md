@@ -30,7 +30,7 @@ Two publish paths share one Queue consumer and one `PublishFinalizerWorkflow`.
 - `/sync` and the workflow refuse a request whose kind does not match the site, so a preview build cannot touch a live site.
 - The app picks the publish id and stores it in `Site.preview_publish_id`. Before every upload batch the workflow checks that it is still there and the preview has not expired, and stops if not.
 - Files the live site already has are copied from it in R2 (after checking their sha) instead of being fetched from GitHub.
-- A preview over 5,000 files or 1 GB, or whose `config.json` cannot be read, fails.
+- A preview over 5,000 files or 1 GB, or whose `config.json` is not valid, fails.
 - The result is sent to the app (`POST /api/internal/previews`), which writes the pull request comment. The daily cron calls the same route first, to end previews whose pull request has closed.
 
 **Presigned path** (`POST /start-finalizer`) — CLI, Obsidian, dashboard:
