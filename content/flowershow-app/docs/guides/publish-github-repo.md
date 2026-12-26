@@ -1,7 +1,7 @@
 ---
 title: Publishing a GitHub Repo with Markdown
 date: 2025-06-04
-updated: 2026-12-05
+updated: 2026-12-26
 authors:
   - garance
   - rufuspollock
@@ -62,6 +62,25 @@ Before we start, you'll need:
 
 > [!warning] Getting a 404 Error?
 > If you visit your site after it has finished syncing and see a 404 error, this usually means you don't have a top-level `README.md` or `index.md` file in your repository. You can learn more about fixing this issue in our [debugging guide](https://flowershow.app/blog/how-to-debug-404-pages).
+
+## From the command line or API
+
+Scripts and AI agents can create the site without the dashboard, using the [CLI](/docs/reference/cli) (`fl` 2.13.0 or later):
+
+```bash
+fl create --from-github octocat/app --branch main --root-dir docs --name app-docs --json
+```
+
+Only the repository is required. The output has `created`, and `site` with its `id`, `url`, `repository`, `branch` and `rootDir`.
+
+The Flowershow GitHub App has to be able to read the repository, and only a person can allow that. If it isn't allowed yet, the command fails with `"code": "github_app_not_installed"` or `"github_repo_not_granted"` and an `installUrl`. Open that link, signed in to the same Flowershow account, and give the app access. Then run the same command again.
+
+A private repository also needs `--publish-private` (`"publishPrivate": true` in the API), because the new site is public. On Premium you can [[private-sites|make the site private]] afterwards.
+
+> [!warning] Keep your tokens safe
+> A Flowershow token can create sites from every repository your GitHub App installation covers, private ones included. Give the app access only to the repositories you want to publish, and revoke tokens you no longer use.
+
+The API is `POST https://cloud.flowershow.app/api/sites/github` with `{"repository": "octocat/app"}` and optionally `branch`, `rootDir` and `name`, and a token from [cloud.flowershow.app/tokens](https://cloud.flowershow.app/tokens) as `Authorization: Bearer fs_pat_…`. `GET /api/sites/id/{siteId}/status` says when the first sync is complete, and `GET /api/user/github-installations` lists the repositories you can use.
 
 ## Conclusion
 

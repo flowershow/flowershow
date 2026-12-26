@@ -102,7 +102,8 @@ export default function GitHubConnectionForm({
   });
 
   const updateSite = api.site.update.useMutation({
-    onSuccess: () => {
+    onSuccess: (site) => {
+      setEditedRootDir(site.rootDir ?? ''); // saved without extra slashes
       toast.success('Root directory updated. Syncing content...');
       setIsSavingRootDir(false);
       router.refresh();

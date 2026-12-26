@@ -243,7 +243,7 @@ Older `fl` versions show the same explanation but have no flag to publish anyway
 
 ## Exit codes
 
-Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors), so you can rely on it in scripts, CI and AI agents.
+Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors, files that fail to process or aren't confirmed as published), so you can rely on it in scripts, CI and AI agents.
 
 ### `fl sync` (deprecated)
 
@@ -286,6 +286,17 @@ To see a site's plan, privacy, comments, search, GitHub connection and custom do
 fl settings                  # uses the .flowershow file in the current folder
 fl settings --name <site-name>
 ```
+
+### Create a site from a GitHub repository
+
+Create a site that syncs from GitHub without opening the dashboard (requires `fl` 2.13.0 or later):
+
+```bash
+fl create --from-github octocat/notes
+fl create --from-github octocat/app --branch main --root-dir docs --name app-docs
+```
+
+If Flowershow can't read the repository yet, `fl` prints a link. Open it, give the Flowershow GitHub App access to the repository, and run the same command again. See [Publishing a GitHub repo](/docs/guides/publish-github-repo#from-the-command-line-or-api) for `--json` output and the API.
 
 ### Custom domain
 

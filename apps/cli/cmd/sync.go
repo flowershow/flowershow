@@ -164,7 +164,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 	sp.Stop()
 
 	// Check for changes
-	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 {
+	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 && len(syncPlan.DeleteFailed) == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
 		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
 		fmt.Printf("%s Site: https://my.flowershow.app/@%s/%s\n", ui.Gray(""), userInfo.DisplayName(), projectName)
@@ -223,7 +223,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		fmt.Printf("%s Deleted %d file(s)\n", ui.Green("✓"), len(syncPlan.Deleted))
 	}
 
-	failed := waitForProcessing(existingSite.Site.ID)
+	processed := ui.WaitForSync(existingSite.Site.ID, existingSite.Site.URL, syncPlan.DeleteFailed)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "sync",
@@ -231,7 +231,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		"duration_ms": time.Since(startTime).Milliseconds(),
 	})
 
-	fmt.Printf("\n%s Publish complete!\n", ui.Green("✅"))
+	fmt.Printf("\n%s\n", ui.PublishHeading(processed, ui.Green("✅")+" Publish complete!"))
 	fmt.Printf("   Site: %s\n", ui.Cyan(fmt.Sprintf("https://my.flowershow.app/@%s/%s", userInfo.DisplayName(), projectName)))
 	fmt.Printf("   %s\n", ui.Gray(fmt.Sprintf(
 		"New: %d | Updated: %d | Deleted: %d | Unchanged: %d",
@@ -240,7 +240,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		syncPlan.Summary.Deleted,
 		syncPlan.Summary.Unchanged,
 	)))
-	return processingError(failed)
+	return processingError(processed)
 }
 
 func displaySyncSummary(plan *api.SyncFilesResponse, projectName string, verbose bool) {

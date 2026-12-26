@@ -71,3 +71,47 @@ export async function loadServerFileState(siteId: string) {
 
   return { existingBlobs, inFlightPaths, inFlightAdds };
 }
+
+/**
+ * Which of `paths` failed when they were last published. The worker stores a
+ * file's hash before it has finished with the file, so a matching hash alone
+ * doesn't mean the file was published: these must be sent again.
+ */
+export async function loadFailedPaths(siteId: string, paths: string[]) {
+  if (paths.length === 0) return new Set<string>();
+  const failures = await prisma.publishFile.findMany({
+    where: {
+      publish: { siteId },
+      // 'expired': the worker may have stored the hash but not the failure
+      status: { in: ['error', 'expired'] },
+      changeType: { not: 'deleted' },
+    },
+    select: { path: true, publish: { select: { startedAt: true } } },
+  });
+
+  const candidates = new Set(paths);
+  const failedAt = new Map<string, Date>();
+  for (const { path, publish } of failures) {
+    if (!candidates.has(path)) continue;
+    const prev = failedAt.get(path);
+    if (!prev || publish.startedAt > prev)
+      failedAt.set(path, publish.startedAt);
+  }
+  if (failedAt.size === 0) return new Set<string>();
+
+  const oldest = Math.min(...[...failedAt.values()].map((d) => d.getTime()));
+  const successes = await prisma.publishFile.findMany({
+    where: {
+      // No index on path: search only the publishes since the oldest failure
+      publish: { siteId, startedAt: { gt: new Date(oldest) } },
+      status: 'success',
+      path: { in: [...failedAt.keys()] },
+    },
+    select: { path: true, publish: { select: { startedAt: true } } },
+  });
+  for (const { path, publish } of successes) {
+    const failed = failedAt.get(path);
+    if (failed && publish.startedAt > failed) failedAt.delete(path);
+  }
+  return new Set(failedAt.keys());
+}
