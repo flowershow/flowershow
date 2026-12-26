@@ -902,6 +902,8 @@ export const siteRouter = createTRPCRouter({
         isInProgress: boolean;
         lastPublishedAt: Date | null;
         hasLiveContent: boolean;
+        /** Files of the latest publish that failed; their errors are in the publish history. */
+        failedFiles: number;
       }> => {
         const site = await ctx.db.site.findUnique({
           where: { id: input.id },
@@ -940,6 +942,7 @@ export const siteRouter = createTRPCRouter({
               isInProgress: false,
               lastPublishedAt: latestBlob._max.updatedAt,
               hasLiveContent: true,
+              failedFiles: 0,
             };
           }
           return {
@@ -947,6 +950,7 @@ export const siteRouter = createTRPCRouter({
             isInProgress: false,
             lastPublishedAt: null,
             hasLiveContent: false,
+            failedFiles: 0,
           };
         }
 
@@ -964,14 +968,23 @@ export const siteRouter = createTRPCRouter({
             isInProgress: true,
             lastPublishedAt: latestPublish.startedAt,
             hasLiveContent: Boolean(hasSomePublishedContent),
+            failedFiles: 0,
           };
         }
+
+        const failedFiles = await ctx.db.publishFile.count({
+          where: {
+            publishId: latestPublish.id,
+            status: { in: ['error', 'expired'] },
+          },
+        });
 
         return {
           isUnpublished: false,
           isInProgress: false,
           lastPublishedAt: latestPublish.completedAt ?? latestPublish.startedAt,
           hasLiveContent: true,
+          failedFiles,
         };
       },
     ),
@@ -1067,7 +1080,8 @@ export const siteRouter = createTRPCRouter({
             errors: files.filter(failed).length,
             canceled: files.filter((f) => f.status === 'canceled').length,
           },
-          files,
+          // Failed files first, so an error isn't lost in a long list.
+          files: [...files.filter(failed), ...files.filter((f) => !failed(f))],
         };
       });
     }),

@@ -623,6 +623,8 @@ type BulkAnnotationsRequest struct {
 type AnnotationSettings struct {
 	AnnotationsEnabled bool `json:"annotationsEnabled"`
 	OpenAnnotations    int  `json:"openAnnotations"`
+	// PrivacyMode is empty from servers that don't send it yet.
+	PrivacyMode string `json:"privacyMode"`
 }
 
 func annotationsEndpoint(siteID, suffix string) string {

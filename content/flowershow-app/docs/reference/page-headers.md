@@ -220,4 +220,26 @@ After adding a featured image:
 2. View your page to see the featured image
 3. Test how it looks when shared using social media preview tools or by sharing the page on a test account
 
+## If your frontmatter has a mistake
+
+Flowershow still publishes the page, but without its frontmatter: the title falls back to the first heading or the file name, and the description, image and other fields are missing.
+
+`fl` prints the error when you publish. In your site's dashboard, a warning next to **Published** links to **History**, where the error is shown under the file. The warning is about your latest publish only. If your site syncs from GitHub, it goes away with your next push even if the page isn't fixed yet; the error stays in **History** under the push that caused it.
+
+The most common cause is a colon followed by a space inside a value. This doesn't work:
+
+```yaml
+---
+description: Our position on AI: slow down
+---
+```
+
+Put the value in quotes:
+
+```yaml
+---
+description: "Our position on AI: slow down"
+---
+```
+
 [^1]: Custom social share images are only available on premium sites.

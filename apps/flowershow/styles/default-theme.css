@@ -4553,7 +4553,14 @@
 
   /* search library injects inline styles — !important required to override them */
   .search-modal-highlight {
-    background-color: var(--color-accent-lighter) !important;
+    /* A tint: some themes' accent is as dark or as light as their text. */
+    background-color: color-mix(
+      in oklab,
+      var(--color-accent-lighter) 40%,
+      var(--color-background)
+    ) !important;
+    /* It's a <mark>, which browsers make black, also on a dark background. */
+    color: var(--color-foreground-900);
   }
 
   .search-modal-hit-link {
