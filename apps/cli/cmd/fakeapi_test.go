@@ -68,7 +68,8 @@ type fakeAPI struct {
 	openAnnotations  map[string]int  // site ID -> openAnnotations
 	syncAllUnchanged bool            // POST sync reports every file unchanged ("Already in sync")
 
-	statusBlobs []map[string]interface{} // files returned by GET /api/sites/id/:id/status
+	deleteFailed []string                 // paths an unchanged sync reports as not deleted
+	statusBlobs  []map[string]interface{} // files returned by GET /api/sites/id/:id/status
 
 	// extra, when set, answers authenticated requests first; it reports whether it did.
 	extra func(w http.ResponseWriter, r *http.Request) bool
@@ -411,7 +412,8 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, 200, map[string]interface{}{
 				"toUpload": []api.UploadURL{}, "toUpdate": []api.UploadURL{}, "deleted": []string{}, "unchanged": unchanged,
-				"summary": map[string]int{"toUpload": 0, "toUpdate": 0, "deleted": 0, "unchanged": len(unchanged)},
+				"summary":      map[string]int{"toUpload": 0, "toUpdate": 0, "deleted": 0, "unchanged": len(unchanged)},
+				"deleteFailed": f.deleteFailed,
 			})
 			return
 		}

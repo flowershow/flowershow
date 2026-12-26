@@ -38,7 +38,6 @@ import { buildSiteTree } from '@/lib/build-site-tree';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
 import {
   type ContentType,
-  deleteProject,
   fetchDerivedMarkdown,
   fetchFile,
   generatePresignedUploadUrl,
@@ -61,6 +60,7 @@ import {
 } from '@/lib/custom-domain';
 import { sendEmail } from '@/lib/email';
 import { getEntitlements } from '@/lib/entitlements';
+import { checkRepoSource, normalizeRootDir } from '@/lib/github-site-source';
 import { Feature, isFeatureEnabled } from '@/lib/feature-flags';
 import { checkIfBranchExists } from '@/lib/github';
 import { isEmoji } from '@/lib/is-emoji';
@@ -81,6 +81,7 @@ import {
 import { filePageYieldsTo } from '@/lib/file-page';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { startedPublishing } from '@/lib/new-account';
+import { isSyncRunning } from '@/lib/running-sync';
 import PostHogClient from '@/lib/server-posthog';
 import {
   deepMerge,
@@ -413,7 +414,7 @@ export const siteRouter = createTRPCRouter({
           installationRepository: {
             select: {
               repositoryFullName: true,
-              installation: { select: { installationId: true } },
+              installation: { select: { id: true, installationId: true } },
             },
           },
         },
@@ -462,24 +463,56 @@ export const siteRouter = createTRPCRouter({
           await removeCustomDomain(site, { db: ctx.db });
         }
       } else if (key === 'rootDir') {
-        const newRoot = toNullIfEmpty(value);
-
+        const refuse = (message: string) =>
+          new TRPCError({ code: 'BAD_REQUEST', message });
+        const newRoot = normalizeRootDir(value);
+        if (newRoot === undefined) {
+          throw refuse(
+            'Give the folder as a path inside the repository, e.g. docs/site. A folder inside a one-letter folder is not supported yet.',
+          );
+        }
+        const { ghBranch, installationRepository } = site;
+        if (!repoFullName || !ghBranch || !installationRepository) {
+          throw refuse(
+            "This site isn't connected to GitHub right now, so its root directory can't change. Restore the connection first.",
+          );
+        }
+        // A sync removes every page that isn't in the folder, so a mistyped
+        // folder would empty the site.
+        const { id: installationDbId, installationId } =
+          installationRepository.installation;
+        const source = await checkRepoSource(
+          { fullName: repoFullName, installationDbId },
+          ghBranch,
+          newRoot,
+        );
+        if (!source.ok) {
+          throw refuse(
+            source.code === 'root_dir_not_found' ||
+              source.code === 'branch_not_found'
+              ? source.message
+              : `Couldn't read ${repoFullName} on GitHub, so nothing was changed. Try again in a minute, and check that the Flowershow GitHub App still has access to it.`,
+          );
+        }
+        // Files a running sync has uploaded but not yet listed would stay online.
+        if (await isSyncRunning(id)) {
+          throw refuse(
+            'This site is still syncing. Change the root directory when it has finished.',
+          );
+        }
+        // The sync replaces the old folder's files with the new one's. Save only
+        // once it has started: if it can't, nothing changes.
+        await triggerGitHubSyncWorkflow({
+          siteId: id,
+          ghRepository: repoFullName,
+          ghBranch: source.branch, // its current name, if it was renamed
+          rootDir: newRoot,
+          githubInstallationId: installationId.toString(),
+        });
         await ctx.db.site.update({
           where: { id },
-          data: { rootDir: newRoot },
+          data: { rootDir: newRoot, ghBranch: source.branch },
         });
-        await deleteProject(id).catch(() => {}); // TODO handle it in a better way
-        if (repoFullName && site.ghBranch) {
-          await triggerGitHubSyncWorkflow({
-            siteId: id,
-            ghRepository: repoFullName,
-            ghBranch: site.ghBranch,
-            rootDir: newRoot,
-            githubInstallationId:
-              site.installationRepository?.installation?.installationId?.toString() ??
-              undefined,
-          });
-        }
       } else {
         const converted = parseIfBoolString(value);
         await ctx.db.site.update({

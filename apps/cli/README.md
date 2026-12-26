@@ -189,7 +189,7 @@ fl --anon ./my-notes
 4. Site is created via the Flowershow API
 5. Presigned URLs are obtained for secure file uploads
 6. Files are uploaded directly to Cloudflare R2 storage
-7. CLI waits for markdown files to be processed. If any file fails to process (e.g. invalid YAML frontmatter), it lists each file with its error and exits non-zero, even though the rest of the site is published
+7. CLI waits for the files to be processed. If any file fails to process (e.g. invalid YAML frontmatter), it lists each file with its error and exits non-zero, even though the rest of the site is published. The same if a file isn't confirmed in time (see [Files not confirmed as published](#files-not-confirmed-as-published))
 8. Site URL is displayed
 9. For folder mode, the site name and site ID are saved to `.flowershow` in the folder for future runs (the ID keeps the link working after the site is renamed; for a shared site the name is `owner/name`)
 
@@ -435,9 +435,9 @@ The site name defaults to the folder or file name. If you already have a site wi
 - Check the site name with `fl list`
 - Specify the correct site name with `--name`
 
-### Files still processing after timeout
+### Files not confirmed as published
 
-The site is live, but some pages may not be ready yet. The Cloudflare worker processes files asynchronously. Check your site again in a moment.
+Files are processed after they are uploaded, and one that fails is retried for about 2.5 minutes. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. They are uploaded and may still appear: check your site in a few minutes, and publish again if a page is missing. Stopping `fl` while it waits doesn't stop the publish.
 
 ## Architecture
 

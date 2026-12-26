@@ -28,7 +28,7 @@ import {
 } from '@/lib/publish-limits';
 import PostHogClient from '@/lib/server-posthog';
 import { authorizeSiteRequest } from '@/lib/site-auth';
-import { loadServerFileState } from '@/lib/site-file-state';
+import { loadFailedPaths, loadServerFileState } from '@/lib/site-file-state';
 import { noteStorageOverLimit } from '@/lib/storage-limits';
 import prisma from '@/server/db';
 
@@ -149,6 +149,12 @@ export async function POST(
       existingBlobs.map((blob) => [blob.path, blob]),
     );
     const localFileMap = new Map(files.map((file) => [file.path, file]));
+    const failedPaths = await loadFailedPaths(
+      siteId,
+      files
+        .filter((f) => existingBlobMap.get(f.path)?.sha === f.sha)
+        .map((f) => f.path),
+    );
 
     const toUpload: FileMetadata[] = [];
     const toUpdate: FileMetadata[] = [];
@@ -161,7 +167,8 @@ export async function POST(
         toUpload.push(file);
       } else if (
         existingBlob.sha !== file.sha ||
-        inFlightPaths.has(file.path)
+        inFlightPaths.has(file.path) ||
+        failedPaths.has(file.path)
       ) {
         toUpdate.push(file);
       } else {
