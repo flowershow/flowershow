@@ -5228,6 +5228,12 @@
   }
 }
 
+/* ---- A page's own heading under a hero (lib/hero-heading.ts) ---- */
+/* Outside the layers, as some themes hide an opening h1 too. */
+.rendered-mdx[data-own-heading] > h1:first-child {
+  display: block;
+}
+
 /* ---- Canvas node content resets ---- */
 /* Wheeling over a node with overflowing content scrolls the node instead of
    zooming the canvas (see CanvasEnhancer's onWheel). `contain` keeps that

@@ -6,10 +6,14 @@ describe('hasOwnHeading', () => {
     ['a different heading', '# An emerging field\n\nText', true],
     ['after frontmatter', '---\ntitle: Places\n---\n\n# Other\n', true],
     ['after a comment', '<!-- note -->\n\n# Other\n', true],
+    ['after an MDX import', "import X from './x'\n\n# Other\n", true],
+    ['after an MDX comment', '{/* note */}\n\n# Other\n', true],
+    ['after a link definition', '[a]: /a\n\n# Other\n', true],
     ['underlined heading', 'Other\n=====\n\nText', true],
     ['the same heading', '# Places to grow\n\nText', false],
     ['same but for case and formatting', '# Places *to* Grow!\n', false],
     ['same with a link', '# [Places](/a_b) to grow\n', false],
+    ['same with a wikilink', '# [[Some page|Places]] to grow\n', false],
     ['same underlined', 'Places to grow\n===\n', false],
     ['text first', 'Text\n\n# Other\n', false],
     ['a smaller heading first', '## Other\n', false],
@@ -22,6 +26,10 @@ describe('hasOwnHeading', () => {
   it.each([
     ['# My snake_case & \\* notes', 'My snakecase & \\ notes'],
     ['# See [[Some page|this]]', 'See Some page|this'],
+    [
+      '# Project [![Build](b.svg)](https://ci.example/x)',
+      'Project ![Build](https://ci.example/x)',
+    ],
     ['# Salt &amp; pepper<br>today', 'Salt &amp; pepper<brtoday'],
   ])('a title taken from the heading %s', (body, title) => {
     expect(hasOwnHeading(body, title)).toBe(false);

@@ -62,7 +62,8 @@ flowchart TD
 
 - Case, punctuation and formatting don't count when comparing the words.
 - Without a hero, the opening heading is hidden even if it differs from the frontmatter `title`. To show it, make it a `## Heading`.
-- A `# Heading` further down the page always shows.
+- A `# Heading` that comes after other text shows as usual.
+- A page with `layout: plain` has no page header, so its opening heading shows.
 
 ## SEO
 

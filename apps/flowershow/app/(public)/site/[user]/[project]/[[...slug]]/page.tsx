@@ -1219,6 +1219,7 @@ async function renderSitePage(
                 intro={compiledContent}
                 hasIntro={hasIntroText(pageContent ?? '')}
                 listing={pageListing}
+                ownHeading={ownHeading}
               >
                 <CanvasEnhancer />
               </ListingPage>
