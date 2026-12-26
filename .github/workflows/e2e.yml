@@ -233,7 +233,8 @@ jobs:
             apps/flowershow/test-debug-logs
           retention-days: 30
 
-  # The one result to look at, or to require: passes only if every shard passed.
+  # The one result to look at: passes only if every shard passed. Before requiring
+  # it, note that PRs touching only content/ don't start this workflow at all.
   e2e:
     needs: shard
     # Without always() a failed shard would skip this job, and a skipped required

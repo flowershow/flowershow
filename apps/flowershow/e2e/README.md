@@ -89,13 +89,13 @@ The Playwright config defines ten projects:
 9. **members-custom-domain** — runs `members-site-custom-domain.spec.ts` against the members-only site on its live custom domain (`e2e-members.flowershow.local:3000`): no redirect loop, a viewer signs in through the **Continue** confirm (a custom domain always asks), and a subdomain cookie does not open the custom domain
 10. **teardown** — deletes seeded data. It is the setup project's `teardown`, so it runs last, also when tests fail
 
+Using `--project=chromium --no-deps` skips the setup and teardown projects, running only the browser tests against whatever data is already in the DB.
+
 ## In CI
 
 `.github/workflows/e2e.yml` splits the suite over parallel jobs with `--shard`. Each shard has its own machine, database, storage and dev server, and seeds its own data; `e2e` is the one result that says whether all of them passed. Each shard uploads its report as `playwright-report-<n>`.
 
 A new project must not depend on other test projects: Playwright runs dependencies in full on every shard. Tests that rely on an earlier test in the same file need `mode: 'default'` or `'serial'`, or a shard can start halfway through.
-
-Using `--project=chromium --no-deps` skips the setup and teardown projects, running only the browser tests against whatever data is already in the DB.
 
 ## Shared constants
 
