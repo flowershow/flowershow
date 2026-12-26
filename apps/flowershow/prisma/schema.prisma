@@ -209,6 +209,9 @@ model Blob {
   height    Int? // Original image height in pixels
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  /// When `sha` last changed on an existing row; set by a database trigger
+  /// (migration blob_content_updated_at), never by the app or worker.
+  contentUpdatedAt DateTime? @map("content_updated_at")
 
   outgoingLinks Link[] @relation("outgoingLinks")
   incomingLinks Link[] @relation("incomingLinks")

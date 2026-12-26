@@ -3876,6 +3876,9 @@
     align-items: center;
     color: var(--color-foreground-300);
   }
+  .page-header-updated {
+    color: var(--color-foreground-300);
+  }
   .page-header-reading-time-icon {
     margin-right: 0.25rem;
     width: 1rem;
@@ -4839,7 +4842,8 @@
     content: "·";
     margin: 0 0.4em;
   }
-  :where(.post-byline) :is(.page-header-date, .page-header-reading-time) {
+  :where(.post-byline)
+    :is(.page-header-date, .page-header-updated, .page-header-reading-time) {
     display: inline;
     color: inherit;
   }

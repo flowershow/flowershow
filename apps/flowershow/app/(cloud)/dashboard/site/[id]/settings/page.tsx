@@ -803,6 +803,25 @@ export default async function SiteSettingsPage(props: {
             handleSubmit={updateDbConfig}
           />
           <Form
+            title="Show Last Updated"
+            description="Show when each page was last updated in its header. Set the date with updated in frontmatter; otherwise it appears once a page's content changes. Pages can override this with showLastUpdated."
+            helpText={
+              <a
+                className="underline"
+                href="https://flowershow.app/docs/reference/page-headers#last-updated"
+              >
+                Learn more
+                <ExternalLinkIcon className="inline h-4" />
+              </a>
+            }
+            inputAttrs={{
+              name: 'showLastUpdated',
+              type: 'text',
+              defaultValue: Boolean(siteConfig?.showLastUpdated).toString(),
+            }}
+            handleSubmit={updateDbConfig}
+          />
+          <Form
             title="Show Breadcrumbs"
             description="Show a breadcrumb trail (e.g. “Guides / Install”) above the page title. Individual pages can override this with showBreadcrumbs, or set section to group pages on flat sites."
             helpText={

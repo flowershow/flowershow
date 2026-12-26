@@ -65,6 +65,36 @@ The `date` field sets the publication date for your page and is displayed in pag
 date: 2024-03-06 # YYYY-MM-DD format
 ```
 
+### Last updated
+
+Show "Updated <date>" in the page header, so readers know how fresh a page is.
+
+It is off by default. Turn it on for the whole site under **Settings → Content → Show Last Updated** in the dashboard, or in `config.json`:
+
+```json
+"showLastUpdated": true
+```
+
+Override the site-wide setting on a single page with `showLastUpdated: true` or `false` in frontmatter.
+
+The date is, in this order:
+
+1. The page's frontmatter `updated` (`lastUpdated`, `modified` and `lastmod` work too):
+
+   ```yaml
+   updated: 2026-11-30
+   ```
+
+2. Otherwise, the day Flowershow saw the page's content change, whether you publish from GitHub, the CLI, Obsidian or by drag and drop.
+
+Flowershow never guesses:
+
+- A page shows no date until it has changed since it was first published. Pages published before this feature show one after their next edit, or if you add `updated`.
+- Publishing or syncing an unchanged file does not move the date.
+- A computed date is hidden if it is not later than the page's `date`.
+- Any change to the file counts, including a frontmatter-only edit. So does switching between GitHub and the CLI if the two use different line endings.
+- A renamed or moved file is a new page, so it starts again without a date.
+
 ### Reading time
 
 Show an estimated reading time (e.g. "8 min read") in the page header, next to the authors and date. It's calculated from the page's word count at 200 words per minute, rounded up.

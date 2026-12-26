@@ -2,6 +2,8 @@ import { tagToHref } from '@flowershow/core';
 import { CalendarIcon, ChevronRightIcon, ClockIcon } from 'lucide-react';
 import Image from '@/components/public/site-image';
 import Link from 'next/link';
+import { UpdatedDate } from '@/components/public/layouts/updated-date';
+import type { LastUpdated } from '@/lib/last-updated';
 
 import type { Breadcrumb } from '@/lib/breadcrumbs';
 import { isFrontmatterDate, safeDate } from '@/lib/utils';
@@ -14,6 +16,9 @@ interface Props extends React.PropsWithChildren {
   date?: unknown;
   /** Pre-computed label, e.g. "8 min read". Omitted when reading time is off. */
   readingTime?: string;
+  updated?: LastUpdated;
+  /** For the `updated` date. */
+  locale?: string;
   /** Trail shown above the title; the last crumb is the current page. */
   breadcrumbs?: Breadcrumb[];
   authors?: {
@@ -35,6 +40,8 @@ export const BlogLayout: React.FC<Props> = ({
   showHero = false,
   date,
   readingTime,
+  updated,
+  locale = 'en-US',
   breadcrumbs,
   authors,
   tags,
@@ -159,6 +166,8 @@ export const BlogLayout: React.FC<Props> = ({
                 )}
               </div>
             )}
+
+            {updated && <UpdatedDate updated={updated} locale={locale} />}
 
             {readingTime && (
               <div className="page-header-reading-time">
