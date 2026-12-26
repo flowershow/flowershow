@@ -16,3 +16,4 @@ If GitHub can't be reached for a moment, the sync retries by itself. Sites witho
 - If a file had an error the last time you published, your site's dashboard now says so next to **Published**, with a link to **History**. Before, it only showed a green tick.
 - History lists files with errors first and shows the full error, for example where the mistake in a page's frontmatter is. See [[page-headers#If your frontmatter has a mistake|how to fix it]].
 - When a page's frontmatter has a mistake, `publish` and `draft` are now read the same way as on any other page.
+- Pages with a name that ends like a file, such as `Node.js.md` or `package.json.md`, now open. Before, their address gave a 404.

@@ -11,6 +11,7 @@ import type { InternalSite } from './lib/db/internal';
 import { getDomainVariant } from './lib/domains';
 import { getSiteUrl } from './lib/get-site-url';
 import { oauthEnabled } from './lib/oauth/config';
+import { RENDER_PAGE_HEADER } from './lib/page-like-file';
 import { isRestricted } from './lib/privacy-mode';
 import { resolveSiteAlias } from './lib/resolve-site-alias';
 import PostHogClient from './lib/server-posthog';
@@ -722,6 +723,9 @@ export function rewriteRawIfNeeded(
   ph: PHBootstrap,
   allowedExtensions: Set<string> = KNOWN_FILE_EXTENSIONS,
 ) {
+  // /api/raw found no such file, but a page with this address
+  if (req.headers.has(RENDER_PAGE_HEADER)) return null;
+
   // Split the pathname from the query string. The query must not influence
   // extension detection or the blob key — it only rides along on the final URL
   // so browser caching / tracking params (?utm_source=, ?cb=) survive (#1345).

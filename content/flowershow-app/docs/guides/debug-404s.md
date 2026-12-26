@@ -74,6 +74,7 @@ The file is in a `contentExclude` path or has `publish: false` in frontmatter.
 - Spaces become `+` in URLs: `my post.md` → `/my+post`
 - Other special characters are URL-encoded via `encodeURIComponent()`: `café.md` → `/caf%C3%A9`
 - Letter casing is preserved
+- A page can be named like a file: `Node.js.md` → `/Node.js`. If your site also has a file called `Node.js`, that address opens the file
 
 ## Debugging checklist
 
