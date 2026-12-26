@@ -1090,6 +1090,7 @@ describe('GET /api/raw — a page whose address ends like a file', () => {
             'content-type': 'text/html; charset=utf-8',
             'content-encoding': 'gzip',
             'x-robots-tag': 'noindex',
+            'x-middleware-rewrite': 'http://site/site/victim/notes/Node.js',
           },
         }),
     );
@@ -1114,6 +1115,8 @@ describe('GET /api/raw — a page whose address ends like a file', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
     expect(res.headers.get('content-encoding')).toBeNull();
+    // Next answers 500 when a route returns this one
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull();
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe(`http://${SITE_HOST}/Node.js?a=1`);
     expect(init.redirect).toBe('manual');
@@ -1144,6 +1147,16 @@ describe('GET /api/raw — a page whose address ends like a file', () => {
     const res = await GET(makeReq('Node.js'), makeParams('Node.js'));
     expect(res.status).toBe(302);
     expect(findPage).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not render the page for a prefetch or in-app navigation', async () => {
+    // Next can't use HTML there: a click then loads the page in full
+    const res = await GET(
+      makeReq('Node.js', SITE_HOST, { rsc: '1' }),
+      makeParams('Node.js'),
+    );
+    expect(res.status).toBe(302);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

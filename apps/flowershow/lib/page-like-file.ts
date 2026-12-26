@@ -41,7 +41,12 @@ export async function fetchPageLikeFile(
       redirect: 'manual',
     });
     const res = new Response(page.body, page);
-    for (const name of DROPPED) res.headers.delete(name);
+    for (const name of [...res.headers.keys()]) {
+      // Next refuses middleware's own headers from a route (500)
+      if (DROPPED.includes(name) || name.startsWith('x-middleware-')) {
+        res.headers.delete(name);
+      }
+    }
     return res;
   } catch (err) {
     console.error('Could not render a page named like a file', { url, err });

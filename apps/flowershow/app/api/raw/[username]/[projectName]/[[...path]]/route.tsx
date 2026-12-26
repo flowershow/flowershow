@@ -132,6 +132,9 @@ export async function GET(
   const pageInstead = async (): Promise<Response | null> => {
     const host = req.headers.get('host');
     if (!isSiteOwnHost(host, site)) return null;
+    // A prefetch or in-app navigation can't use HTML; a click then loads the
+    // page in full.
+    if (req.headers.has('rsc')) return null;
     const slug = `/${encodeSlug(rawPath)}`;
     const page = await prisma.blob.findFirst({
       where: { siteId: site.id, OR: [{ permalink: slug }, { appPath: slug }] },
