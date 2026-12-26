@@ -83,7 +83,10 @@ export const removeDomainAndVariantFromVercelProject = async (
   domain: string,
 ) => {
   const twin = getDomainVariant(domain);
-  const results = new Map<string, { error?: { code: string } }>();
+  const results = new Map<
+    string,
+    { error?: { code: string; message: string } }
+  >();
   const failures: unknown[] = [];
   const remove = async (name: string) => {
     try {
