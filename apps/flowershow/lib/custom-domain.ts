@@ -242,7 +242,9 @@ export async function removeCustomDomain(
  * unless a site holds either of them now. Call it after the database write
  * that gave the domain up, and only in production.
  */
-async function releaseOrThrow(rawDomain: string): Promise<void> {
+export async function releaseCustomDomainOrThrow(
+  rawDomain: string,
+): Promise<void> {
   const domain = normalizeHost(rawDomain);
   await prisma.$transaction(
     async (tx) => {
@@ -277,7 +279,7 @@ async function releaseOrThrow(rawDomain: string): Promise<void> {
  */
 export async function releaseCustomDomain(domain: string): Promise<void> {
   try {
-    await releaseOrThrow(domain);
+    await releaseCustomDomainOrThrow(domain);
   } catch (error) {
     log('Vercel domain removal failed', SeverityNumber.ERROR, {
       domain,
