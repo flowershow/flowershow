@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
-import MdxClient, { CONTENT_SWAP_EVENT } from './mdx-client';
+import { CONTENT_SWAP_EVENT } from './content-swap-event';
+import MdxClient from './mdx-client';
 
 vi.mock('./mdx-client-renderer', () => ({
   default: () => <p>real content</p>,

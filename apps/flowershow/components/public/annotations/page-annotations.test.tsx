@@ -25,7 +25,7 @@ import PageAnnotations, {
   placeAddButton,
   SHEET_QUERY,
 } from './page-annotations';
-import { CONTENT_SWAP_EVENT } from '../mdx-client';
+import { CONTENT_SWAP_EVENT } from '../content-swap-event';
 
 const annotation = (over: Record<string, unknown> = {}) => ({
   id: 'a1',

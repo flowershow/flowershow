@@ -104,6 +104,30 @@ it('does not pass ref and key on to React', async () => {
   expect(await staticHtml('<p ref="r" key="k">Text</p>')).toBe('<p>Text</p>');
 });
 
+it('gives up when the HTML parser multiplies elements', async () => {
+  const element = (tagName: string, children: any[], id?: string) => ({
+    type: 'element',
+    tagName,
+    properties: id ? { id } : {},
+    children,
+  });
+  // The first <p> closes the outer one, and each repeats the open <b>s.
+  let nested = Array.from({ length: 200 }, () =>
+    element('p', [{ type: 'text', value: 'x' }]),
+  );
+  for (let i = 0; i < 200; i++) nested = [element('b', nested, `b${i}`)];
+  const tree = { type: 'root', children: [element('p', nested)] };
+  expect(() => renderStaticMdx(tree)).toThrow('Too large');
+});
+
+it('renders content in elements that can have none, and odd images', async () => {
+  const html = await staticHtml(
+    'Kept\n\n<svg><input disabled>x</input></svg>\n\n<img className="internal" src="https://example.com/a.png" />',
+  );
+  expect(html).toContain('Kept');
+  expect(html).toContain('src="https://example.com/a.png"');
+});
+
 it('makes HTML that a browser leaves as it is', async () => {
   const html = await staticHtml(
     '<table><tr><td>cell</td></tr></table>\n\n<p>one <div>two</div></p>',
@@ -115,7 +139,7 @@ it('makes HTML that a browser leaves as it is', async () => {
 
 it.each([
   ['text', [{ type: 'text', value: 'x'.repeat(300_001) }]],
-  ['elements', Array(20_001).fill({ type: 'text', value: '' })],
+  ['elements', Array(100_001).fill({ type: 'text', value: '' })],
 ])('gives up on a page with too much %s', (_, children) => {
   const onTree = vi.fn();
   rehypeStaticCopy(onTree)()({ type: 'root', children });

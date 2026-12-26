@@ -28,7 +28,7 @@ import { ANNOTATION_LIMITS } from '@/lib/annotations/limits';
 import { CommentItem, truncate } from './comment-item';
 import { ASK_FOR_COMMENTER_ACCESS } from '@/lib/annotations/copy';
 import { CommentsBar, PANEL_ID } from './comments-bar';
-import { CONTENT_SWAP_EVENT } from '../mdx-client';
+import { CONTENT_SWAP_EVENT } from '../content-swap-event';
 import '@/styles/annotations.css';
 
 const NAME_STORAGE_KEY = 'fs-annotator-name';

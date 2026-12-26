@@ -16,8 +16,9 @@ import { JSX_IMAGE_COMPONENT } from './rehype-zoomable-jsx-images';
  * Readers without JavaScript, such as search engines and AI agents, get this.
  */
 
-/** Over either limit the page gets no static version, as before. */
-const MAX_NODES = 20_000;
+// Over either limit the page gets no static version, as before.
+/** Each node counts as many times as it is levels deep. */
+const MAX_WORK = 100_000;
 const MAX_CHARS = 300_000;
 
 /** Anything not listed is left out, with its content. */
@@ -32,6 +33,8 @@ const TAGS = new Set(
     'msub msup msubsup munder mover munderover mtable mtr mtd mstyle mpadded mphantom menclose'
   ).split(' '),
 );
+
+const VOID = new Set(['br', 'col', 'hr', 'img', 'input', 'wbr']);
 
 /** React names. Not `ref`, `key`, `dangerouslySetInnerHTML` or `on…` handlers. */
 const ATTRIBUTES = new Set(
@@ -70,8 +73,7 @@ export const rehypeStaticCopy =
   () =>
   (tree: any) => {
     try {
-      const budget = { nodes: MAX_NODES, chars: MAX_CHARS };
-      onTree({ type: 'root', children: copyAll(tree.children, budget) });
+      onTree(copyTree(tree));
     } catch {
       onTree(null);
     }
@@ -84,10 +86,12 @@ export function renderStaticMdx(
 ): ReactElement {
   // Through an HTML parser, as in .md pages: a browser corrects HTML such as a
   // <div> in a <p>, and React then finds something else than it rendered.
-  const html = unified()
-    .use(rehypeRaw)
+  const parsed: any = unified().use(rehypeRaw).runSync(tree);
+  // The parser repeats unclosed formatting such as <b>, so check once more.
+  const html = copyTree(parsed);
+  unified()
     .use(rehypeInjectImageDimensions, { dimensions })
-    .runSync(tree);
+    .runSync(html as any);
   return toJsxRuntime(html as any, {
     Fragment: runtime.Fragment,
     jsx: runtime.jsx,
@@ -97,14 +101,23 @@ export function renderStaticMdx(
   }) as ReactElement;
 }
 
-type Budget = { nodes: number; chars: number };
+type Budget = { work: number; chars: number; depth: number };
+
+function copyTree(tree: Node) {
+  const budget = { work: MAX_WORK, chars: MAX_CHARS, depth: 0 };
+  return { type: 'root' as const, children: copyAll(tree.children, budget) };
+}
 
 function copyAll(nodes: Node[] = [], budget: Budget): any[] {
-  return nodes.flatMap((node) => copy(node, budget));
+  budget.depth++;
+  const copies = nodes.flatMap((node) => copy(node, budget));
+  budget.depth--;
+  return copies;
 }
 
 function copy(node: Node, budget: Budget): any[] {
-  if (--budget.nodes < 0) throw new Error('Too large');
+  budget.work -= budget.depth;
+  if (budget.work < 0) throw new Error('Too large');
   switch (node.type) {
     case 'text':
       return text(node.value ?? '', budget);
@@ -132,6 +145,13 @@ function copy(node: Node, budget: Budget): any[] {
         )
           return [];
         if (value !== undefined) attributes.push([key, value]);
+      }
+      if (name === 'img') {
+        // `internal` sends it to next/image, which throws on an unknown host
+        for (const attribute of attributes) {
+          if (/^class(Name)?$/.test(attribute[0]))
+            attribute[1] = String(attribute[1]).replace(/\binternal\b/g, '');
+        }
       }
       return element(name, attributes, node, budget);
     }
@@ -188,7 +208,8 @@ function element(
       type: 'element',
       tagName,
       properties,
-      children: copyAll(node.children, budget),
+      // React throws when one of these has content
+      children: VOID.has(tagName) ? [] : copyAll(node.children, budget),
     },
   ];
 }

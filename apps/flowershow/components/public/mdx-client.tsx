@@ -4,12 +4,11 @@ import dynamic from 'next/dynamic';
 import {
   type ComponentProps,
   type ReactNode,
-  Suspense,
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
 } from 'react';
+import { CONTENT_SWAP_EVENT } from './content-swap-event';
 import type MDXClientRenderer from './mdx-client-renderer';
 
 type Renderer = typeof MDXClientRenderer;
@@ -17,9 +16,6 @@ type Props = ComponentProps<Renderer> & {
   /** Shown until the renderer has loaded (lib/mdx-static.tsx). */
   fallback?: ReactNode;
 };
-
-/** Dispatched on `document` when the real content has replaced the fallback. */
-export const CONTENT_SWAP_EVENT = 'flowershow:content-swap';
 
 // prevent server-side pre-rendering of the MDX renderer
 // as an extra safety measure against ACE
@@ -41,7 +37,6 @@ export default function MdxClientWithFallback({ fallback, ...props }: Props) {
  */
 function SwapIn({ fallback, ...props }: Props) {
   const [Loaded, setLoaded] = useState<Renderer | null>(null);
-  const swapped = useRef(false);
 
   useEffect(() => {
     let left = false;
@@ -58,12 +53,10 @@ function SwapIn({ fallback, ...props }: Props) {
   }, []);
 
   useLayoutEffect(() => {
-    if (!Loaded || swapped.current) return;
-    swapped.current = true;
-    document.dispatchEvent(new Event(CONTENT_SWAP_EVENT));
+    if (Loaded) document.dispatchEvent(new Event(CONTENT_SWAP_EVENT));
   }, [Loaded]);
 
-  // Its own boundary: if the browser corrected the HTML after all, React
-  // redraws only this part.
-  return Loaded ? <Loaded {...props} /> : <Suspense>{fallback}</Suspense>;
+  // Not in <Suspense>: React would send a longer fallback as a hidden block at
+  // the end of the page, for a script to move into place.
+  return Loaded ? <Loaded {...props} /> : fallback;
 }

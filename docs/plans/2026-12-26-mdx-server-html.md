@@ -94,11 +94,11 @@ A read-only count found 80 sites and 284 pages that use `.mdx`, so the swap desi
 
 | Problem from the review | Answer |
 | --- | --- |
-| HTML the browser corrects, such as `<table><tr>` | The static tree goes through the same HTML parser as `.md` pages. The static version has its own Suspense boundary. |
+| HTML the browser corrects, such as `<table><tr>` | The static tree goes through the same HTML parser as `.md` pages. It isn't in a Suspense boundary, as the review asked: React sends boundaries over about 13 KB as a hidden block at the end of the page, and readers without JavaScript would still see nothing. |
 | Special attributes | Tags, attributes and link types are allowlists. `ref`, `key`, `dangerouslySetInnerHTML` and handlers aren't on them. |
 | Annotations lose their highlights | The swap sends an event, and annotations place their highlights again. |
 | Sites whose `.md` pages render as MDX | Only listed sites change, whatever they use. |
-| Limits | No static version over 20,000 nodes or 300,000 characters. |
+| Limits | No static version over 300,000 characters, or over 100,000 nodes counted with their nesting depth. Checked before and after the HTML parser, which can multiply elements. |
 | Switch, our own site first | The list. Next step: add flowershow.app's site id, in its own PR. |
 
 **Differences from the design above:** frames, video, `<style>` and buttons are left out until the browser renders the page. Pictures and code blocks use the same components as `.md` pages.
