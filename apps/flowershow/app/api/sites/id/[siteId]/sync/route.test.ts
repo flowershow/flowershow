@@ -667,6 +667,77 @@ describe('POST /api/sites/id/[siteId]/sync', () => {
     });
   });
 
+  describe('files that failed in an earlier publish', () => {
+    const FAILED = {
+      path: 'a.md',
+      status: 'error',
+      changeType: 'updated',
+      publish: { startedAt: new Date('2026-01-01T00:00:00Z') },
+    };
+    const earlier = { startedAt: new Date('2025-12-31T00:00:00Z') };
+    const later = { startedAt: new Date('2026-01-02T00:00:00Z') };
+
+    // Answers each PublishFile lookup from the same rows, by status and path.
+    async function sync(rows: any[], searchParams?: string) {
+      vi.mocked(prisma.blob.findMany).mockResolvedValueOnce([
+        { path: 'a.md', sha: 'same', size: 1, updatedAt: later.startedAt },
+        { path: 'b.md', sha: 'same', size: 1, updatedAt: later.startedAt },
+      ] as any);
+      vi.mocked(prisma.publishFile.findMany).mockImplementation((async ({
+        where,
+      }: any) => {
+        if (where.OR) return []; // recent publishes still being processed
+        expect(where.publish.siteId).toBe(SITE_ID);
+        return rows.filter(
+          (r) =>
+            r.status === where.status &&
+            (!where.changeType || r.changeType !== where.changeType.not) &&
+            (!where.path || where.path.in.includes(r.path)),
+        );
+      }) as any);
+      const files = ['a.md', 'b.md'].map((path) => ({
+        path,
+        size: 1,
+        sha: 'same',
+      }));
+      const res = await POST(
+        makeRequest({ files }, { searchParams }),
+        makeParams(SITE_ID),
+      );
+      const body = await res.json();
+      return {
+        toUpdate: body.toUpdate.map((f: any) => f.path),
+        unchanged: body.unchanged,
+      };
+    }
+
+    it('sends a file again when its last publish failed, though its hash is stored', async () => {
+      expect(await sync([FAILED])).toEqual({
+        toUpdate: ['a.md'],
+        unchanged: ['b.md'],
+      });
+    });
+
+    it('reports it in a dry run too', async () => {
+      expect((await sync([FAILED], 'dryRun=true')).toUpdate).toEqual(['a.md']);
+    });
+
+    it('leaves it alone once a later publish of it succeeded', async () => {
+      const ok = { ...FAILED, status: 'success', publish: later };
+      expect((await sync([FAILED, ok])).toUpdate).toEqual([]);
+    });
+
+    it('ignores a success from before the failure', async () => {
+      const ok = { ...FAILED, status: 'success', publish: earlier };
+      expect((await sync([FAILED, ok])).toUpdate).toEqual(['a.md']);
+    });
+
+    it('does not count a failed deletion as a failed file', async () => {
+      const row = { ...FAILED, changeType: 'deleted' };
+      expect((await sync([row])).toUpdate).toEqual([]);
+    });
+  });
+
   describe('merge mode with in-flight publishes', () => {
     const blobUpdatedAt = new Date('2026-01-01T00:00:00Z');
     const laterPublish = new Date('2026-01-01T00:05:00Z');
