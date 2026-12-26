@@ -58,6 +58,7 @@ import { getSiteUrl } from '@/lib/get-site-url';
 import { notFoundSignal } from '@/lib/not-found-signal';
 import { resolvePageChrome } from '@/lib/page-chrome';
 import { displayDescription } from '@/lib/page-description';
+import { displayTitle } from '@/lib/page-title';
 import { resolveHeroConfig } from '@/lib/hero-config';
 import type { ImageDimensionsMap } from '@/lib/image-dimensions';
 import { isEmoji } from '@/lib/is-emoji';
@@ -115,7 +116,7 @@ import {
 import { resolveConfigRedirect } from '@/lib/config-redirect';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { buildPageTitle, resolveSiteName } from '@/lib/site-config';
-import { ensureLeadingSlash, frontmatterText } from '@/lib/utils';
+import { ensureLeadingSlash } from '@/lib/utils';
 import type { PageMetadata, SiteLookupResult } from '@/server/api/types';
 import { resolveTocStyle, styleOf } from '@/lib/toc-style';
 import { pageLayout, resolveLayout } from '@/lib/layout';
@@ -270,7 +271,7 @@ export async function generateMetadata(props: {
     ? `#${tagFromHref(decodedSlug.slice('/tags/'.length))}`
     : undefined;
   const title = buildPageTitle(
-    frontmatterText(metadata?.title) ??
+    displayTitle(metadata, decodedSlug) ??
       (isChangelogFallback
         ? 'Changelog'
         : isTagIndexRoute
@@ -667,8 +668,7 @@ async function renderSitePage(
         });
 
   const metadata = blob.metadata as PageMetadata | null; // TODO types
-  // Display-safe title: an unfilled `title: {{title}}` is a YAML map, not text
-  const pageTitle = frontmatterText(metadata?.title);
+  const pageTitle = displayTitle(metadata, decodedSlug);
 
   // A CHANGELOG.md with no version headings is just a normal page
   if (changelog?.kind === 'file' && !hasVersionSections(pageContent ?? '')) {
