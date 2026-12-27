@@ -32,6 +32,9 @@ concurrency:
   group: e2e-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Each shard is its own machine with its own database, storage and dev server,
   # and seeds its own data. To change the number of shards, edit only this list.

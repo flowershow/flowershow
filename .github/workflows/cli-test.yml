@@ -14,6 +14,9 @@ on:
       - 'packages/core/src/default-skips.*'
       - '.github/workflows/cli-test.yml'
 
+permissions:
+  contents: read
+
 jobs:
   test:
     timeout-minutes: 10

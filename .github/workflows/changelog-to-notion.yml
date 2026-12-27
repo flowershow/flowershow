@@ -6,6 +6,9 @@ on:
     paths:
       - 'content/flowershow-app/changelog/**.md'
 
+permissions:
+  contents: read
+
 jobs:
   create-content-idea:
     runs-on: ubuntu-latest
