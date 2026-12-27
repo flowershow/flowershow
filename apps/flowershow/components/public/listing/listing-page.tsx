@@ -16,6 +16,7 @@ export function ListingPage({
   intro,
   hasIntro = true,
   listing,
+  ownHeading,
   children,
   ...layout
 }: Omit<BlogLayoutProps, 'actions'> & {
@@ -27,6 +28,8 @@ export function ListingPage({
   /** The body has text: give the intro its slot under the header. */
   hasIntro?: boolean;
   listing: React.ReactNode;
+  /** The intro opens with an h1 that the hero doesn't show (lib/hero-heading.ts). */
+  ownHeading?: boolean;
 }) {
   return (
     <div className="listing-page" data-view={view}>
@@ -34,7 +37,11 @@ export function ListingPage({
         {...layout}
         actions={feedUrl ? <ListingFeedLink href={feedUrl} /> : undefined}
       >
-        <div className="rendered-mdx" id="mdxpage">
+        <div
+          className="rendered-mdx"
+          id="mdxpage"
+          data-own-heading={ownHeading}
+        >
           {hasIntro ? <div className="listing-page-intro">{intro}</div> : intro}
           <div className="listing-page-listing">{listing}</div>
         </div>

@@ -35,6 +35,10 @@ describe('ListingPage', () => {
     expect(html).not.toContain('listing-page-intro');
     expect(html).toContain('<template id="page-scripts"></template>');
   });
+  it('marks an intro whose own heading shows under a hero', () => {
+    expect(render({ ownHeading: true })).toContain('data-own-heading="true"');
+    expect(render()).not.toContain('data-own-heading');
+  });
   it('a feed link with an accessible name, only when there is a feed', () => {
     const html = render({ feedUrl: '/rss.xml' });
     expect(html).toContain('class="page-header-title-row"');

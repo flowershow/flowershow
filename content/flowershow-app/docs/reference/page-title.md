@@ -49,6 +49,24 @@ Flowershow uses the following precedence order for page titles (highest to lowes
 2. **First level 1 heading** (`# Heading`)
 3. **Filename** (fallback; your site's name on a home page called `README` or `index`)
 
+## Where the title shows
+
+The page title shows at the top of the page: in the page header, or in the [[hero-sections|hero]] if the page has one. A `# Heading` that opens your text is usually the same title, so Flowershow hides it there.
+
+```mermaid
+flowchart TD
+  A["Text opens with a # Heading"] --> B{"Does the page have a hero?"}
+  B -- No --> C["Hidden: the page header shows the title"]
+  B -- Yes --> D{"Same words as the hero title?"}
+  D -- Yes --> E["Hidden: the hero shows it"]
+  D -- No --> F["Shown under the hero"]
+```
+
+- Case, punctuation and formatting don't count when comparing the words.
+- Without a hero, the opening heading is hidden even if it differs from the frontmatter `title`. To show it, make it a `## Heading`.
+- A `# Heading` that comes after other text shows as usual.
+- A page with `layout: plain` has no page header, so its opening heading shows.
+
 ## SEO
 
 Page titles appear in search results, browser tabs, and social shares. Key considerations:
