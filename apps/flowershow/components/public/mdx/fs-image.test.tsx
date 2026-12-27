@@ -184,4 +184,12 @@ describe('FsImage', () => {
       });
     }
   });
+
+  // MDX allows class={condition && 'x'} and a bare `class`, so it can be a boolean
+  it.each([false, true])('still shows an image whose class is %s', (value) => {
+    const { container } = render(
+      <FsImage src="/a.png" alt="A" className={value as any} />,
+    );
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/a.png');
+  });
 });

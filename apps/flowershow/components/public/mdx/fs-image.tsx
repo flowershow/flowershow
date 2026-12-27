@@ -27,7 +27,9 @@ export default function FsImage(props: FsImageProps) {
   // Only use next/image optimization for images from wiki-link/common-mark syntax
   // (remark-wiki-link adds "internal" class). HTML/JSX images get a plain <img>
   // with the author's width/height kept as written.
-  const isInternal = className?.split(/\s+/).includes('internal');
+  const isInternal =
+    typeof className === 'string' &&
+    className.split(/\s+/).includes('internal');
   if (!isInternal) {
     return (
       <ZoomableImage
