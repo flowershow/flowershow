@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
 import {
+  isNotFoundPageFile,
   isPathVisible,
   isSiteChromeFile,
   pageSlugFromPath,
@@ -173,7 +174,8 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           excludes,
         ).map((blob) => blob.path);
 
-        // The default list must never take the last page off a site.
+        // The default list must never take the last page off a site. An owner
+        // who removes their own last page means it.
         const pages = gitHubTree.tree
           .filter(
             ({ path, type }) =>
@@ -183,14 +185,17 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           .filter(
             (path) => isPage(path) && isPathVisible(path, includes, excludes),
           );
+        const isSkipped = (path) => skippedByDefault(path, includes) !== null;
+        const pagesToDelete = toDelete.filter(isPage);
         if (
-          toDelete.some(isPage) &&
+          pagesToDelete.length > 0 &&
+          pagesToDelete.every(isSkipped) &&
           pages.length > 0 &&
-          pages.every((path) => skippedByDefault(path, includes) !== null)
+          pages.every(isSkipped)
         ) {
           return {
             configError:
-              'The only pages left are in files or folders that are skipped by default, such as .claude, so nothing was changed. To publish them, name them in contentInclude: https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file',
+              'The only pages left are in files or folders that are skipped by default, such as .claude, so nothing was changed. To publish them, name them in contentInclude in config.json. To take them off the site, name them in contentExclude. See https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file',
           };
         }
 
@@ -569,7 +574,7 @@ function computeSkipped(gitHubTree, normalizedRootDir, includes, excludes) {
 }
 
 function isPage(p) {
-  if (isSiteChromeFile(p)) return false;
+  if (isSiteChromeFile(p) || isNotFoundPageFile(p)) return false;
   return /\.html$/i.test(p) || pageSlugFromPath(p) !== null;
 }
 

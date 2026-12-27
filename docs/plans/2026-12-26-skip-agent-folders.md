@@ -8,6 +8,6 @@
 
 **What could surprise people.** Someone who shares `.claude/skills` on purpose loses it at the next sync or publish. The line in History is amber and says so, and one line in `config.json` brings it back: `["/", "/.claude/skills"]`, or only the path for someone who already has an include list.
 
-**Never empties a site.** If a sync would remove pages and the only pages left are on the skip list, it stops, changes nothing and says how to publish them. `fl` stops when only settings files such as `config.json` would be left.
+**Never empties a site.** If the skip list would take the last pages off a site, GitHub sync stops, changes nothing and says how to publish or remove them. An owner who deletes their own last page isn't stopped. `fl` stops when a folder has nothing left but files such as `config.json` or `LICENSE`.
 
 **Left out of this version**, compared with the first one in #1652: a separate filter and message. Dashboard uploads aren't filtered either, as in #1654.

@@ -643,6 +643,7 @@ describe('GitHubSyncWorkflow', () => {
         makeItem('README.md', 's0'),
         makeItem('site/LICENSE', 's1'),
         makeItem('site/_footer.html', 's2'),
+        makeItem('site/404.md', 's4'),
         makeItem(path, 's3'),
       ]),
       blobs: [{ path: '.claude/skills/a.md', sha: 's3' }],
@@ -655,6 +656,32 @@ describe('GitHubSyncWorkflow', () => {
       'site1/main/raw/.claude/skills/a.md',
     ]);
     expect(queries.some((q) => q.text.includes("'canceled'"))).toBe(false);
+  });
+
+  it.each([
+    [
+      'the owner deletes the last ordinary page',
+      ['index.md', '.claude/a.md'],
+      {},
+    ],
+    [
+      'contentExclude names the listed folder',
+      ['.claude/a.md'],
+      { contentExclude: ['/.claude'] },
+    ],
+  ])('removes the last page when %s', async (_name, paths, config) => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('logo.png', 's1'),
+        makeItem('.claude/a.md', 's2'),
+      ]),
+      blobs: paths.map((path) => ({ path, sha: 's2' })),
+      bucketKeys: paths.map((path) => `site1/main/raw/${path}`),
+      fetchConfig: async () => config,
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
   });
 
   it('removes the last page when no listed file is a page', async () => {

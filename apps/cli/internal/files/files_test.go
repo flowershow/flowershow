@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -210,18 +209,31 @@ func TestDefaultListCanBeBroughtBack(t *testing.T) {
 	}
 }
 
-func TestStopsWhenOnlySettingsFilesAreLeft(t *testing.T) {
+func TestCheckFolder(t *testing.T) {
+	for _, tc := range []struct {
+		paths []string
+		ok    bool
+	}{
+		{[]string{"config.json", "custom.css", "LICENSE", ".nojekyll"}, false},
+		{[]string{"config.json", "index.md"}, true},
+		{[]string{"logo.png"}, true},
+		{[]string{"data/config.json"}, true},
+	} {
+		var infos []FileInfo
+		for _, p := range tc.paths {
+			infos = append(infos, FileInfo{Path: p})
+		}
+		if err := CheckFolder(infos); (err == nil) != tc.ok {
+			t.Errorf("%v: got %v", tc.paths, err)
+		}
+	}
+}
+
+func TestGitignoreBringsBackAnAgentFolder(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "config.json"), "{}")
-	if got := discovered(t, dir); !reflect.DeepEqual(got, []string{"config.json"}) {
-		t.Fatalf("nothing skipped: got %v", got)
-	}
 	write(t, filepath.Join(dir, ".claude/skills/a.md"), "x")
-	if _, err := DiscoverFiles([]string{dir}); err == nil || !strings.Contains(err.Error(), "only settings files") {
-		t.Fatalf("got %v", err)
-	}
-	write(t, filepath.Join(dir, "config.json"), `{"contentInclude": ["/.claude/skills"]}`)
-	if got := discovered(t, dir); !reflect.DeepEqual(got, []string{".claude/skills/a.md", "config.json"}) {
-		t.Fatalf("named: got %v", got)
+	write(t, filepath.Join(dir, ".gitignore"), "!.claude/\n")
+	if got := discovered(t, dir); !reflect.DeepEqual(got, []string{".claude/skills/a.md"}) {
+		t.Fatalf("got %v", got)
 	}
 }

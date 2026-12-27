@@ -32,31 +32,31 @@ var defaultIgnorePatterns = []string{
 	"coverage/",
 	".nyc_output/",
 	// AI coding tools: settings, prompts, chat logs and sometimes keys.
-	".agent",
-	".agents",
+	".agent/",
+	".agents/",
 	".aider*",
-	".amazonq",
-	".augment",
-	".claude",
-	".cline",
+	".amazonq/",
+	".augment/",
+	".claude/",
+	".cline/",
 	".clinerules",
-	".codex",
-	".continue",
-	".cursor",
+	".codex/",
+	".continue/",
+	".cursor/",
 	".cursorrules",
-	".factory",
-	".gemini",
-	".goose",
-	".junie",
-	".kiro",
+	".factory/",
+	".gemini/",
+	".goose/",
+	".junie/",
+	".kiro/",
 	".mcp.json",
-	".opencode",
-	".qwen",
-	".roo",
-	".serena",
-	".specstory",
-	".trae",
-	".windsurf",
+	".opencode/",
+	".qwen/",
+	".roo/",
+	".serena/",
+	".specstory/",
+	".trae/",
+	".windsurf/",
 	".windsurfrules",
 }
 
@@ -354,12 +354,6 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 	}
 	if len(ig.skipped) > 0 {
 		fmt.Fprintln(os.Stderr, skippedNote(ig.skipped))
-		if len(files) > 0 && !slices.ContainsFunc(files, func(p string) bool {
-			rel, _ := filepath.Rel(baseDir, p)
-			return rel != "config.json" && rel != "custom.css"
-		}) {
-			return nil, fmt.Errorf("only settings files are left to publish, which would empty the site, so nothing was changed")
-		}
 	}
 	return files, nil
 }
@@ -515,6 +509,19 @@ func GetProjectName(files []FileInfo) (string, error) {
 		return "", fmt.Errorf("project name not found in files")
 	}
 	return files[0].ProjectName, nil
+}
+
+// CheckFolder refuses a folder that has nothing to show: only settings files, or
+// files such as LICENSE. A folder publish removes what isn't sent, so it would
+// empty the site.
+func CheckFolder(files []FileInfo) error {
+	for _, f := range files {
+		name := filepath.Base(f.Path)
+		if f.Path != "config.json" && f.Path != "custom.css" && strings.Contains(strings.TrimLeft(name, "."), ".") {
+			return nil
+		}
+	}
+	return fmt.Errorf("this folder has no pages or other content to publish, only files such as config.json or LICENSE. Publishing it would empty the site, so nothing was changed")
 }
 
 // ValidateFiles checks that files were discovered and warns if no page-producing file is found.

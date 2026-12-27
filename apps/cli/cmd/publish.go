@@ -263,6 +263,12 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		sp.Fail("Validation failed")
 		return fail(err.Error())
 	}
+	if isFolderMode {
+		if err := files.CheckFolder(discovered); err != nil {
+			sp.Fail("Validation failed")
+			return fail(err.Error())
+		}
+	}
 	sp.Succeed(fmt.Sprintf("Found %d file(s)", len(discovered)))
 
 	if anon {
