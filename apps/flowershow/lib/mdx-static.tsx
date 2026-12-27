@@ -34,6 +34,9 @@ const TAGS = new Set(
   ).split(' '),
 );
 
+/** Tells a `<pre>` the author wrote from a Markdown code block. */
+const JSX_MARK = 'data-static-jsx';
+
 const VOID = new Set(['br', 'col', 'hr', 'img', 'input', 'wbr']);
 
 /** React's names, and the HTML parser's where they differ. Not `ref`, `key`, `dangerouslySetInnerHTML` or `on…` handlers. */
@@ -41,7 +44,7 @@ const ATTRIBUTES = new Set(
   (
     'align alt checked cite className colSpan dateTime dir disabled headers height href id lang open rel reversed role ' +
     'rowSpan scope span src start target title type value width ' +
-    'viewBox d fill stroke strokeWidth strokeLinecap strokeLinejoin strokeLineCap strokeLineJoin preserveAspectRatio points x y x1 x2 y1 y2 ' +
+    'viewBox d fill fillRule clipRule stroke strokeWidth strokeLinecap strokeLinejoin strokeLineCap strokeLineJoin preserveAspectRatio points x y x1 x2 y1 y2 ' +
     'cx cy r rx ry transform xmlns display encoding mathvariant stretchy fence separator'
   ).split(' '),
 );
@@ -97,7 +100,12 @@ export function renderStaticMdx(
     jsx: runtime.jsx,
     jsxs: runtime.jsxs,
     // As in .md pages, so a picture is fetched once
-    components: { img: FsImage, pre: Pre },
+    components: {
+      img: FsImage,
+      // Only Markdown's code blocks get the copy button, as in the browser
+      pre: ({ [JSX_MARK]: jsx, ...props }: Record<string, unknown>) =>
+        jsx ? <pre {...props} /> : <Pre {...props} />,
+    },
   }) as ReactElement;
 }
 
@@ -146,6 +154,7 @@ function copy(node: Node, budget: Budget): any[] {
           return [];
         if (value !== undefined) attributes.push([key, value]);
       }
+      if (name === 'pre') attributes.push([JSX_MARK, 'true']);
       return element(name, attributes, node, budget);
     }
     case 'mdxFlowExpression':
