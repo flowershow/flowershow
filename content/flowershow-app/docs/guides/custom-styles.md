@@ -141,7 +141,7 @@ For other elements, you'll need to find the selector first:
 
 ### Styling your own custom components
 
-You can write raw HTML anywhere in your markdown files and style it however you like. This is for things that don't exist in Flowershow at all — you're building and styling the component yourself. For block-level HTML rules, full-document conversion, `<style>` and script behavior, see [Publishing HTML inside Markdown](/docs/agents/html#html-inside-markdown).
+You can write raw HTML anywhere in your markdown files and style it however you like. This is for things that don't exist in Flowershow at all — you're building and styling the component yourself. A few rules, such as no blank lines inside an HTML block, stop the markup from breaking: see [HTML inside Markdown](/docs/agents/html#html-inside-markdown), which also covers `<style>` and scripts. To bring in a complete HTML page, see [Converting an existing HTML page](/docs/agents/html#converting-an-existing-html-page-to-a-site-page).
 
 #### Example: hero section
 
