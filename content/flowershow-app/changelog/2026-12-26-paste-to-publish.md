@@ -18,3 +18,4 @@ See [[drag-and-drop|Paste or drag and drop]].
 **Fixes**
 
 - Pasting on a new site's welcome screen no longer replaces a home page that is already there, and tells you if publishing failed.
+- A home page without a title or heading, such as pasted plain text, was titled "README". It now shows your site's name, on the page, in the browser tab and in link previews. For your own title, start the page with `# Your title`.

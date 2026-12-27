@@ -58,7 +58,9 @@ import { getSiteUrl } from '@/lib/get-site-url';
 import { notFoundSignal } from '@/lib/not-found-signal';
 import { resolvePageChrome } from '@/lib/page-chrome';
 import { displayDescription } from '@/lib/page-description';
+import { displayTitle } from '@/lib/page-title';
 import { resolveHeroConfig } from '@/lib/hero-config';
+import { hasOwnHeading } from '@/lib/hero-heading';
 import type { ImageDimensionsMap } from '@/lib/image-dimensions';
 import { isEmoji } from '@/lib/is-emoji';
 import { ChangelogEntryPage } from '@/components/public/changelog/changelog-entry-page';
@@ -115,7 +117,7 @@ import {
 import { resolveConfigRedirect } from '@/lib/config-redirect';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { buildPageTitle, resolveSiteName } from '@/lib/site-config';
-import { ensureLeadingSlash, frontmatterText } from '@/lib/utils';
+import { ensureLeadingSlash } from '@/lib/utils';
 import type { PageMetadata, SiteLookupResult } from '@/server/api/types';
 import { resolveTocStyle, styleOf } from '@/lib/toc-style';
 import { pageLayout, resolveLayout } from '@/lib/layout';
@@ -270,7 +272,7 @@ export async function generateMetadata(props: {
     ? `#${tagFromHref(decodedSlug.slice('/tags/'.length))}`
     : undefined;
   const title = buildPageTitle(
-    frontmatterText(metadata?.title) ??
+    displayTitle(metadata, decodedSlug, siteName) ??
       (isChangelogFallback
         ? 'Changelog'
         : isTagIndexRoute
@@ -667,8 +669,11 @@ async function renderSitePage(
         });
 
   const metadata = blob.metadata as PageMetadata | null; // TODO types
-  // Display-safe title: an unfilled `title: {{title}}` is a YAML map, not text
-  const pageTitle = frontmatterText(metadata?.title);
+  const pageTitle = displayTitle(
+    metadata,
+    decodedSlug,
+    resolveSiteName(siteConfig, site.projectName),
+  );
 
   // A CHANGELOG.md with no version headings is just a normal page
   if (changelog?.kind === 'file' && !hasVersionSections(pageContent ?? '')) {
@@ -958,6 +963,11 @@ async function renderSitePage(
   );
   // A file page always has the plain page header (its title over the file)
   const showHero = heroConfig.showHero && !changelog && !isFilePage;
+  // Shown under the hero (default-theme.css). Without a hero, an opening h1
+  // stays hidden: the page header takes its place.
+  const ownHeading =
+    (showHero && hasOwnHeading(pageContent ?? '', heroConfig.title)) ||
+    undefined;
 
   const showBreadcrumbs =
     (metadata?.showBreadcrumbs ?? siteConfig?.showBreadcrumbs) !== false;
@@ -1196,7 +1206,11 @@ async function renderSitePage(
                 }
               >
                 {showToc && <TocInline tocStyle={resolved.inlineTocStyle} />}
-                <div className="rendered-mdx" id="mdxpage">
+                <div
+                  className="rendered-mdx"
+                  id="mdxpage"
+                  data-own-heading={ownHeading}
+                >
                   {compiledContent}
                 </div>
                 <CanvasEnhancer />
@@ -1209,6 +1223,7 @@ async function renderSitePage(
                 intro={compiledContent}
                 hasIntro={hasIntroText(pageContent ?? '')}
                 listing={pageListing}
+                ownHeading={ownHeading}
               >
                 <CanvasEnhancer />
               </ListingPage>
@@ -1239,7 +1254,11 @@ async function renderSitePage(
                     {showToc && (
                       <TocInline tocStyle={resolved.inlineTocStyle} />
                     )}
-                    <div className="rendered-mdx" id="mdxpage">
+                    <div
+                      className="rendered-mdx"
+                      id="mdxpage"
+                      data-own-heading={ownHeading}
+                    >
                       {compiledContent}
                     </div>
                     <CanvasEnhancer />
