@@ -119,7 +119,7 @@ import { pageLayout, resolveLayout } from '@/lib/layout';
 import { adjacentPages } from '@/lib/page-sequence';
 import { api } from '@/trpc/server';
 import BacklinksPanel from './_components/backlinks-panel';
-import GraphMiniPanel, { GraphInline } from './_components/graph-view';
+import { GraphInline, GraphSidePanel } from './_components/graph-view';
 import UrlNormalizer from './_components/url-normalizer';
 
 const config = getConfig();
@@ -1251,7 +1251,7 @@ export default async function SitePage(props: {
         {showRightColumn && (
           <div className="layout-inner-right">
             {resolved.showGraph && (
-              <GraphMiniPanel siteId={site.id} currentBlobId={blob.id} />
+              <GraphSidePanel siteId={site.id} currentBlobId={blob.id} />
             )}
             {resolved.toc === 'rail-right' && (
               <aside className="page-toc-container is-rail">

@@ -16,10 +16,12 @@ During every publish, Flowershow extracts all internal links from your content a
 - Note embeds: `![[Page Name]]`
 - Standard Markdown links: `[text](path)`
 
-The graph renders these connections as a force-directed network. The current page is pinned at the centre and highlighted; every note that links to or from it radiates outward. Hover a node to dim unrelated nodes and links; click one to navigate to that page. Two buttons appear in the corner of the panel on hover:
+The graph renders these connections as a force-directed network. The current page is pinned at the centre and highlighted; every note that links to or from it radiates outward. Hover a node to dim unrelated nodes and links; click one to navigate to that page. Two buttons appear in the corner of the panel on hover (on touch screens they always show):
 
 - **Expand local graph** — opens a full-size version of the current page's neighbourhood in a modal.
 - **Global graph** — opens a modal showing every note in your site and all the connections between them.
+
+On screens narrower than 1280px, such as phones and tablets, the graph is a closed **Knowledge graph** block below the page. Tap it to open the graph.
 
 ## Show or hide the knowledge graph
 

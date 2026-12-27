@@ -3,7 +3,14 @@
 import { Maximize2, Network } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { api } from '@/trpc/react';
 
 const ForceGraph2D = dynamic(() => import('react-force-graph-2d'), {
@@ -480,6 +487,31 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
       </dialog>
     </>
   );
+}
+
+// Where `.layout-inner-right` shows (default-theme.css)
+const RIGHT_COLUMN_QUERY = '(min-width: 1280px)';
+
+function subscribeRightColumn(onChange: () => void) {
+  const mql = window.matchMedia(RIGHT_COLUMN_QUERY);
+  mql.addEventListener('change', onChange);
+  return () => mql.removeEventListener('change', onChange);
+}
+
+/**
+ * The right column's graph. CSS hides that column below 1280px, so the graph's
+ * code and data load only when it shows, not on every phone page view.
+ */
+export function GraphSidePanel(props: Props) {
+  const shown = useSyncExternalStore(
+    subscribeRightColumn,
+    () => window.matchMedia(RIGHT_COLUMN_QUERY).matches,
+    () => false,
+  );
+  if (!shown) {
+    return <div className="graph-mini-panel graph-mini-panel--loading" />;
+  }
+  return <GraphMiniPanel {...props} />;
 }
 
 /**

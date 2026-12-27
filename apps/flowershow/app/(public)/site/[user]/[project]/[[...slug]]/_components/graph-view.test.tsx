@@ -41,7 +41,7 @@ vi.mock('@/trpc/react', () => ({
   },
 }));
 
-import GraphMiniPanel, { GraphInline } from './graph-view';
+import GraphMiniPanel, { GraphInline, GraphSidePanel } from './graph-view';
 
 const SAMPLE_GRAPH = {
   nodes: [
@@ -139,6 +139,25 @@ describe('GraphInline and GraphMiniPanel', () => {
     expect(graphs[1]?.getAttribute('data-width')).toBe('351');
     expect(graphs[1]?.getAttribute('data-height')).toBe('669');
   });
+
+  it.each([
+    { wide: false, graphs: 0 },
+    { wide: true, graphs: 1 },
+  ])(
+    'loads the right column graph only when that column shows (wide: $wide)',
+    ({ wide, graphs }) => {
+      vi.stubGlobal('matchMedia', () => ({
+        matches: wide,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+
+      render(<GraphSidePanel siteId="site-1" currentBlobId="blob-1" />);
+
+      expect(screen.queryAllByTestId('force-graph')).toHaveLength(graphs);
+      expect(useQueryMock.mock.calls.length > 0).toBe(wide);
+    },
+  );
 
   it('shows the loading skeleton while expanded graph data loads', () => {
     useQueryMock.mockReturnValue({
