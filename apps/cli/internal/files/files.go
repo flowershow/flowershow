@@ -528,27 +528,32 @@ func CheckFolder(dir string, discovered []FileInfo) error {
 	older := compilePatterns(defaultIgnorePatterns[:slices.Index(defaultIgnorePatterns, ".agent/")])
 	ig := loadIgnore(dir)
 	own := &ignoreList{patterns: ig.patterns[len(defaultIgnorePatterns):]}
-	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || path == dir {
-			return err
+	// Follows links like the scan does. What can't be read is not a page.
+	visited := map[string]bool{}
+	var walk func(folder string)
+	walk = func(folder string) {
+		real, err := filepath.EvalSymlinks(filepath.Join(dir, folder))
+		if err != nil || visited[real] {
+			return
 		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		if older.ignores(rel, entry.IsDir()) || own.ignores(rel, entry.IsDir()) {
-			if entry.IsDir() {
-				return filepath.SkipDir
+		visited[real] = true
+		entries, _ := os.ReadDir(real)
+		for _, entry := range entries {
+			rel := filepath.Join(folder, entry.Name())
+			info, err := os.Stat(filepath.Join(dir, rel))
+			if err != nil || older.ignores(rel, info.IsDir()) || own.ignores(rel, info.IsDir()) {
+				continue
 			}
-			return nil
+			if info.IsDir() {
+				walk(rel)
+			} else if hasContentFile([]string{rel}) {
+				ig.skips(rel, false)
+			}
 		}
-		if !entry.IsDir() && hasContentFile([]string{rel}) {
-			ig.skips(rel, false)
-		}
+	}
+	walk("")
+	if len(ig.skipped) == 0 {
 		return nil
-	})
-	if err != nil || len(ig.skipped) == 0 {
-		return err
 	}
 	return fmt.Errorf("the only pages here are skipped by default (%s), so nothing was changed. To publish them, name them in contentInclude in config.json. To leave them out, name them in contentExclude. See https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file", strings.Join(ig.skipped, ", "))
 }
@@ -573,7 +578,7 @@ func ValidateFiles(files []FileInfo) error {
 func hasContentFile(paths []string) bool {
 	for _, p := range paths {
 		switch getExtension(p) {
-		case "md", "mdx", "html", "docx", "pdf", "csv", "tsv":
+		case "md", "mdx", "html", "canvas", "docx", "pdf", "csv", "tsv":
 			return true
 		}
 	}

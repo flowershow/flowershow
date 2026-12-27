@@ -217,6 +217,7 @@ func TestCheckFolder(t *testing.T) {
 		stops bool
 	}{
 		{"only agent pages", map[string]string{page: "x", "config.json": "{}", "package.json": "{}", "LICENSE.txt": "x", "404.md": "x", "_footer.html": "x"}, true},
+		{"a canvas left", map[string]string{page: "x", "index.canvas": "{}"}, false},
 		{"a page left", map[string]string{page: "x", "index.md": "x"}, false},
 		{"the page left is excluded", map[string]string{page: "x", "index.md": "x", "config.json": `{"contentExclude": ["/index.md"]}`}, true},
 		{"agent folder without pages", map[string]string{".claude/settings.json": "{}", "logo.png": "x"}, false},
@@ -239,6 +240,20 @@ func TestCheckFolder(t *testing.T) {
 		if err := CheckFolder(dir, infos); (err != nil) != tc.stops {
 			t.Errorf("%s: got %v", tc.name, err)
 		}
+	}
+}
+
+func TestCheckFolderFollowsLinks(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "shared/skills/a.md"), "x")
+	write(t, filepath.Join(root, "site/logo.png"), "x")
+	for link, target := range map[string]string{"site/.claude": "shared", "link": "site"} {
+		if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, link)); err != nil {
+			t.Skip("no symlinks here")
+		}
+	}
+	if err := CheckFolder(filepath.Join(root, "link"), []FileInfo{{Path: "logo.png"}}); err == nil {
+		t.Fatal("agent pages behind a link not found")
 	}
 }
 
