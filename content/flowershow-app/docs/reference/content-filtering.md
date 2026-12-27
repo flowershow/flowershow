@@ -84,11 +84,14 @@ GitHub sync and `fl` leave out files that are rarely meant for a site:
 
 - `.env`, `.env.*`, `*.log`
 - `node_modules`, `.cache`, `.next`, `.vercel`, `.turbo`, `.nyc_output`
+- Files of AI coding tools, which can hold private notes, chat logs and keys: `.claude`, `.agents`, `.cursor`, `.codex`, `.gemini`, `.windsurf`, `.mcp.json`, `.aider*` and similar. `CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published
 - `.git`, `.gitignore`, `.flowershow`, `.DS_Store`, `Thumbs.db`
 
 `fl` also leaves out `dist`, `build` and `coverage`, which are usually build output. GitHub sync publishes them: they were committed on purpose, and can be real pages.
 
-This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository.
+Uploading files in the dashboard doesn't skip any of these, so leave them out yourself.
+
+This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository. If your site's only pages are in the folders of AI coding tools, GitHub sync and `fl` stop and change nothing: name the folder in `contentInclude` to publish it, or in `contentExclude` to remove it.
 
 ### Publish a skipped file
 
@@ -104,10 +107,11 @@ For example, to publish a script your pages load from `node_modules`:
 - If you already have a `contentInclude` list, add only `"/node_modules/mermaid"`.
 - If you use Content Include in the dashboard, copy that list into `config.json` instead of `/`. The file replaces the dashboard's list, so `/` would publish everything the list keeps off your site.
 - Use the full path from the top of your site, such as `/docs/node_modules/mermaid`.
+- Skipped files inside a folder you name stay out, unless you name them too: `/.claude/skills` doesn't publish `/.claude/skills/.env`.
 
 Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
 
-`fl` also follows your `.gitignore`: it leaves out what is listed there, even if `contentInclude` names it, and a line such as `!build/` brings a folder back. GitHub sync only looks at `contentInclude`. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
+`fl` also follows your `.gitignore`: it leaves out what is listed there, even if `contentInclude` names it, and a line such as `!build/` brings a folder back, but not skipped files inside it. GitHub sync only looks at `contentInclude`. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
 
 ## Page-level control
 

@@ -2,22 +2,15 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { DEFAULT_SKIPS, skippedByDefault } from './default-skips';
 
-it.each<[string, string[], string | null]>([
-  ['README.md', [], null],
-  ['.env', [], '.env'],
-  ['app/.env.local', [], 'app/.env.local'],
-  ['.envrc', [], null],
-  ['logs/debug.log', [], 'logs/debug.log'],
-  ['docs/.cache/a/index.md', [], 'docs/.cache/'],
-  ['docs/.cache', [], null],
-  ['build/index.md', [], null],
-  // `/` and a parent folder don't bring files back; naming them does.
-  ['.env', ['/'], '.env'],
-  ['docs/.cache/index.md', ['/docs'], 'docs/.cache/'],
-  ['.env', ['/', '/.env'], null],
-  ['docs/.cache/index.md', ['docs/.cache/'], null],
-  ['node_modules/a/dist/x.js', ['/node_modules/a'], null],
-  ['node_modules/ab/x.js', ['/node_modules/a'], 'node_modules/'],
+// fl's tests read the same cases (apps/cli/internal/files/files_test.go).
+const cases = JSON.parse(
+  readFileSync(new URL('./default-skips.cases.json', import.meta.url), 'utf8'),
+) as [string, string[], string | null][];
+
+it.each([
+  ...cases,
+  // Only fl skips build output.
+  ['build/index.md', [], null] as (typeof cases)[number],
 ])('%s with %j: %s', (path, includes, skipped) => {
   expect(skippedByDefault(path, includes)).toBe(skipped);
 });

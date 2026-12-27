@@ -634,6 +634,119 @@ describe('GitHubSyncWorkflow', () => {
     });
   });
 
+  it.each([
+    ['its only page is in a listed folder', 'site/.claude/skills/a.md'],
+    ['its only page moved within one', 'site/.claude/skills/b.md'],
+  ])('keeps a site when %s', async (_name, path) => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('README.md', 's0'),
+        makeItem('site/LICENSE', 's1'),
+        makeItem('site/_footer.html', 's2'),
+        makeItem('site/404.md', 's4'),
+        makeItem(path, 's3'),
+      ]),
+      blobs: [{ path: '.claude/skills/a.md', sha: 's3' }],
+      bucketKeys: ['site1/main/raw/.claude/skills/a.md'],
+      rootDir: 'site',
+    });
+
+    await expect(run).rejects.toThrow(/only pages left are in/);
+    expect([...bucket.objects.keys()]).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+    ]);
+    expect(queries.some((q) => q.text.includes("'canceled'"))).toBe(false);
+  });
+
+  it.each([
+    [
+      'the owner deletes the last ordinary page',
+      ['index.md', '.claude/a.md'],
+      {},
+    ],
+    [
+      'contentExclude names the listed folder',
+      ['.claude/a.md'],
+      { contentExclude: ['/.claude'] },
+    ],
+  ])('removes the last page when %s', async (_name, paths, config) => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('logo.png', 's1'),
+        makeItem('.claude/a.md', 's2'),
+      ]),
+      blobs: paths.map((path) => ({ path, sha: 's2' })),
+      bucketKeys: paths.map((path) => `site1/main/raw/${path}`),
+      fetchConfig: async () => config,
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
+  });
+
+  it('removes the last page when no listed file is a page', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('logo.png', 's1'),
+        makeItem('.claude/settings.json', 's2'),
+      ]),
+      blobs: [{ path: 'old.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/old.md'],
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
+  });
+
+  it('keeps listed files inside a named folder off the site', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree(
+        [
+          'page.md',
+          '.claude/skills/a.md',
+          '.claude/skills/.env',
+          '.claude/skills/a/run.log',
+          'node_modules/mermaid/dist/mermaid.min.js',
+        ].map((path) => makeItem(path, path)),
+      ),
+      blobs: [{ path: '.claude/skills/.env', sha: 'old' }],
+      bucketKeys: ['site1/main/raw/.claude/skills/.env'],
+      fetchConfig: async () => ({
+        contentInclude: ['/', '/.claude/skills', '/node_modules/mermaid'],
+      }),
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+      'site1/main/raw/node_modules/mermaid/dist/mermaid.min.js',
+      'site1/main/raw/page.md',
+    ]);
+    const recorded = queries.find((q) => q.text.includes("'canceled'"));
+    expect(recorded.values).toContain(
+      '[".claude/skills/.env",".claude/skills/a/run.log"]',
+    );
+  });
+
+  it('publishes agent files that Content Include in the settings names', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('.claude/skills/a.md', 's2'),
+        makeItem('.claude/settings.json', 's3'),
+      ]),
+      blobs: [{ path: '.claude/settings.json', sha: 's3' }],
+      bucketKeys: ['site1/main/raw/.claude/settings.json'],
+      settings: { contentInclude: ['/', '/.claude/skills'] },
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+      'site1/main/raw/page.md',
+    ]);
+  });
+
   it('reads config.json from the root directory', async () => {
     const fetchConfig = vi.fn(async () => ({}));
     const tree = makeTree([makeItem('site/page.md', 's1')]);

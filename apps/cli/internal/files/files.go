@@ -31,6 +31,33 @@ var defaultIgnorePatterns = []string{
 	".turbo/",
 	"coverage/",
 	".nyc_output/",
+	// AI coding tools: settings, prompts, chat logs and sometimes keys.
+	".agent/",
+	".agents/",
+	".aider*",
+	".amazonq/",
+	".augment/",
+	".claude/",
+	".cline/",
+	".clinerules",
+	".codex/",
+	".continue/",
+	".cursor/",
+	".cursorrules",
+	".factory/",
+	".gemini/",
+	".goose/",
+	".junie/",
+	".kiro/",
+	".mcp.json",
+	".opencode/",
+	".qwen/",
+	".roo/",
+	".serena/",
+	".specstory/",
+	".trae/",
+	".windsurf/",
+	".windsurfrules",
 }
 
 // FileInfo holds metadata and content for a discovered file.
@@ -89,54 +116,85 @@ func compilePatterns(lines []string) *ignoreList {
 	return il
 }
 
+// ignores reports whether relPath, or a folder it is in, is ignored. As in git, a
+// negated line brings back only what it names, not ignored files inside it.
 func (il *ignoreList) ignores(relPath string, isDir bool) bool {
-	matched := false
-	for _, p := range il.patterns {
-		if p.dirOnly && !isDir {
-			continue
-		}
-		if matchPattern(p, relPath) {
-			matched = !p.negate
+	parts := strings.Split(normalizePath(relPath), "/")
+	for i := range parts {
+		if ignored, _ := il.verdict(parts[:i+1], i < len(parts)-1 || isDir); ignored {
+			return true
 		}
 	}
-	return matched
+	return false
 }
 
+// verdict is what the last line that names this very file or folder says.
+// negated is false when that line is only a wildcard (`!*/`, `!*.*`): it names nothing.
+func (il *ignoreList) verdict(parts []string, isDir bool) (ignored, negated bool) {
+	for _, p := range il.patterns {
+		if (p.dirOnly && !isDir) || !matchPattern(p, parts) {
+			continue
+		}
+		ignored = !p.negate
+		negated = p.negate && strings.Trim(p.parts[len(p.parts)-1], "*.") != ""
+	}
+	return ignored, negated
+}
+
+// Folders on the default list that GitHub sync publishes.
+var buildOutput = []string{"dist", "build", "coverage"}
+
 // skips reports whether relPath is left out, and notes it when only the default
-// list is the reason.
+// list is the reason. A contentInclude entry brings back what it names, but the
+// list still applies to everything below it, as in GitHub sync.
 func (il *ignoreList) skips(relPath string, isDir bool) bool {
 	relPath = normalizePath(relPath)
-	// The first part of the path that is ignored. It can be a parent folder,
-	// opened because contentInclude names something inside it.
-	name := ""
-	parts := strings.Split(relPath, "/")
-	for i := range parts {
-		p, folder := strings.Join(parts[:i+1], "/"), i < len(parts)-1 || isDir
-		if il.ignores(p, folder) {
-			name = p
-			if folder {
-				name += "/"
-			}
-			break
-		}
-	}
-	if name == "" {
-		return false
-	}
 	n := len(defaultIgnorePatterns)
 	defaults, own := &ignoreList{patterns: il.patterns[:n]}, &ignoreList{patterns: il.patterns[n:]}
 	if own.ignores(relPath, isDir) {
 		return true
 	}
+	// How much of the path the longest entry names.
+	named := 0
 	for _, rule := range il.includes {
 		rule = strings.Trim(rule, "/")
-		// Like GitHub sync: "/build" brings the folder back, "/" doesn't.
-		if rule == "" || !defaults.ignores(rule, true) {
+		if rule == "" {
 			continue
 		}
-		if relPath == rule || strings.HasPrefix(relPath, rule+"/") || (isDir && strings.HasPrefix(rule, relPath+"/")) {
-			return false
+		if isDir && strings.HasPrefix(rule, relPath+"/") {
+			return false // on the way to what the entry names
 		}
+		if relPath == rule || strings.HasPrefix(relPath, rule+"/") {
+			named = max(named, strings.Count(rule, "/")+1)
+		}
+	}
+	parts := strings.Split(relPath, "/")
+	name, broughtBack := "", false
+	for i, part := range parts {
+		p, folder := strings.Join(parts[:i+1], "/"), i < len(parts)-1 || isDir
+		if !defaults.ignores(part, folder) {
+			continue
+		}
+		// A line such as !build/ in .gitignore wins.
+		if _, negated := own.verdict(parts[:i+1], folder); negated {
+			continue
+		}
+		if i < named {
+			broughtBack = true
+			continue
+		}
+		// A package named in node_modules is of little use without its dist/.
+		if broughtBack && slices.Contains(buildOutput, part) {
+			continue
+		}
+		name = p
+		if folder {
+			name += "/"
+		}
+		break
+	}
+	if name == "" {
+		return false
 	}
 	switch filepath.Base(name) {
 	case ".git", ".gitignore", ".flowershow", ".DS_Store", "Thumbs.db":
@@ -158,38 +216,18 @@ func skippedNote(skipped []string) string {
 	return fmt.Sprintf("Skipped %d by default: %s%s. How to publish them: https://flowershow.app/docs/reference/content-filtering#skipped-files", len(skipped), strings.Join(names, ", "), more)
 }
 
-func matchPattern(p pattern, relPath string) bool {
-	// Normalize to forward slashes
-	relPath = strings.ReplaceAll(relPath, string(os.PathSeparator), "/")
-	parts := strings.Split(relPath, "/")
-
-	// Single-segment pattern: match against any path component or basename
-	if len(p.parts) == 1 {
-		seg := p.parts[0]
-		// Check against every path component
-		for _, part := range parts {
-			if globMatch(seg, part) {
-				return true
-			}
-		}
+// matchPattern reports whether p matches the end of the path.
+func matchPattern(p pattern, parts []string) bool {
+	start := len(parts) - len(p.parts)
+	if start < 0 {
 		return false
 	}
-
-	// Multi-segment pattern: try to match from any starting position
-	patLen := len(p.parts)
-	for start := 0; start <= len(parts)-patLen; start++ {
-		match := true
-		for i, seg := range p.parts {
-			if !globMatch(seg, parts[start+i]) {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
+	for i, seg := range p.parts {
+		if !globMatch(seg, parts[start+i]) {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // globMatch matches a single path segment against a glob pattern.
@@ -484,6 +522,53 @@ func GetProjectName(files []FileInfo) (string, error) {
 	return files[0].ProjectName, nil
 }
 
+// CheckFolder stops a publish of the folder dir that would leave a site without
+// pages because the only ones are in files of AI coding tools. fl 2.12.0 and
+// older published those; a folder publish removes what isn't sent. The rest of
+// the default list was never published, so it doesn't count.
+func CheckFolder(dir string, discovered []FileInfo) error {
+	for _, f := range discovered {
+		switch f.Path {
+		case "404.md", "404.mdx", "_footer.html", "_navbar.html":
+			continue
+		}
+		if hasContentFile([]string{f.Path}) {
+			return nil
+		}
+	}
+	older := compilePatterns(defaultIgnorePatterns[:slices.Index(defaultIgnorePatterns, ".agent/")])
+	ig := loadIgnore(dir)
+	own := &ignoreList{patterns: ig.patterns[len(defaultIgnorePatterns):]}
+	// Follows links like the scan does. What can't be read is not a page.
+	visited := map[string]bool{}
+	var walk func(folder string)
+	walk = func(folder string) {
+		real, err := filepath.EvalSymlinks(filepath.Join(dir, folder))
+		if err != nil || visited[real] {
+			return
+		}
+		visited[real] = true
+		entries, _ := os.ReadDir(real)
+		for _, entry := range entries {
+			rel := filepath.Join(folder, entry.Name())
+			info, err := os.Stat(filepath.Join(dir, rel))
+			if err != nil || older.ignores(rel, info.IsDir()) || own.ignores(rel, info.IsDir()) {
+				continue
+			}
+			if info.IsDir() {
+				walk(rel)
+			} else if hasContentFile([]string{rel}) {
+				ig.skips(rel, false)
+			}
+		}
+	}
+	walk("")
+	if len(ig.skipped) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the only pages here are skipped by default (%s), so nothing was changed. To publish them, name them in contentInclude in config.json. To leave them out, name them in contentExclude. See https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file", strings.Join(ig.skipped, ", "))
+}
+
 // ValidateFiles checks that files were discovered and warns if no page-producing file is found.
 func ValidateFiles(files []FileInfo) error {
 	if len(files) == 0 {
@@ -504,7 +589,7 @@ func ValidateFiles(files []FileInfo) error {
 func hasContentFile(paths []string) bool {
 	for _, p := range paths {
 		switch getExtension(p) {
-		case "md", "mdx", "html", "docx", "pdf", "csv", "tsv":
+		case "md", "mdx", "html", "canvas", "docx", "pdf", "csv", "tsv":
 			return true
 		}
 	}

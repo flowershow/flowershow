@@ -1,0 +1,59 @@
+[
+  ["README.md", [], null],
+  [".env", [], ".env"],
+  ["app/.env.local", [], "app/.env.local"],
+  [".envrc", [], null],
+  ["logs/debug.log", [], "logs/debug.log"],
+  ["docs/.cache/a/index.md", [], "docs/.cache/"],
+  ["docs/.cache", [], null],
+  ["app/.claude/settings.json", [], "app/.claude/"],
+  [".aider.chat.history.md", [], ".aider.chat.history.md"],
+  [".mcp.json", [], ".mcp.json"],
+  ["CLAUDE.md", [], null],
+  ["AGENTS.md", [], null],
+  ["skills/a/SKILL.md", [], null],
+
+  [".env", ["/"], ".env"],
+  ["docs/.cache/index.md", ["/docs"], "docs/.cache/"],
+
+  [".env", ["/", "/.env"], null],
+  ["docs/.cache/index.md", ["docs/.cache/"], null],
+  [".claude/skills/a.md", ["/", "/.claude/skills"], null],
+  [".claude/settings.json", ["/", "/.claude/skills"], ".claude/"],
+  ["node_modules/a/dist/x.js", ["/", "/node_modules/a"], null],
+  ["node_modules/ab/x.js", ["/", "/node_modules/a"], "node_modules/"],
+
+  [".claude/skills/.env", ["/", "/.claude/skills"], ".claude/skills/.env"],
+  [
+    ".claude/skills/a/run.log",
+    ["/", "/.claude/skills"],
+    ".claude/skills/a/run.log"
+  ],
+  [
+    ".claude/skills/a/.cursor/x.md",
+    ["/", "/.claude"],
+    ".claude/skills/a/.cursor/"
+  ],
+  [
+    "node_modules/a/node_modules/b/x.js",
+    ["/", "/node_modules/a"],
+    "node_modules/a/node_modules/"
+  ],
+  [
+    ".claude/skills/.env",
+    ["/", "/.claude/skills", "/.claude/skills/.env"],
+    null
+  ],
+  [
+    ".claude/skills/.env",
+    ["/", "/.claude/skills/.env", "/.claude/skills"],
+    null
+  ],
+  [".claude/skills/.env", ["/.claude/skills/.env"], null],
+  [".claude/skills/a.md", ["/", "/.claude/skills/.env"], ".claude/"],
+  [
+    ".claude/skills/.cache/a/x.md",
+    ["/", "/.claude", "/.claude/skills/.cache/a"],
+    null
+  ]
+]
