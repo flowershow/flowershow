@@ -5,6 +5,7 @@ import { Box, Typography } from '@mui/material';
 import { DataGrid, GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
 import Link from 'next/link';
 import React from 'react';
+import { autolinkText } from '@/components/public/mdx/autolink-text';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { extractWikiLinkTarget } from '@/lib/utils';
 
@@ -142,7 +143,7 @@ export const ObsidianBaseTable: React.FC<ObsidianBaseTableProps> = (props) => {
       );
     }
 
-    return String(value);
+    return autolinkText(String(value));
   };
 
   const getDisplayName = (col: string) => {
