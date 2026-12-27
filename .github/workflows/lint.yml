@@ -19,6 +19,9 @@ on:
       # imported by apps/flowershow/lib/preview-canvas.ts
       - 'content/flowershow-app/docs/canvas-demo.canvas'
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint

@@ -15,6 +15,10 @@ on:
       - '!content/**'
       # imported by apps/flowershow/lib/preview-canvas.ts
       - 'content/flowershow-app/docs/canvas-demo.canvas'
+
+permissions:
+  contents: read
+
 jobs:
   test:
     timeout-minutes: 15

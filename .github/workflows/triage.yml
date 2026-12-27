@@ -17,9 +17,8 @@ jobs:
         startsWith(github.event.comment.body, '/triage') )
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
-      contents: write
-      pull-requests: write
+      # Anyone can start this by opening an issue: only what triage needs.
+      contents: read
       issues: write
     steps:
       - name: Authorize trigger
@@ -52,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: anomalyco/opencode/github@latest
+      - uses: anomalyco/opencode/github@77fc88c8ade8e5a620ebbe1197f3a572d29ae91a # latest on 2026-12-27
         if: steps.check.outputs.result == 'true'
         timeout-minutes: 15
         env:
