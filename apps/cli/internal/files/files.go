@@ -129,14 +129,14 @@ func (il *ignoreList) ignores(relPath string, isDir bool) bool {
 }
 
 // verdict is what the last line that names this very file or folder says.
-// negated is false when that line is only a wildcard (`!*/`): it names nothing.
+// negated is false when that line is only a wildcard (`!*/`, `!*.*`): it names nothing.
 func (il *ignoreList) verdict(parts []string, isDir bool) (ignored, negated bool) {
 	for _, p := range il.patterns {
 		if (p.dirOnly && !isDir) || !matchPattern(p, parts) {
 			continue
 		}
 		ignored = !p.negate
-		negated = p.negate && strings.Trim(p.parts[len(p.parts)-1], "*") != ""
+		negated = p.negate && strings.Trim(p.parts[len(p.parts)-1], "*.") != ""
 	}
 	return ignored, negated
 }

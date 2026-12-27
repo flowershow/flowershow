@@ -329,6 +329,8 @@ func TestGitignoreNegations(t *testing.T) {
 		{"build/a.md\n!build\n", "{}", nil},
 		{"*.md\n!index.md\n", "{}", nil},
 		{"*\n!*/\n!*.md\n!config.json\n", "{}", nil},
+		{"*\n!*/\n!*.*\n", "{}", nil},
+		{"!.*\n", "{}", nil},
 		{"!.env\n", include, []string{".claude/skills/.env", ".claude/skills/a.md"}},
 	} {
 		dir := t.TempDir()
