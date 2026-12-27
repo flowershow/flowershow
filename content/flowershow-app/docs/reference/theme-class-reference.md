@@ -7,8 +7,8 @@ Flowershow themes start with [custom properties](/docs/reference/custom-styles),
 then use semantic classes when a component needs more specific treatment. This
 page is generated from
 [`default-theme.css`](https://github.com/flowershow/flowershow/blob/main/apps/flowershow/styles/default-theme.css)
-and currently documents **386 styled class selectors**:
-**384 stable semantic hooks** and **2 non-contract
+and currently documents **388 styled class selectors**:
+**386 stable semantic hooks** and **2 non-contract
 compatibility utilities**.
 
 ## Stability contract
@@ -682,6 +682,9 @@ Graph panels/modals and document/media rendering surfaces.
 
 ```text
 .graph-mini-panel / .graph-modal
+details.graph-inline (narrow screens, in .layout-inner-center)
+├─ summary
+└─ .graph-inline__content > .graph-mini-panel
 .canvas-node-content
 .image-lightbox-trigger (zoomable image)
 .image-lightbox (dialog)
@@ -711,6 +714,8 @@ Graph panels/modals and document/media rendering surfaces.
 | <code>.file-page-header</code> | Hook |
 | <code>.file-page-meta</code> | Hook |
 | <code>.file-page-note</code> | Hook |
+| <code>.graph-inline</code> | Hook |
+| <code>.graph-inline__content</code> | Element |
 | <code>.graph-mini-panel</code> | Hook |
 | <code>.graph-mini-panel__action-btn</code> | Element |
 | <code>.graph-mini-panel__actions</code> | Element |

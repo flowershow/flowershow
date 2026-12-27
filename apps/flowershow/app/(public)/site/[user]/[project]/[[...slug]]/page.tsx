@@ -124,7 +124,7 @@ import { pageLayout, resolveLayout } from '@/lib/layout';
 import { adjacentPages } from '@/lib/page-sequence';
 import { api } from '@/trpc/server';
 import BacklinksPanel from './_components/backlinks-panel';
-import GraphMiniPanel from './_components/graph-view';
+import { GraphInline, GraphSidePanel } from './_components/graph-view';
 import UrlNormalizer from './_components/url-normalizer';
 
 const config = getConfig();
@@ -1305,6 +1305,10 @@ async function renderSitePage(
             <BacklinksPanel siteId={site.id} blobId={blob.id} />
           )}
 
+          {resolved.showGraph && (
+            <GraphInline siteId={site.id} currentBlobId={blob.id} />
+          )}
+
           {/* giscus is a public GitHub Discussions thread: never on a members-only site. */}
           {showPageComments && !isMembersOnly(site.privacyMode) && (
             <div className="page-comments-container">
@@ -1324,7 +1328,7 @@ async function renderSitePage(
         {showRightColumn && (
           <div className="layout-inner-right">
             {resolved.showGraph && (
-              <GraphMiniPanel siteId={site.id} currentBlobId={blob.id} />
+              <GraphSidePanel siteId={site.id} currentBlobId={blob.id} />
             )}
             {resolved.toc === 'rail-right' && (
               <aside className="page-toc-container is-rail">
