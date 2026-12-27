@@ -20,3 +20,7 @@ Credit a photo, label a chart or say what a picture shows. Put the image in a `c
 - Existing pages don't change: captions appear only where you write `[!caption]`.
 
 See [[syntax#image-captions|Image captions]] for details.
+
+**Fixes**
+
+- An HTML image in an MDX page keeps its `class`, so your `custom.css` can style that image. Before, making images click-to-enlarge dropped it.
