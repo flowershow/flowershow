@@ -189,7 +189,7 @@ fl --anon ./my-notes
 4. Site is created via the Flowershow API
 5. Presigned URLs are obtained for secure file uploads
 6. Files are uploaded directly to Cloudflare R2 storage
-7. CLI waits for markdown files to be processed. If any file fails to process (e.g. invalid YAML frontmatter), it lists each file with its error and exits non-zero, even though the rest of the site is published
+7. CLI waits for the files to be processed. If any file fails to process (e.g. invalid YAML frontmatter), it lists each file with its error and exits non-zero, even though the rest of the site is published. The same if a file isn't confirmed in time or another publish overtook it (see [Files not confirmed as published](#files-not-confirmed-as-published))
 8. Site URL is displayed
 9. For folder mode, the site name and site ID are saved to `.flowershow` in the folder for future runs (the ID keeps the link working after the site is renamed; for a shared site the name is `owner/name`)
 
@@ -266,6 +266,59 @@ fl settings --name my-notes     # explicit site name
 
 If you have multiple sites and no `--name` is given, the command lists them and exits.
 
+#### `fl create --from-github <owner/repo>`
+
+Create a site that syncs from a GitHub repository. The first sync starts right away, and later pushes publish by themselves.
+
+```bash
+fl create --from-github octocat/notes
+fl create --from-github octocat/app --branch main --root-dir docs --name app-docs --json
+```
+
+- `--branch` defaults to the repository's default branch, `--root-dir` to the whole repository and `--name` to the repository name.
+- The Flowershow GitHub App must be able to read the repository. If it can't, `fl` fails with a link. A person opens it, signed in to the same Flowershow account, and grants access; then run the same command again.
+- A private repository needs `--publish-private`, because the new site is public.
+- Running it again with the same settings is safe: it syncs again, unless a sync is still running. Without `--branch` or `--root-dir` it keeps the site's current ones. If the name belongs to a site with another repository, branch or folder, it fails and changes nothing.
+- A folder literally named `create` must be published as `fl ./create`.
+
+With `--json` the output is one object: `ok`, `created` (`false` when the site already existed) and `site` (`id`, `projectName`, `url`, `plan`, `repository`, `branch`, `rootDir`). On failure (exit code 1) it has `ok: false`, `error` and `code`: `github_app_not_installed` or `github_repo_not_granted` (both with `installUrl`), `invalid_repository`, `invalid_root_dir`, `invalid_project_name`, `branch_not_found`, `root_dir_not_found`, `repository_is_private`, `site_exists`, `rate_limited`, `github_unavailable`, `sync_failed`, `not_authenticated` or `usage`.
+
+#### `fl domain set|status|remove`
+
+Manage a site's custom domain. The site must be on Premium, and only its owner can change the domain.
+
+```bash
+fl domain set docs.example.com --name my-notes   # save it and print the DNS records to add
+fl domain status --name my-notes                 # check it now
+fl domain remove --name my-notes                 # the site stays at its flowershow.me address
+```
+
+`fl` doesn't touch your DNS: add the records it prints at your DNS provider, then run `fl domain status` until the status is `active`. Without `--name`, the site linked to the current folder is used, or your only site. Setting the same domain again is safe, and setting another one replaces it. A folder literally named `domain` must be published as `fl ./domain`.
+
+With `--json` the output is one object:
+
+- `ok`, `siteId`, `domain` (`null` when there is none), `url` (the address that works now) and `message` (what to do next).
+- `status`: `none`, `pending_verification` (add the TXT record that proves you own the domain), `pending_dns` (add or fix the A or CNAME record), `active` or `error`.
+- `verified`, `dnsConfigured`, and `live` (a page has been opened through the domain).
+- `records`: each with `type`, `name` (relative to your domain, `@` for the domain itself), `host` (the full name), `value`, `purpose` (`ownership` or `routing`) and `required`.
+- On failure (exit code 1): `ok: false`, `error`, `code` and, when a person has to act, a link. Codes: `usage` (wrong flags or arguments), `not_authenticated`, `site_not_found`, `site_name_required`, `forbidden`, `invalid_domain`, `domain_in_use`, `domain_busy` (try again in a minute), `domain_refused`, `premium_required` (with `upgradeUrl`).
+
+Behind a proxy such as Cloudflare, `dnsConfigured` stays `false` even when the domain works. Open the domain once in a browser and the status becomes `active`.
+
+#### `fl upgrade`
+
+Get a payment link for a paid plan. It never charges anyone: a person opens the link, sees the price on Stripe's page and confirms there.
+
+```bash
+fl upgrade --name my-notes                    # Premium for one site, paid monthly
+fl upgrade --name my-notes --interval year    # paid yearly
+fl upgrade --plan unlimited                   # every site in your account (or --plan ultra)
+```
+
+Run the same command again after paying: once the payment has gone through, it says there is nothing to pay. Until then it returns the same link, which works for about an hour. Asking for another plan or interval closes the earlier link. Only a site's owner can upgrade it. A folder literally named `upgrade` must be published as `fl ./upgrade`.
+
+With `--json` the output is one object: `ok`, `alreadyPremium`, `checkoutUrl` (`null` when already covered), `plan`, `interval`, `siteId`, `amount` and `currency` (list price per interval, before tax; Stripe may show it in your own currency), `expiresAt` for the link, and `endsAt` when a plan that is on has been cancelled. On failure (exit code 1) it has `ok: false`, `error` and `code`: `subscription_exists` (with `billingUrl`: a plan to change or a payment to fix there), `payment_received` (paid, and being switched on), `checkout_busy` (try again in a few seconds), `payment_unavailable`, `forbidden`, `not_authenticated`, `site_not_found`, `site_name_required` or `usage`.
+
 #### `fl delete <project-name>`
 
 Delete a site and all its files.
@@ -279,7 +332,7 @@ Prompts for confirmation before deleting unless `--yes` is provided. Sites with 
 
 ### Annotations
 
-With annotations on, anyone with the link can select text on a page and leave a note (see https://flowershow.app/docs/reference/annotations).
+With annotations on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate (see https://flowershow.app/docs/reference/annotations).
 
 ```bash
 fl --annotations ./my-draft                           # publish and turn annotations on for the site
@@ -295,7 +348,7 @@ fl annotations delete <id> [<id>...]
 fl annotations delete --all --yes                     # --yes is required without a terminal
 ```
 
-`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON — anyone with this link can annotate` while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
+`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON` and who can annotate while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
 
 ## File Filtering
 
@@ -307,9 +360,11 @@ The CLI automatically ignores common non-content files and directories:
 - `.next/`, `.vercel/`, `.turbo/`
 - `coverage/`, `.nyc_output/`
 - `.gitignore`, `.flowershow`
-- Files of AI coding tools: `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar ([how to publish them](https://flowershow.app/docs/reference/content-filtering#ai-agent-files))
+- Files of AI coding tools: `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar
 
 If a `.gitignore` file is present in the published folder, the Flowershow CLI will also ignore files matched by it.
+
+`fl` says what it skipped because of the list above. To publish one of those files, [name it in `contentInclude`](https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file) in `config.json`.
 
 **Symlinks** are followed: a symlink to a folder publishes that folder's files at the link's path, and a symlink to a file publishes the file. A folder is published once, under the first path that reaches it, so a link that loops back or duplicates another folder, or one that points to something missing, is skipped with a warning. Remember that a link can point outside the folder you are publishing, and those files are published too.
 
@@ -395,16 +450,22 @@ The site name defaults to the folder or file name. If you already have a site wi
 - Check the site name with `fl list`
 - Specify the correct site name with `--name`
 
-### Files still processing after timeout
+### "Nothing was published. Fix the file and run the command again"
 
-The site is live, but some pages may not be ready yet. The Cloudflare worker processes files asynchronously. Check your site again in a moment.
+The folder's `config.json` has a mistake (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths). `fl` stops before it sends anything, because without the file's rules it would publish files they exclude. Fix the file and run the command again; pages it excludes that are on the site are then removed. `config.json` counts only when you publish one folder: `fl <folder>`, not single files or several paths.
+
+### Files not confirmed as published
+
+Files are processed after they are uploaded, and one that fails is retried for about 2.5 minutes. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. They are uploaded and may still appear: check your site in a few minutes, and publish again if a page is missing. Stopping `fl` while it waits doesn't stop the publish.
+
+`fl` reports the publish it started, even if another one of the same site starts meanwhile (another `fl`, the Obsidian plugin, a chat or the dashboard). Files that the other publish replaced before yours were processed are listed as overtaken, and `fl` exits non-zero: check your site before you publish again, so that you don't put an older version back. In CI, run one publish per site at a time.
 
 ## Architecture
 
 All CLI commands communicate with the Flowershow API:
 
 - **Authentication**: OAuth device flow endpoints
-- **Site Management**: Create, list, and delete sites
+- **Site Management**: Create, list, and delete sites; create a site from a GitHub repository; set, check and remove a custom domain
 - **File Upload**: Presigned URL generation and status polling
 - **User Info**: Retrieve authenticated user details
 

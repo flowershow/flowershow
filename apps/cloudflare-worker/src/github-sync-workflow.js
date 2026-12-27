@@ -1,12 +1,19 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
+import {
+  isPathVisible,
+  isSiteChromeFile,
+  pageSlugFromPath,
+  SKIPPED_BY_DEFAULT,
+  skippedByDefault,
+} from '@flowershow/core';
 import { getPostgresClient, getStorageClient } from './clients.js';
 import {
   fetchGitHubConfig,
   fetchGitHubFileStream,
   fetchGitHubRepoTree,
-  getGitHubInstallationToken,
   GitHubRateLimitError,
+  getGitHubInstallationToken,
   InvalidSiteConfigError,
 } from './github.js';
 import {
@@ -16,11 +23,6 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
-import {
-  isSiteChromeFile,
-  isSkippedAgentPath,
-  pageSlugFromPath,
-} from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -113,8 +115,41 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           }
           throw err;
         }
-        const includes = config.contentInclude ?? [];
-        const excludes = config.contentExclude ?? [];
+        // Content Include / Content Exclude in the site settings apply unless
+        // config.json sets the same key. Direct publishes: the app's
+        // lib/content-settings.ts.
+        const [site] = await sql`
+          SELECT config_json FROM "Site" WHERE id = ${siteId}
+        `;
+        const settings = site?.config_json ?? {};
+        const includes =
+          config.contentInclude ?? cleanRules(settings.contentInclude);
+        const excludes =
+          config.contentExclude ?? cleanRules(settings.contentExclude);
+        // Never empty a site over a setting that matches nothing (or
+        // everything). The same rules in config.json are taken as meant.
+        const leavesFiles = (inc, exc) =>
+          gitHubTree.tree.some(({ path, type }) => {
+            if (type === 'tree' || !path.startsWith(normalizedRoot)) {
+              return false;
+            }
+            const sitePath = path.replace(normalizedRoot, '');
+            return (
+              sitePath !== 'config.json' &&
+              sitePath !== 'custom.css' &&
+              isPublished(sitePath, inc, exc)
+            );
+          });
+        if (
+          !leavesFiles(includes, excludes) &&
+          leavesFiles(config.contentInclude ?? [], config.contentExclude ?? [])
+        ) {
+          return {
+            configError:
+              'Content Include and Content Exclude in the site settings leave out every file, so nothing was published. Change them under Settings → Content and push again.',
+            configErrorPath: 'Site settings',
+          };
+        }
         const existingBlobs = await sql`
           SELECT path, sha FROM "Blob" WHERE site_id = ${siteId}
         `;
@@ -138,36 +173,41 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           excludes,
         ).map((blob) => blob.path);
 
-        // Skipping AI agent files must never take the last page off a site.
-        const visible = gitHubTree.tree
+        // The default list must never take the last page off a site.
+        const pages = gitHubTree.tree
           .filter(
             ({ path, type }) =>
               type !== 'tree' && path.startsWith(normalizedRoot),
           )
           .map(({ path }) => path.replace(normalizedRoot, ''))
-          .filter((path) => isPathVisible(path, includes, excludes));
-        // Not counting settings, dotfiles and files such as LICENSE.
-        const kept = visible.filter(
-          (path) =>
-            path !== 'config.json' &&
-            path !== 'custom.css' &&
-            /[^/]\.[^./]+$/.test(path) &&
-            !isSkippedAgentPath(path, includes),
-        );
-        const removesPages = toDelete.some(
-          (path) => isPage(path) && !isSkippedAgentPath(path, includes),
-        );
+          .filter(
+            (path) => isPage(path) && isPathVisible(path, includes, excludes),
+          );
         if (
-          visible.some(
-            (path) => isPage(path) && isSkippedAgentPath(path, includes),
-          ) &&
-          !kept.some(isPage) &&
-          (kept.length === 0 || removesPages)
+          toDelete.some(isPage) &&
+          pages.length > 0 &&
+          pages.every((path) => skippedByDefault(path, includes) !== null)
         ) {
           return {
             configError:
-              'The repository has no pages left to publish except in AI agent folders such as .claude, which are skipped, so nothing was changed. To publish them, see https://flowershow.app/docs/reference/content-filtering#ai-agent-files',
+              'The only pages left are in files or folders that are skipped by default, such as .claude, so nothing was changed. To publish them, name them in contentInclude: https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file',
           };
+        }
+
+        const skipped = computeSkipped(
+          gitHubTree,
+          normalizedRoot,
+          includes,
+          excludes,
+        );
+        if (skipped.length > 0) {
+          // Shown in the publish history. Fixed ids: this step can run again.
+          await sql`
+            INSERT INTO "PublishFile" (id, publish_id, path, change_type, status, error)
+            SELECT ${publishId} || '-skipped-' || n, ${publishId}, path, 'added', 'canceled', ${SKIPPED_BY_DEFAULT}
+            FROM jsonb_array_elements_text(${JSON.stringify(skipped)}::text::jsonb) WITH ORDINALITY AS t(path, n)
+            ON CONFLICT (id) DO NOTHING
+          `;
         }
 
         const upsertBatches = createBatches(toUpsert, BATCH_SIZE);
@@ -187,7 +227,7 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         await step.do('record-config-error', async () => {
           await sql`
             INSERT INTO "PublishFile" (id, publish_id, path, change_type, status, error)
-            VALUES (${`${publishId}-config`}, ${publishId}, 'config.json', 'updated', 'error', ${counts.configError})
+            VALUES (${`${publishId}-config`}, ${publishId}, ${counts.configErrorPath ?? 'config.json'}, 'updated', 'error', ${counts.configError})
             ON CONFLICT (id) DO NOTHING
           `;
           await sql`
@@ -377,17 +417,21 @@ function normalizeRootDir(rootDir) {
   return rootDir ? `${rootDir.replace(/^(.?\/)+|\/+$/g, '')}/` : '';
 }
 
+/** Rules saved in the site settings; malformed or blank ones count as not set. */
+function cleanRules(rules) {
+  if (!Array.isArray(rules)) return [];
+  return rules
+    .filter((rule) => typeof rule === 'string')
+    .map((rule) => rule.trim())
+    .filter(Boolean);
+}
+
 function createBatches(items, batchSize) {
   const batches = [];
   for (let i = 0; i < items.length; i += batchSize) {
     batches.push(items.slice(i, i + batchSize));
   }
   return batches;
-}
-
-function isPage(path) {
-  if (isSiteChromeFile(path)) return false;
-  return /\.html$/i.test(path) || pageSlugFromPath(path) !== null;
 }
 
 /** Sync plan batches, stored as pages of PLAN_PAGE_BATCHES batches. */
@@ -452,12 +496,11 @@ export function computeFilesToUpsert(
         // Match include/exclude patterns against the site-relative path (rootDir
         // stripped) — users write patterns relative to their site root ("/notes"),
         // not the repo root ("<rootDir>/notes").
-        isPathVisible(
+        isPublished(
           item.path.replace(normalizedRootDir, ''),
           includes,
           excludes,
-        ) &&
-        !isSkippedAgentPath(item.path.replace(normalizedRootDir, ''), includes),
+        ),
     )
     .map((item) => {
       const filePath = item.path.replace(normalizedRootDir, '');
@@ -492,14 +535,10 @@ export function computeFilesToDelete(
           item.type !== 'tree' &&
           item.path.startsWith(normalizedRootDir) &&
           // See computeFilesToUpsert: match patterns against the site-relative path.
-          isPathVisible(
+          isPublished(
             item.path.replace(normalizedRootDir, ''),
             includes,
             excludes,
-          ) &&
-          !isSkippedAgentPath(
-            item.path.replace(normalizedRootDir, ''),
-            includes,
           ),
       )
       .map((item) => item.path.replace(normalizedRootDir, '')),
@@ -508,24 +547,36 @@ export function computeFilesToDelete(
   return existingBlobs.filter((b) => !visiblePaths.has(b.path));
 }
 
-function isPathVisible(p, includes, excludes) {
-  const normalized = normalizeUrlPath(p);
-  if (normalized === '/config.json' || normalized === '/custom.css')
-    return true;
-  if (isPathIncluded(p, excludes)) return false;
-  if (isPathIncluded(p, includes)) return true;
-  return !includes[0];
+// Never pages, and in most repositories: not worth a mention.
+const UNMENTIONED = /(^|\/)(\.gitignore|\.flowershow|\.DS_Store|Thumbs\.db)$/;
+
+/** What only the default list leaves out. A folder counts once (`a/node_modules/`). */
+function computeSkipped(gitHubTree, normalizedRootDir, includes, excludes) {
+  const skipped = new Set();
+  for (const { path, type } of gitHubTree.tree) {
+    if (type === 'tree' || !path.startsWith(normalizedRootDir)) continue;
+    const sitePath = path.replace(normalizedRootDir, '');
+    const name = skippedByDefault(sitePath, includes);
+    if (
+      name &&
+      !UNMENTIONED.test(name) &&
+      isPathVisible(sitePath, includes, excludes)
+    ) {
+      skipped.add(name);
+    }
+  }
+  return [...skipped];
 }
 
-function normalizeUrlPath(p) {
-  const withLeading = p?.startsWith('/') ? p : `/${p}`;
-  return withLeading.replace(/\/$/, '');
+function isPage(p) {
+  if (isSiteChromeFile(p)) return false;
+  return /\.html$/i.test(p) || pageSlugFromPath(p) !== null;
 }
 
-function isPathIncluded(p, collection) {
-  p = normalizeUrlPath(p);
-  return collection.some((item) => {
-    item = normalizeUrlPath(item);
-    return item === p || p.startsWith(`${item}/`);
-  });
+/** Whether the rules let `p` through and the default list doesn't skip it. */
+function isPublished(p, includes, excludes) {
+  return (
+    isPathVisible(p, includes, excludes) &&
+    skippedByDefault(p, includes) === null
+  );
 }

@@ -13,12 +13,17 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
+import { deleteRow } from '@/lib/delete-row';
 import {
   deleteSiteContent,
   finishSiteDeletion,
 } from '@/lib/delete-site-content';
 import PostHogClient from '@/lib/server-posthog';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
+
+// Releasing a custom domain can wait for a change in progress (lib/custom-domain.ts).
+export const maxDuration = 60;
 
 /**
  * GET /api/sites/id/:siteId
@@ -53,6 +58,7 @@ export async function GET(
         ghRepository: true,
         ghBranch: true,
         customDomain: true,
+        customDomainLiveAt: true,
         subdomain: true,
         rootDir: true,
         privacyMode: true,
@@ -93,9 +99,7 @@ export async function GET(
     const totalSize = site.blobs.reduce((sum, blob) => sum + blob.size, 0);
 
     // Determine site URL
-    const siteUrl = site.customDomain
-      ? `https://${site.customDomain}`
-      : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
+    const siteUrl = siteApiUrl(site);
 
     const siteConfigJson = (site.configJson ?? {}) as unknown as SiteConfig &
       typeof SITE_CONFIG_DEFAULTS;
@@ -197,9 +201,7 @@ export async function DELETE(
     await deleteSiteContent(siteId);
 
     // Delete from database (cascades to blobs)
-    await prisma.site.delete({
-      where: { id: siteId },
-    });
+    await deleteRow(() => prisma.site.delete({ where: { id: siteId } }));
 
     const posthogDel = PostHogClient();
     await finishSiteDeletion(site, posthogDel);

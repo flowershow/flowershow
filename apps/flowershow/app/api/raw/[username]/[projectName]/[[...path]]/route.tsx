@@ -1,5 +1,5 @@
 import { isRestricted } from '@/lib/privacy-mode';
-import { getContentType, isSiteChromeFile } from '@flowershow/core';
+import { encodeSlug, getContentType, isSiteChromeFile } from '@flowershow/core';
 import { type NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
 import {
@@ -26,6 +26,7 @@ import {
   customCssVersion,
   etagMatches,
 } from '@/lib/custom-css';
+import { fetchPageLikeFile } from '@/lib/page-like-file';
 import { restrictedFileHeaders } from '@/lib/raw-response-headers';
 import { hasSiteAccess, siteAccessSelect } from '@/lib/site-access';
 import { isSiteOwnHost, redirectToSiteOwnHost } from '@/lib/site-host';
@@ -126,6 +127,26 @@ export async function GET(
     }
   }
 
+  // No such file: the address may be a page's (`Node.js.md` -> `/Node.js`).
+  // Only called once access is checked and the file is known to be missing.
+  const pageInstead = async (): Promise<Response | null> => {
+    const host = req.headers.get('host');
+    if (!isSiteOwnHost(host, site)) return null;
+    // A prefetch or in-app navigation can't use HTML; a click then loads the
+    // page in full.
+    if (req.headers.has('rsc')) return null;
+    const slug = `/${encodeSlug(rawPath)}`;
+    const page = await prisma.blob.findFirst({
+      where: { siteId: site.id, OR: [{ permalink: slug }, { appPath: slug }] },
+      select: { id: true },
+    });
+    if (!page) return null;
+    return fetchPageLikeFile(
+      `${req.nextUrl.protocol}//${host}/${encodedPath}${req.nextUrl.search}`,
+      req.headers,
+    );
+  };
+
   // HTML files: proxy content so the browser renders rather than downloads.
   if (isHtml) {
     try {
@@ -134,7 +155,10 @@ export async function GET(
         path: rawPath,
       });
       if (!content) {
-        return NextResponse.json({ error: 'Not found' }, { status: 404 });
+        return (
+          (await pageInstead()) ??
+          NextResponse.json({ error: 'Not found' }, { status: 404 })
+        );
       }
       // Anonymous (unclaimed) sites: sandboxed (no forms, opaque origin) and
       // labelled with a report-abuse notice (flowershow-ctv). Claimed: as-is.
@@ -198,9 +222,12 @@ export async function GET(
     }
     const obj = await fetchFileStream(r2Key);
     if (!obj) {
-      return NextResponse.json(
-        { error: 'Not found' },
-        { status: 404, headers: robotsHeaders },
+      return (
+        (await pageInstead()) ??
+        NextResponse.json(
+          { error: 'Not found' },
+          { status: 404, headers: robotsHeaders },
+        )
       );
     }
     if (
@@ -247,6 +274,10 @@ export async function GET(
     where: { siteId_path: { siteId: site.id, path: rawPath } },
     select: { sha: true },
   });
+  if (!blob) {
+    const page = await pageInstead();
+    if (page) return page;
+  }
   const version = blob?.sha ? `?v=${encodeURIComponent(blob.sha)}` : '';
   const publicUrl = `${protocol}://${env.NEXT_PUBLIC_S3_BUCKET_DOMAIN}/${site.id}/main/raw/${encodedPath}${version}`;
 

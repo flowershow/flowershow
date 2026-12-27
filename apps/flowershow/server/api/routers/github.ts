@@ -1,7 +1,11 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { env } from '@/env.mjs';
 import { getInstallationToken } from '@/lib/github';
+import { githubAppInstallUrl } from '@/lib/github-install-url';
+import {
+  listInstallationRepositories,
+  syncInstallationRepositories,
+} from '@/lib/installation-repositories';
 import { createTRPCRouter, protectedProcedure } from '@/server/api/trpc';
 
 /**
@@ -164,71 +168,8 @@ export const githubRouter = createTRPCRouter({
         installation.id,
       );
 
-      // Fetch repositories from GitHub with pagination
-      let allRepositories: Array<{
-        id: number;
-        name: string;
-        full_name: string;
-        private: boolean;
-      }> = [];
-      let page = 1;
-      let hasMorePages = true;
-
-      while (hasMorePages) {
-        const reposResponse = await fetch(
-          `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
-          {
-            headers: {
-              Authorization: `Bearer ${installationAccessToken}`,
-              Accept: 'application/vnd.github+json',
-              'X-GitHub-Api-Version': '2022-11-28',
-            },
-          },
-        );
-
-        if (!reposResponse.ok) {
-          throw new TRPCError({
-            code: 'INTERNAL_SERVER_ERROR',
-            message: `Failed to fetch repositories from GitHub: ${reposResponse.statusText}`,
-          });
-        }
-
-        const reposData = (await reposResponse.json()) as {
-          total_count: number;
-          repositories: Array<{
-            id: number;
-            name: string;
-            full_name: string;
-            private: boolean;
-          }>;
-        };
-
-        allRepositories = [...allRepositories, ...reposData.repositories];
-
-        // Check if there are more pages
-        hasMorePages = reposData.repositories.length === 100;
-        page++;
-      }
-
-      // Delete existing repositories
-      await ctx.db.gitHubInstallationRepository.deleteMany({
-        where: {
-          installationId: input.installationId,
-        },
-      });
-
-      // Insert new repositories
-      if (allRepositories.length > 0) {
-        await ctx.db.gitHubInstallationRepository.createMany({
-          data: allRepositories.map((repo) => ({
-            installationId: input.installationId,
-            repositoryId: BigInt(repo.id),
-            repositoryName: repo.name,
-            repositoryFullName: repo.full_name,
-            isPrivate: repo.private,
-          })),
-        });
-      }
+      const list = await listInstallationRepositories(installationAccessToken);
+      await syncInstallationRepositories(ctx.db, input.installationId, list);
 
       // Update installation's updatedAt timestamp
       await ctx.db.gitHubInstallation.update({
@@ -238,7 +179,7 @@ export const githubRouter = createTRPCRouter({
 
       return {
         success: true,
-        repositoriesCount: allRepositories.length,
+        repositoriesCount: list.repositories.length,
       };
     }),
 
@@ -300,24 +241,9 @@ export const githubRouter = createTRPCRouter({
         suggestedTargetId: z.string().optional(),
       }),
     )
-    .mutation(async ({ input }) => {
-      // Points at our own /api/github-app/install route, which mints the
-      // single-use state and sets its nonce cookie on the cloud host before
-      // redirecting to GitHub. (A cookie set from this tRPC mutation would be
-      // lost: the client uses the streaming batch link.)
-      const secure =
-        env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
-        env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
-      const installUrl = new URL(
-        '/api/github-app/install',
-        `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`,
-      );
-      if (input.suggestedTargetId) {
-        installUrl.searchParams.set(
-          'suggested_target_id',
-          input.suggestedTargetId,
-        );
-      }
-      return { url: installUrl.toString() };
-    }),
+    .mutation(({ input }) => ({
+      // A plain route, because a cookie set from this mutation would be lost:
+      // the client uses the streaming batch link.
+      url: githubAppInstallUrl(input.suggestedTargetId),
+    })),
 });

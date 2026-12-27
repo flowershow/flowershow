@@ -1,16 +1,14 @@
 ---
 title: AI agent folders stay off your site
 date: 2026-12-26
-description: Folders such as .claude and .cursor are no longer published by default. If your site has some, the next publish removes them.
+description: GitHub sync and fl now skip .claude, .cursor and similar folders, which can hold private notes, chat logs and keys.
 authors:
   - rufuspollock
 showToc: false
 ---
 
-If you use Claude Code, Cursor, Codex or similar, your project folder holds their settings, notes and sometimes keys. Flowershow no longer publishes them, whether you use GitHub sync, the `fl` command line (from the next version) or upload in the dashboard.
+Folders and files that AI coding tools keep in a project, such as `.claude`, `.agents`, `.cursor`, `.codex` and `.mcp.json`, no longer end up on your site. They can hold private notes, chat logs and keys. GitHub sync skips them now, and `fl` does from its next release.
 
-**Already on your site?** The next GitHub sync or `fl` publish removes them from the site. Your own copies stay where they are. If any of them held a key or password, replace it, since it was public.
+If your site already has some, the next sync or publish removes them from the site. Your files aren't touched. `CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published as before.
 
-**Want them online?** Follow the steps in [[content-filtering#ai-agent-files|AI agent files]]. The right setting depends on whether you already limit what gets published.
-
-`CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published as before.
+Do you share your `.claude/skills` on purpose? Name the folder in `contentInclude`: see [[content-filtering#publish-a-skipped-file|Publish a skipped file]].

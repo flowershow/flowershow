@@ -7,6 +7,7 @@ import {
   RocketIcon,
   SquareArrowOutUpRight,
   StarIcon,
+  TriangleAlertIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -106,6 +107,18 @@ export default function SiteSettingsHeader({ site }: { site: FullSite }) {
                 <span>—</span>
               )}
             </span>
+
+            {!isInProgress && !!data?.failedFiles && (
+              <Link
+                href={`/site/${site.id}/history`}
+                className="inline-flex items-center gap-1.5 px-3 font-medium text-amber-700 hover:underline dark:text-amber-400"
+              >
+                <TriangleAlertIcon className="h-4 w-4" aria-hidden="true" />
+                {data.failedFiles === 1
+                  ? '1 file has an error'
+                  : `${data.failedFiles} files have errors`}
+              </Link>
+            )}
 
             {repoFullName && (
               <Link

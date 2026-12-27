@@ -186,12 +186,21 @@ model Site {
   installationRepositoryId String?                       @map("installation_repository_id")
   installationRepository   GitHubInstallationRepository? @relation(fields: [installationRepositoryId], references: [id])
 
+  version SiteVersion?
+
   @@unique([userId, projectName])
   @@index([userId])
   @@index([installationRepositoryId])
   @@index([expiresAt])
   @@index([anonymousOwnerId])
   @@index([anonCreatorIpHash, createdAt])
+}
+
+/// A random id per site, for cache keys. Database triggers replace it whenever the site's files, links, tags, settings or owner's username change (20261227120000_site_version). App code only reads it.
+model SiteVersion {
+  siteId  String @id @map("site_id")
+  site    Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  version String
 }
 
 model Blob {
@@ -209,6 +218,9 @@ model Blob {
   height    Int? // Original image height in pixels
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  /// When `sha` last changed on an existing row; set by a database trigger
+  /// (migration blob_content_updated_at), never by the app or worker.
+  contentUpdatedAt DateTime? @map("content_updated_at")
 
   outgoingLinks Link[] @relation("outgoingLinks")
   incomingLinks Link[] @relation("incomingLinks")

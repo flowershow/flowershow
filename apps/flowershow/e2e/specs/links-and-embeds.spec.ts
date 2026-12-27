@@ -333,3 +333,17 @@ test('Relative links on nested page', async ({ page, basePath }) => {
     );
   });
 });
+
+test('a page named like a file opens, directly and from a link', async ({
+  page,
+  basePath,
+}) => {
+  const response = await page.goto(`${basePath}/named-like-files/Node.js`);
+  expect(response?.status()).toBe(200);
+  await expect(page.locator('#mdxpage')).toContainText('about Node, not code');
+
+  await page.goto(`${basePath}/named-like-files/links`);
+  await page.locator('#mdxpage').getByRole('link', { name: 'Node.js' }).click();
+  await expect(page).toHaveURL(/\/named-like-files\/Node\.js$/);
+  await expect(page.locator('#mdxpage')).toContainText('about Node, not code');
+});

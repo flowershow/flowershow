@@ -195,7 +195,7 @@ export async function indexConvertedDocument({
   await updatePublishFile(sql, publishId, path, 'success');
   // Purge the site's cache unconditionally (not only when this is the last
   // file of a publish, and also for anonymous publishes): the app caches page
-  // content (with its image URLs) for 60s by blob id under the site tag, so the
+  // content (with its image URLs) by blob id under the site tag, so the
   // older versions can only be deleted once no cached page points at them.
   // This purge comes after the PublishFile flip, so it also covers the
   // publish-completion purge that revalidateIfPublishDone would make.

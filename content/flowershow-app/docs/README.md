@@ -1,13 +1,52 @@
-# Flowershow Docs
+---
+title: Flowershow Docs
+description: Turn a folder of Markdown or HTML into a website. Quick start, guides and reference for people and AI agents.
+---
 
-Flowershow turns markdown into elegant websites. Docs, blogs, knowledge bases, landing pages — publish from Obsidian, GitHub, or the terminal.
+Flowershow turns a folder of Markdown or HTML into a website: docs, blogs, knowledge bases, landing pages. There is no build step and no project to set up. Publish from the terminal, GitHub, Obsidian or your AI.
 
-## Start here
+## Quick start
+
+### With an AI agent (recommended)
+
+Paste this to Claude Code, Codex, Cursor or any agent with a terminal:
+
+```text
+Set up Flowershow here, following
+https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```
+
+That file is the Flowershow skill: the complete steps to install, publish, configure and connect a domain. [Install it](/docs/agents/skills) to have your agent use it every time.
+
+### By hand
+
+```bash
+# Install fl without sudo (macOS / Linux)
+export FL_INSTALL_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+curl -fsSL https://flowershow.app/install.sh | sh
+
+# Publish without an account (7 days, with a claim link)
+fl --anon --yes ./my-folder
+
+# Or publish to your account
+fl login
+fl --yes ./my-folder
+```
+
+`fl` is a single binary. There is no npm package: `@flowershow/publish` and `flowershow` on npm are the old CLI and are deprecated.
+
+A folder needs only a `README.md` (or `index.md`) as its home page. Pages, folders and the sidebar follow your files, so a docs site needs no config. Run the same command again to update the site.
+
+Starting from an empty folder? Write a `README.md`, publish it with `fl --anon --yes .`, and you have a live link to share plus a claim link to keep the site.
+
+Every page here is also available as Markdown: add `.md` to its URL (for a section page such as `/docs/agents`, add `/README.md`), or start from the [docs index](/docs/sitemap.md).
+
+## Other ways to publish
 
 <div class="not-prose my-6 font-heading">
   <a class="not-prose bg-gray-0 shadow group block space-y-2 rounded-md p-6 pt-5 transition-shadow duration-300 hover:shadow-md" href="/docs/getting-started">
     <h3 class="group-hover:text-gray-1000 truncate text-lg font-medium leading-snug">Getting Started</h3>
-    <div class="line-clamp-3 text-sm font-normal text-gray-900">Go from markdown files to a live site in under a minute.</div>
+    <div class="line-clamp-3 text-sm font-normal text-gray-900">From Obsidian, GitHub, the browser or your AI.</div>
   </a>
 </div>
 
@@ -32,7 +71,7 @@ Flowershow turns markdown into elegant websites. Docs, blogs, knowledge bases, l
   </a>
   <a class="not-prose bg-gray-0 shadow group block space-y-2 rounded-md p-6 pt-5 transition-shadow duration-300 hover:shadow-md" href="/docs/reference/custom-domain">
     <h3 class="group-hover:text-gray-1000 truncate text-lg font-medium leading-snug">Custom domain</h3>
-    <div class="line-clamp-3 text-sm font-normal text-gray-900">Use your own domain (Premium).</div>
+    <div class="line-clamp-3 text-sm font-normal text-gray-900">Use your own domain (Premium), step by step.</div>
   </a>
   <a class="not-prose bg-gray-0 shadow group block space-y-2 rounded-md p-6 pt-5 transition-shadow duration-300 hover:shadow-md" href="/docs/reference/password-protection">
     <h3 class="group-hover:text-gray-1000 truncate text-lg font-medium leading-snug">Password protection</h3>

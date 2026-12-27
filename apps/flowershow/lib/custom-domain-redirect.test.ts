@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { updateMany } = vi.hoisted(() => ({ updateMany: vi.fn() }));
 vi.mock('@/server/db', () => ({ default: { site: { updateMany } } }));
+const request = vi.hoisted(() => ({ host: 'docs.example.com' }));
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: request.host }),
+}));
 
 import {
   customDomainRedirect,
@@ -53,6 +57,16 @@ describe('markCustomDomainLive', () => {
       data: { customDomainLiveAt: expect.any(Date) },
     });
   });
+
+  it.each(['www.docs.example.com', 'alice.flowershow.me', ''])(
+    'writes nothing for a request on another host (%s)',
+    async (host) => {
+      request.host = host;
+      await markCustomDomainLive({ ...site, customDomainLiveAt: null });
+      request.host = 'docs.example.com';
+      expect(updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it('writes nothing once live or without a domain', async () => {
     await markCustomDomainLive({ ...site, customDomainLiveAt: live });

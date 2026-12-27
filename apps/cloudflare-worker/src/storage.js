@@ -15,19 +15,24 @@ import { getContentType } from '@flowershow/core';
  */
 export const MAX_BUFFERED_BYTES = 10 * 1024 * 1024;
 
-export async function getPublishIdFromMetadata(storage, key) {
-  try {
-    if (storage.type === 's3') {
+/**
+ * `{ publishId }` for a stored file, or null when it is missing. Any other
+ * storage error throws, so the caller can retry.
+ */
+export async function statFile(storage, key) {
+  if (storage.type === 's3') {
+    try {
       const resp = await storage.client.send(
         new HeadObjectCommand({ Bucket: storage.bucket, Key: key }),
       );
-      return resp.Metadata?.['publish-id'] ?? null;
+      return { publishId: resp.Metadata?.['publish-id'] ?? null };
+    } catch (error) {
+      if (error?.$metadata?.httpStatusCode === 404) return null;
+      throw error;
     }
-    const obj = await storage.client.head(key);
-    return obj?.customMetadata?.['publish-id'] ?? null;
-  } catch {
-    return null;
   }
+  const obj = await storage.client.head(key);
+  return obj && { publishId: obj.customMetadata?.['publish-id'] ?? null };
 }
 
 /** A storage error with `code` 'NOT_FOUND' or 'TOO_LARGE'. */

@@ -7,8 +7,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { hashIp } from '@/lib/anon-rate-limit';
 import { createAnonSite } from '@/lib/anon-site';
 import {
+  ANONYMOUS_TOKEN_KEY,
   generateOwnershipToken,
-  isValidAnonymousUserId,
+  resolveAnonymousOwner,
 } from '@/lib/anonymous-user';
 import { startPublishFinalizerWorkflow } from '@/lib/cloudflare-worker';
 import {
@@ -36,9 +37,9 @@ interface FileUploadInfo {
  * No authentication required (limited per network, see createAnonSite).
  *
  * Request body: {
- *   files: Array<{ fileName: string, fileSize: number, sha: string }>,
- *   anonymousUserId: string  // Client-generated persistent browser ID
+ *   files: Array<{ fileName: string, fileSize: number, sha: string }>
  * }
+ * The browser's ownership token is read from its cookie, if it has one.
  *
  * Response: {
  *   siteId: string,
@@ -46,7 +47,8 @@ interface FileUploadInfo {
  *   publishId: string,
  *   files: Array<{ fileName: string, uploadUrl: string }>,
  *   liveUrl: string,  // Absolute URL to the published site (or to the PDF's page when it is the only page)
- *   ownershipToken: string  // For claiming the site later
+ *   ownershipToken: string,  // For claiming the site later
+ *   anonymousUserId: string  // The browser ID the token is for
  * }
  *
  * Limitations:
@@ -65,15 +67,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { files, anonymousUserId } = parsedBody.data;
+    const { files } = parsedBody.data;
 
-    // Validate anonymousUserId
-    if (!anonymousUserId || !isValidAnonymousUserId(anonymousUserId)) {
-      return NextResponse.json(
-        { error: 'Valid anonymousUserId is required' },
-        { status: 400 },
-      );
-    }
+    // One token covers all sites published from the same browser.
+    const owner = resolveAnonymousOwner(
+      request.cookies.get(ANONYMOUS_TOKEN_KEY)?.value,
+    );
+    const { anonymousUserId } = owner;
 
     // Validate files array
     if (files.length > MAX_FILES) {
@@ -244,7 +244,7 @@ export async function POST(request: NextRequest) {
 
     // Generate ownership token for claiming later
     // Token is reusable across all sites for this browser
-    const ownershipToken = generateOwnershipToken(anonymousUserId);
+    const ownershipToken = generateOwnershipToken(owner);
 
     const response: AnonPublishResponse = {
       siteId,
@@ -253,6 +253,7 @@ export async function POST(request: NextRequest) {
       files: fileUploads,
       liveUrl,
       ownershipToken,
+      anonymousUserId,
     };
 
     return NextResponse.json(response);

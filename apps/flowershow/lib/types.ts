@@ -34,10 +34,15 @@ export interface DomainConfigResponse {
   acceptedChallenges: ('dns-01' | 'http-01')[];
   /** Whether or not the domain is configured AND we can automatically generate a TLS certificate. */
   misconfigured: boolean;
+  /** What the domain's A and CNAME records resolve to now. */
+  aValues?: string[];
+  cnames?: string[];
   /** Recommended CNAMEs for the domain. rank=1 is the preferred value to use. */
   recommendedCNAME: { rank: number; value: string }[];
   /** Recommended IPv4s for the domain. rank=1 is the preferred value(s) to use. */
   recommendedIPv4: { rank: number; value: string[] }[];
+  /** Set instead of the rest when Vercel refuses the lookup. */
+  error?: { code: string; message: string };
 }
 
 // From https://vercel.com/docs/rest-api/endpoints#verify-project-domain

@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({ WorkflowEntrypoint: class {} }));
 
@@ -327,6 +327,7 @@ function createFakeBucket(keys = []) {
  * runs before each GitHub file download and can throw. `resetAtStep` makes the
  * runtime throw into run() once when that step starts, as a code update does;
  * run() then runs again and finished steps return their stored output.
+ * `settings` is the config saved in the dashboard.
  * `fetchConfig` replaces the config.json read.
  * `finalizerExists` makes creating the finalizer fail as a duplicate.
  */
@@ -339,6 +340,7 @@ async function runSync({
   finalizerExists = false,
   fetchConfig = async () => ({}),
   rootDir = '',
+  settings = {},
 }) {
   vi.resetModules();
   const bucket = createFakeBucket(bucketKeys);
@@ -364,7 +366,9 @@ async function runSync({
   const sql = async (strings, ...values) => {
     const text = strings.join('?');
     queries.push({ text, values });
-    if (text.includes('FROM "Site"')) return [{ id: 'site1' }];
+    if (text.includes('FROM "Site"')) {
+      return [{ id: 'site1', config_json: settings }];
+    }
     if (text.includes('FROM "Blob"')) return blobs;
     return [];
   };
@@ -471,132 +475,6 @@ describe('GitHubSyncWorkflow', () => {
     expect(publishFiles).toHaveLength(8000);
   });
 
-  it('leaves out AI agent folders and removes ones already on the site', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([
-        makeItem('page.md', 's1'),
-        makeItem('.claude/settings.json', 's2'),
-      ]),
-      blobs: [{ path: '.claude/settings.json', sha: 's2' }],
-      bucketKeys: ['site1/main/raw/.claude/settings.json'],
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
-  });
-
-  it('publishes an AI agent folder that contentInclude names', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([
-        makeItem('page.md', 's1'),
-        makeItem('.claude/settings.json', 's2'),
-        makeItem('.claude/skills/a.md', 's3'),
-      ]),
-      fetchConfig: async () => ({ contentInclude: ['/', '/.claude/skills'] }),
-    });
-    await run;
-
-    expect([...bucket.objects.keys()].sort()).toEqual([
-      'site1/main/raw/.claude/skills/a.md',
-      'site1/main/raw/page.md',
-    ]);
-  });
-
-  it('publishes an AI agent folder used as the root directory', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([makeItem('.claude/skills/a.md', 's1')]),
-      rootDir: '.claude/skills',
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/a.md']);
-  });
-
-  it.each([
-    ['only settings files', ['config.json'], {}],
-    ['no pages', ['.gitignore', 'LICENSE'], {}],
-    ['only a custom footer', ['_footer.html'], {}],
-    [
-      'only excluded pages',
-      ['config.json', 'drafts/a.md'],
-      { contentExclude: ['/drafts'] },
-    ],
-  ])('changes no files when agent files leave %s', async (_, paths, config) => {
-    const { run, bucket, queries } = await runSync({
-      tree: makeTree(
-        [...paths, '.claude/skills/a.md'].map((p) => makeItem(p, p)),
-      ),
-      blobs: [{ path: 'old.md', sha: 'x' }],
-      bucketKeys: ['site1/main/raw/old.md'],
-      fetchConfig: async () => config,
-    });
-
-    await expect(run).rejects.toThrow(/no pages left to publish/);
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/old.md']);
-    expect(
-      queries.filter((q) => q.text.includes('INSERT INTO "PublishFile"')),
-    ).toHaveLength(1);
-  });
-
-  it('keeps a site whose only page is in an agent folder', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree(
-        ['.gitignore', 'LICENSE', '.claude/skills/a.md'].map((p) =>
-          makeItem(p, p),
-        ),
-      ),
-      blobs: [{ path: '.claude/skills/a.md', sha: 'x' }],
-      bucketKeys: ['site1/main/raw/.claude/skills/a.md'],
-    });
-
-    await expect(run).rejects.toThrow(/no pages left to publish/);
-    expect([...bucket.objects.keys()]).toEqual([
-      'site1/main/raw/.claude/skills/a.md',
-    ]);
-  });
-
-  it('removes the last page when no agent file is a page', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([
-        makeItem('logo.png', 's1'),
-        makeItem('.claude/settings.json', 's2'),
-      ]),
-      blobs: [{ path: 'old.md', sha: 'x' }],
-      bucketKeys: ['site1/main/raw/old.md'],
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
-  });
-
-  it('counts HTML files as pages', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([
-        makeItem('index.html', 's1'),
-        makeItem('.claude/a.md', 's2'),
-      ]),
-      blobs: [{ path: 'old.md', sha: 'x' }],
-      bucketKeys: ['site1/main/raw/old.md'],
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/index.html']);
-  });
-
-  it('still syncs a site that has files but no pages', async () => {
-    const { run, bucket } = await runSync({
-      tree: makeTree([
-        makeItem('logo.png', 's1'),
-        makeItem('.claude/a.md', 's2'),
-      ]),
-      blobs: [{ path: '.claude/a.md', sha: 's2' }],
-      bucketKeys: ['site1/main/raw/.claude/a.md'],
-    });
-    await run;
-
-    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
-  });
-
   it('stops before deleting anything when GitHub cuts the file list', async () => {
     const { run, bucket, downloads } = await runSync({
       tree: { ...makeTree([makeItem('page.md', 'sha1')]), truncated: true },
@@ -623,6 +501,193 @@ describe('GitHubSyncWorkflow', () => {
     await run;
 
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
+  });
+
+  it('skips the default list, removes what was published and records it', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('site/page.md', 's1'),
+        makeItem('site/.gitignore', 's2'),
+        makeItem('site/node_modules/a/README.md', 's3'),
+        makeItem('site/node_modules/b/README.md', 's4'),
+        makeItem('site/.env', 's5'),
+        makeItem('site/drafts/.env', 's6'),
+      ]),
+      blobs: [
+        { path: 'page.md', sha: 's1' },
+        { path: '.gitignore', sha: 's2' },
+        { path: '.env', sha: 's5' },
+      ],
+      bucketKeys: [
+        'site1/main/raw/page.md',
+        'site1/main/raw/.gitignore',
+        'site1/main/raw/.env',
+      ],
+      fetchConfig: async () => ({ contentExclude: ['/drafts'] }),
+      rootDir: 'site',
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
+    const recorded = queries.find((q) => q.text.includes("'canceled'"));
+    expect(recorded.values).toContain('["node_modules/",".env"]');
+  });
+
+  it('publishes build folders, and listed files that contentInclude names', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('.env', 's2'),
+        makeItem('build/index.md', 's3'),
+      ]),
+      fetchConfig: async () => ({ contentInclude: ['/', '/.env'] }),
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.env',
+      'site1/main/raw/build/index.md',
+      'site1/main/raw/page.md',
+    ]);
+    expect(queries.some((q) => q.text.includes("'canceled'"))).toBe(false);
+  });
+
+  describe('Content Include / Content Exclude in the site settings', () => {
+    const sync = (settings, config = {}) =>
+      runSync({
+        tree: makeTree([
+          makeItem('config.json', 's0'),
+          makeItem('page.md', 's1'),
+          makeItem('drafts/a.md', 's2'),
+        ]),
+        blobs: [{ path: 'drafts/a.md', sha: 's2' }],
+        bucketKeys: ['site1/main/raw/drafts/a.md'],
+        settings,
+        fetchConfig: async () => config,
+      });
+    const published = ({ bucket }) =>
+      [...bucket.objects.keys()]
+        .map((key) => key.replace('site1/main/raw/', ''))
+        .sort();
+    const ALL = ['config.json', 'drafts/a.md', 'page.md'];
+    const WITHOUT_DRAFTS = ['config.json', 'page.md'];
+
+    it.each([
+      ['exclude', { contentExclude: [' drafts/'] }, {}, WITHOUT_DRAFTS],
+      ['include', { contentInclude: ['page.md'] }, {}, WITHOUT_DRAFTS],
+      [
+        'null in config.json',
+        { contentExclude: ['/drafts'] },
+        { contentExclude: null },
+        WITHOUT_DRAFTS,
+      ],
+      [
+        'config.json wins',
+        { contentExclude: ['/drafts'] },
+        { contentExclude: [] },
+        ALL,
+      ],
+      ['no settings', null, {}, ALL],
+      ['malformed', { contentExclude: '/drafts' }, {}, ALL],
+      ['blank entries', { contentExclude: ['', ' '] }, {}, ALL],
+    ])('%s', async (_name, settings, config, expected) => {
+      const result = await sync(settings, config);
+      await result.run;
+      expect(published(result)).toEqual(expected);
+    });
+
+    it.each([[{ contentInclude: ['*.md'] }], [{ contentExclude: ['/'] }]])(
+      'stops instead of emptying the site: %j',
+      async (settings) => {
+        const result = await sync(settings);
+        await expect(result.run).rejects.toThrow(/leave out every file/);
+        expect(published(result)).toEqual(['drafts/a.md']);
+        const row = result.queries.find((q) =>
+          q.text.includes('INSERT INTO "PublishFile"'),
+        );
+        expect(row.values).toContain('Site settings');
+      },
+    );
+
+    it('stops when only files on the default list are left', async () => {
+      const result = await runSync({
+        tree: makeTree([
+          makeItem('page.md', 's1'),
+          makeItem('.gitignore', 's2'),
+          makeItem('node_modules/a/README.md', 's3'),
+        ]),
+        blobs: [{ path: 'page.md', sha: 's1' }],
+        bucketKeys: ['site1/main/raw/page.md'],
+        settings: { contentExclude: ['/page.md'] },
+      });
+      await expect(result.run).rejects.toThrow(/leave out every file/);
+      expect(published(result)).toEqual(['page.md']);
+    });
+
+    it('Content Include brings back a listed file it names', async () => {
+      const named = await runSync({
+        tree: makeTree([makeItem('page.md', 's1'), makeItem('.env', 's2')]),
+        settings: { contentInclude: ['/', '/.env'] },
+      });
+      await named.run;
+      expect(published(named)).toEqual(['.env', 'page.md']);
+    });
+  });
+
+  it.each([
+    ['its only page is in a listed folder', 'site/.claude/skills/a.md'],
+    ['its only page moved within one', 'site/.claude/skills/b.md'],
+  ])('keeps a site when %s', async (_name, path) => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('README.md', 's0'),
+        makeItem('site/LICENSE', 's1'),
+        makeItem('site/_footer.html', 's2'),
+        makeItem(path, 's3'),
+      ]),
+      blobs: [{ path: '.claude/skills/a.md', sha: 's3' }],
+      bucketKeys: ['site1/main/raw/.claude/skills/a.md'],
+      rootDir: 'site',
+    });
+
+    await expect(run).rejects.toThrow(/only pages left are in/);
+    expect([...bucket.objects.keys()]).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+    ]);
+    expect(queries.some((q) => q.text.includes("'canceled'"))).toBe(false);
+  });
+
+  it('removes the last page when no listed file is a page', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('logo.png', 's1'),
+        makeItem('.claude/settings.json', 's2'),
+      ]),
+      blobs: [{ path: 'old.md', sha: 'x' }],
+      bucketKeys: ['site1/main/raw/old.md'],
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
+  });
+
+  it('publishes agent files that Content Include in the settings names', async () => {
+    const { run, bucket } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('.claude/skills/a.md', 's2'),
+        makeItem('.claude/settings.json', 's3'),
+      ]),
+      blobs: [{ path: '.claude/settings.json', sha: 's3' }],
+      bucketKeys: ['site1/main/raw/.claude/settings.json'],
+      settings: { contentInclude: ['/', '/.claude/skills'] },
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+      'site1/main/raw/page.md',
+    ]);
   });
 
   it('reads config.json from the root directory', async () => {
@@ -672,7 +737,7 @@ describe('GitHubSyncWorkflow', () => {
       q.text.includes('INSERT INTO "PublishFile"'),
     );
     expect(rows.map((q) => q.values)).toEqual([
-      ['pub1-config', 'pub1', 'config.json is not valid'],
+      ['pub1-config', 'pub1', 'config.json', 'config.json is not valid'],
     ]);
     expect(
       queries.some((q) => q.text.includes('UPDATE "Publish" SET completed_at')),

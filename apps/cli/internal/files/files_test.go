@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -182,5 +183,45 @@ func TestBrokenSymlinkIsSkipped(t *testing.T) {
 	want := []string{"index.md"}
 	if got := discovered(t, site); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestDefaultListCanBeBroughtBack(t *testing.T) {
+	dir := t.TempDir()
+	for _, p := range []string{"index.md", ".env", "own.log", "docs/build/a.md", "node_modules/a/x.js", "node_modules/b/x.js", "node_modules/loose.js", "drafts/a.log", ".claude/settings.json", ".claude/skills/a.md", ".aider.input.history", "AGENTS.md"} {
+		write(t, filepath.Join(dir, p), "x")
+	}
+	write(t, filepath.Join(dir, ".gitignore"), "own.log\n")
+
+	write(t, filepath.Join(dir, "config.json"), `{"contentExclude": ["/drafts"]}`)
+	ig := loadIgnore(dir)
+	if _, err := scanDirectory(dir, dir, ig); err != nil {
+		t.Fatal(err)
+	}
+	// own.log and drafts are the user's choice, and .gitignore is not worth a mention.
+	if want := []string{".aider.input.history", ".claude/", ".env", "docs/build/", "node_modules/"}; !reflect.DeepEqual(ig.skipped, want) {
+		t.Fatalf("skipped %v want %v", ig.skipped, want)
+	}
+
+	write(t, filepath.Join(dir, "config.json"), `{"contentInclude": ["/", "/.env", "/docs/build", "/node_modules/a", "/own.log", "/.claude/skills"]}`)
+	want := []string{".claude/skills/a.md", ".env", "AGENTS.md", "config.json", "docs/build/a.md", "index.md", "node_modules/a/x.js"}
+	if got := discovered(t, dir); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestStopsWhenOnlySettingsFilesAreLeft(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "config.json"), "{}")
+	if got := discovered(t, dir); !reflect.DeepEqual(got, []string{"config.json"}) {
+		t.Fatalf("nothing skipped: got %v", got)
+	}
+	write(t, filepath.Join(dir, ".claude/skills/a.md"), "x")
+	if _, err := DiscoverFiles([]string{dir}); err == nil || !strings.Contains(err.Error(), "only settings files") {
+		t.Fatalf("got %v", err)
+	}
+	write(t, filepath.Join(dir, "config.json"), `{"contentInclude": ["/.claude/skills"]}`)
+	if got := discovered(t, dir); !reflect.DeepEqual(got, []string{".claude/skills/a.md", "config.json"}) {
+		t.Fatalf("named: got %v", got)
 	}
 }

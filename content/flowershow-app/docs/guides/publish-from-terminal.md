@@ -13,7 +13,7 @@ By the end you'll know how to publish files, push updates incrementally, preview
 
 ## What you need
 
-- A Flowershow account (sign up for free at [flowershow.app](https://flowershow.app))
+- A Flowershow account (sign up for free at [flowershow.app](https://flowershow.app)), or none to [try it first](/docs/reference/cli#publish-without-an-account)
 - Some Markdown files you want to publish
 
 ---
@@ -67,7 +67,7 @@ The CLI will:
 1. Scan everything inside `./my-notes`
 2. Create a new site named after the folder
 3. Upload all the files
-4. Give you a URL like `https://my.flowershow.app/@{username}/my-notes`
+4. Give you a URL like `https://my-notes-{username}.flowershow.me`
 
 ### From a single file
 
@@ -142,8 +142,7 @@ You'll be asked to confirm. Sites with an active premium subscription can't be d
 The CLI is smart about what it includes:
 
 - If your folder has a `.gitignore`, those patterns are respected
-- Without a `.gitignore`, common clutter is ignored automatically: `node_modules/`, `.git/`, `.env` files, build output (`dist/`, `build/`, `.next/`), and OS files (`.DS_Store`, `Thumbs.db`)
-- The files of AI coding tools (`.claude/`, `.cursor/`, `.mcp.json` and similar) are skipped. You can [[content-filtering#ai-agent-files|publish them on purpose]]
+- Common clutter is [[content-filtering#skipped-files|skipped automatically]], and `fl` says so: `node_modules/`, `.git/`, AI tool folders such as `.claude/`, `.env` files, build output (`dist/`, `build/`, `.next/`), and OS files (`.DS_Store`, `Thumbs.db`)
 - Symlinks are followed: a symlink to a folder publishes that folder's files at the link's path. Loops and broken links are skipped with a warning
 
 Your folder needs at least one `.md`, `.mdx`, or `.html` file — if it doesn't have any, publish will stop with an error.

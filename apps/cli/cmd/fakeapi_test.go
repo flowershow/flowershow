@@ -62,13 +62,18 @@ type fakeAPI struct {
 	annotations      []api.Annotation // returned by GET /api/sites/id/:id/annotations
 	annotationsQuery []string         // raw query of each annotations request
 	bulkRequests     []api.BulkAnnotationsRequest
-	replyRequests    []string        // "<annotationId>|<note>" of each reply POST
-	replyStatus      int             // forced HTTP status for reply POSTs
-	annotationsOn    map[string]bool // site ID -> annotationsEnabled
-	openAnnotations  map[string]int  // site ID -> openAnnotations
-	syncAllUnchanged bool            // POST sync reports every file unchanged ("Already in sync")
+	replyRequests    []string          // "<annotationId>|<note>" of each reply POST
+	replyStatus      int               // forced HTTP status for reply POSTs
+	annotationsOn    map[string]bool   // site ID -> annotationsEnabled
+	openAnnotations  map[string]int    // site ID -> openAnnotations
+	privacyMode      map[string]string // site ID -> privacyMode
+	syncAllUnchanged bool              // POST sync reports every file unchanged ("Already in sync")
 
-	statusBlobs []map[string]interface{} // files returned by GET /api/sites/id/:id/status
+	deleteFailed []string                 // paths an unchanged sync reports as not deleted
+	statusBlobs  []map[string]interface{} // files returned by GET /api/sites/id/:id/status
+
+	// extra, when set, answers authenticated requests first; it reports whether it did.
+	extra func(w http.ResponseWriter, r *http.Request) bool
 
 	githubSynced map[string]string // site ID -> GitHub repo it syncs from (non-dry-run sync without the opt-in header gets 409)
 	syncOptIn    []string          // X-Flowershow-Allow-GitHub-Sync-Overwrite header of each sync request
@@ -193,6 +198,8 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 	case !authed:
 		writeJSON(w, 401, map[string]string{"message": "unauthorized"})
 		return
+	case f.extra != nil && f.extra(w, r):
+		return
 	case strings.HasPrefix(path, "/api/sites/id/") && strings.HasSuffix(path, "/annotations") && r.Method == "GET":
 		f.mu.Lock()
 		f.annotationsQuery = append(f.annotationsQuery, r.URL.RawQuery)
@@ -241,7 +248,7 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.annotationsOn[id] = body.Annotations
 		}
-		resp := map[string]interface{}{"annotationsEnabled": f.annotationsOn[id], "openAnnotations": f.openAnnotations[id]}
+		resp := map[string]interface{}{"annotationsEnabled": f.annotationsOn[id], "openAnnotations": f.openAnnotations[id], "privacyMode": f.privacyMode[id]}
 		f.mu.Unlock()
 		writeJSON(w, 200, resp)
 	case path == "/api/user" && r.Method == "GET":
@@ -328,8 +335,10 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 		}
 		var annOn bool
 		var annOpen int
+		var privacy string
 		if found != nil {
 			annOn, annOpen = f.annotationsOn[found.ID], f.openAnnotations[found.ID]
+			privacy = f.privacyMode[found.ID]
 		}
 		anonOwned := false
 		for _, siteID := range f.claimTokens {
@@ -342,7 +351,7 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 		case found != nil:
 			writeJSON(w, 200, map[string]interface{}{"site": map[string]interface{}{
 				"id": found.ID, "projectName": found.ProjectName, "subdomain": found.ProjectName, "url": found.URL,
-				"annotationsEnabled": annOn, "openAnnotations": annOpen,
+				"annotationsEnabled": annOn, "openAnnotations": annOpen, "privacyMode": privacy,
 			}})
 		case anonOwned:
 			writeJSON(w, 403, map[string]string{"error": "forbidden", "message": "You do not have access to this site"})
@@ -406,7 +415,9 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, 200, map[string]interface{}{
 				"toUpload": []api.UploadURL{}, "toUpdate": []api.UploadURL{}, "deleted": []string{}, "unchanged": unchanged,
-				"summary": map[string]int{"toUpload": 0, "toUpdate": 0, "deleted": 0, "unchanged": len(unchanged)},
+				"summary":      map[string]int{"toUpload": 0, "toUpdate": 0, "deleted": 0, "unchanged": len(unchanged)},
+				"deleteFailed": f.deleteFailed,
+				"publishId":    ownPublishID,
 			})
 			return
 		}
@@ -419,6 +430,7 @@ func (f *fakeAPI) handler(w http.ResponseWriter, r *http.Request) {
 			"toUpdate":  []api.UploadURL{},
 			"deleted":   []string{"remote-only.md"},
 			"unchanged": []string{},
+			"publishId": ownPublishID,
 			"summary":   map[string]int{"toUpload": len(uploads), "toUpdate": 0, "deleted": 1, "unchanged": 0},
 		}
 		writeJSON(w, 200, resp)
@@ -448,7 +460,7 @@ func setupFakeAPI(t *testing.T, loggedIn bool, existing ...string) *fakeAPI {
 		omitFromList:  map[string]bool{},
 		siteStatus:    map[string]int{},
 		claimTokens:   map[string]string{anonClaimToken: anonSiteID},
-		annotationsOn: map[string]bool{}, openAnnotations: map[string]int{},
+		annotationsOn: map[string]bool{}, openAnnotations: map[string]int{}, privacyMode: map[string]string{},
 		githubSynced: map[string]string{},
 	}
 	for _, name := range existing {

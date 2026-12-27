@@ -65,6 +65,37 @@ The `date` field sets the publication date for your page and is displayed in pag
 date: 2024-03-06 # YYYY-MM-DD format
 ```
 
+### Last updated
+
+Show "Updated November 30, 2026" in the page header, so readers know how fresh a page is.
+
+It is off by default. Turn it on for the whole site under **Settings → Content → Show Last Updated** in the dashboard, or in `config.json`:
+
+```json
+"showLastUpdated": true
+```
+
+Override the site-wide setting on a single page with `showLastUpdated: true` or `false` in frontmatter.
+
+The date is, in this order:
+
+1. The page's frontmatter `updated` (`lastUpdated`, `modified` and `lastmod` work too):
+
+   ```yaml
+   updated: 2026-11-30
+   ```
+
+2. Otherwise, the day Flowershow saw the page's content change, whether you publish from GitHub, the CLI, Obsidian or by drag and drop.
+
+Flowershow never guesses:
+
+- A page shows no date until it has changed since it was first published. Pages published before this feature show one after their next edit, or if you add `updated`.
+- Publishing or syncing an unchanged file does not move the date.
+- A computed date is hidden if it is not later than the page's `date`.
+- Any change to the file counts, including a frontmatter-only edit. So does switching between GitHub and the CLI if the two use different line endings.
+- A renamed or moved file is a new page, so it starts again without a date. So does a site replaced with `overwrite: true` through the REST API.
+- Computed dates are days in UTC.
+
 ### Reading time
 
 Show an estimated reading time (e.g. "8 min read") in the page header, next to the authors and date. It's calculated from the page's word count at 200 words per minute, rounded up.
@@ -188,5 +219,27 @@ After adding a featured image:
 1. Wait for your site to sync
 2. View your page to see the featured image
 3. Test how it looks when shared using social media preview tools or by sharing the page on a test account
+
+## If your frontmatter has a mistake
+
+Flowershow still publishes the page, but without its frontmatter: the title falls back to the first heading or the file name, and the description, image and other fields are missing.
+
+`fl` prints the error when you publish. In your site's dashboard, a warning next to **Published** links to **History**, where the error is shown under the file. The warning is about your latest publish only. If your site syncs from GitHub, it goes away with your next push even if the page isn't fixed yet; the error stays in **History** under the push that caused it.
+
+The most common cause is a colon followed by a space inside a value. This doesn't work:
+
+```yaml
+---
+description: Our position on AI: slow down
+---
+```
+
+Put the value in quotes:
+
+```yaml
+---
+description: "Our position on AI: slow down"
+---
+```
 
 [^1]: Custom social share images are only available on premium sites.

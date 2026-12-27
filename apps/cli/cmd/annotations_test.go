@@ -207,6 +207,7 @@ func withAnnotationsFlag(t *testing.T, value bool) {
 func TestPublish_AnnotationsFlagWorksOnUnchangedRepublish(t *testing.T) {
 	f := setupFakeAPI(t, true, "notes")
 	f.syncAllUnchanged = true
+	f.privacyMode["id-notes"] = "PUBLIC"
 	f.openAnnotations["id-notes"] = 3
 	dir := makeFolder(t, "whatever", "notes")
 	withAnnotationsFlag(t, true)
@@ -248,7 +249,7 @@ func TestPublish_WithoutFlagStillReportsStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(out, annotationsOnLine) || !strings.Contains(out, "1 open annotation → fl annotations pull") {
+	if !strings.Contains(out, "Annotations: ON") || !strings.Contains(out, "1 open annotation → fl annotations pull") {
 		t.Fatalf("publish should report annotation status\n%s", out)
 	}
 }
@@ -270,8 +271,38 @@ func TestSettings_ShowsAnnotations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(out, annotationsOnLine) || !strings.Contains(out, "1 open annotation → fl annotations pull") {
+	if !strings.Contains(out, "Annotations: ON") || !strings.Contains(out, "1 open annotation → fl annotations pull") {
 		t.Fatalf("settings output missing annotations lines\n%s", out)
+	}
+}
+
+func TestAnnotationsLine_SaysWhoCanAnnotate(t *testing.T) {
+	for mode, want := range map[string]string{
+		"PUBLIC":   "Annotations: ON — anyone with this link can annotate\n",
+		"PASSWORD": "Annotations: ON — anyone with this link and the password can annotate\n",
+		"MEMBERS":  "Annotations: ON — only invited people can annotate (commenters and above)\n",
+		"":         "Annotations: ON\n",
+		"NEWMODE":  "Annotations: ON\n",
+	} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			f := setupFakeAPI(t, true, "notes")
+			f.annotationsOn["id-notes"] = true
+			f.privacyMode["id-notes"] = mode
+			dir := makeFolder(t, "whatever", "notes")
+			published, err := captureOutput(t, func() error { return runPublish([]string{dir}, "", true, false, false) })
+			if err != nil {
+				t.Fatalf("publish: %v", err)
+			}
+			settings, err := captureOutput(t, func() error { return runSettings("notes") })
+			if err != nil {
+				t.Fatalf("settings: %v", err)
+			}
+			for name, out := range map[string]string{"publish": published, "settings": settings} {
+				if !strings.Contains(out, want) {
+					t.Errorf("%s should say %q\n%s", name, want, out)
+				}
+			}
+		})
 	}
 }
 

@@ -203,6 +203,24 @@
 }
 
 @layer components {
+  /* Captioned images: `> [!caption]` (lib/remark-image-caption.ts). Images
+     and caption are centred in the column: a figure shrunk to its images would
+     collapse for media with no width of its own, or before one has loaded */
+  .image-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+  .image-figure :where(img, video, iframe) {
+    display: inline-block;
+    max-width: 100%;
+    margin-block: 0;
+  }
+  .image-figure-caption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--color-foreground-500);
+  }
+
   /* Click-to-enlarge images (components/public/mdx/zoomable-image.tsx) */
   .image-lightbox-trigger {
     cursor: zoom-in;
@@ -3858,6 +3876,9 @@
     align-items: center;
     color: var(--color-foreground-300);
   }
+  .page-header-updated {
+    color: var(--color-foreground-300);
+  }
   .page-header-reading-time-icon {
     margin-right: 0.25rem;
     width: 1rem;
@@ -4532,7 +4553,14 @@
 
   /* search library injects inline styles — !important required to override them */
   .search-modal-highlight {
-    background-color: var(--color-accent-lighter) !important;
+    /* A tint: some themes' accent is as dark or as light as their text. */
+    background-color: color-mix(
+      in oklab,
+      var(--color-accent-lighter) 40%,
+      var(--color-background)
+    ) !important;
+    /* It's a <mark>, which browsers make black, also on a dark background. */
+    color: var(--color-foreground-900);
   }
 
   .search-modal-hit-link {
@@ -4821,7 +4849,8 @@
     content: "·";
     margin: 0 0.4em;
   }
-  :where(.post-byline) :is(.page-header-date, .page-header-reading-time) {
+  :where(.post-byline)
+    :is(.page-header-date, .page-header-updated, .page-header-reading-time) {
     display: inline;
     color: inherit;
   }

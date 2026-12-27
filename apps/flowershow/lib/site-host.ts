@@ -74,6 +74,19 @@ export function getSiteOwnOrigin(
 }
 
 /**
+ * The address REST clients are given for a site: the one that works now. A
+ * custom domain counts once it is live, not as soon as it is saved.
+ */
+export function siteApiUrl(
+  site: SiteHostFields & { customDomainLiveAt: Date | null },
+): string {
+  const host =
+    (site.customDomainLiveAt && usableCustomDomain(site)) ||
+    `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
+  return `https://${host}`;
+}
+
+/**
  * Response for a site resource requested on a host that isn't the site's own:
  * a 302 to `pathAndQuery` on the site's canonical own origin, or a 404 when
  * the site has no usable own host. The content itself is never served.

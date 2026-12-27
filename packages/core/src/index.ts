@@ -1,5 +1,5 @@
-export { isSkippedAgentPath } from './agent-paths';
 export { normalizeAuthors } from './authors';
+export { isPathVisible } from './content-filter';
 export type { ContentType } from './content-type';
 export { CONTENT_TYPE_EXTENSIONS, getContentType } from './content-type';
 export {
@@ -19,6 +19,7 @@ export {
   pageSlugFromPath,
   parseDerivedUrlPath,
 } from './convertible';
+export { SKIPPED_BY_DEFAULT, skippedByDefault } from './default-skips';
 export { extractDescription, markdownToPlainText } from './description';
 export { isDraft } from './draft';
 export {
@@ -29,8 +30,8 @@ export {
 export type { LinkMatchFormat } from './match-link-target';
 export { matchLinkTarget } from './match-link-target';
 export {
-  isSiteChromeFile,
   isNotFoundPageFile,
+  isSiteChromeFile,
   NOT_FOUND_PAGE_FILES,
   SITE_CHROME_FILES,
   SITE_FOOTER_PATH,

@@ -166,6 +166,8 @@ export type PresignedUrl = z.infer<typeof PresignedUrlSchema>;
 export const PublishFilesResponseSchema = z.object({
   files: z.array(PresignedUrlSchema),
   publishId: z.string().optional(),
+  /** Files left out by the site's Content Include / Content Exclude settings. */
+  excluded: z.array(z.string()).optional(),
 });
 export type PublishFilesResponse = z.infer<typeof PublishFilesResponseSchema>;
 
@@ -173,6 +175,11 @@ export type PublishFilesResponse = z.infer<typeof PublishFilesResponseSchema>;
 // PublishFileStatus / StatusResponse / PublicStatusResponse
 // GET /api/sites/id/:siteId/status
 // ---------------------------------------------------------------------------
+export const SiteStatusQuerySchema = z.object({
+  publishId: z.string().min(1).optional(),
+});
+export type SiteStatusQuery = z.infer<typeof SiteStatusQuerySchema>;
+
 export const PublishFileStatusSchema = z.object({
   id: z.string(),
   path: z.string(),
@@ -357,6 +364,8 @@ export const SyncResponseSchema = z.object({
   /** Paths that should have been deleted but whose deletion failed (retry). */
   deleteFailed: z.array(z.string()).optional(),
   unchanged: z.array(z.string()),
+  /** Files left out by the site's Content Include / Content Exclude settings. */
+  excluded: z.array(z.string()).optional(),
   summary: z.object({
     toUpload: z.number(),
     toUpdate: z.number(),
@@ -398,7 +407,8 @@ export type AnonPublishFile = z.infer<typeof AnonPublishFileSchema>;
 
 export const AnonPublishRequestSchema = z.object({
   files: z.array(AnonPublishFileSchema).min(1).max(5),
-  anonymousUserId: z.string().uuid(),
+  /** @deprecated Ignored: the server assigns the browser ID. */
+  anonymousUserId: z.string().optional(),
 });
 export type AnonPublishRequest = z.infer<typeof AnonPublishRequestSchema>;
 
@@ -431,6 +441,9 @@ export const AnonPublishResponseSchema = z.object({
       'URL of the published site, or of the PDF page when a PDF is the only page.',
     ),
   ownershipToken: z.string(),
+  anonymousUserId: z
+    .string()
+    .describe('ID of the browser that the ownership token is for.'),
 });
 export type AnonPublishResponse = z.infer<typeof AnonPublishResponseSchema>;
 
@@ -615,6 +628,205 @@ export const DomainVerificationSchema = z.object({
     .optional(),
 });
 export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
+
+// ---------------------------------------------------------------------------
+// Billing
+// POST /api/billing/checkout
+// ---------------------------------------------------------------------------
+export const CreateCheckoutRequestSchema = z
+  .object({
+    plan: z
+      .enum(['premium', 'unlimited', 'ultra'])
+      .describe(
+        '`premium` covers one site (`siteId`); `unlimited` and `ultra` cover every site in the account',
+      ),
+    interval: z.enum(['month', 'year']),
+    siteId: z.string().min(1).optional().describe('Required for `premium`'),
+  })
+  .refine((v) => (v.plan === 'premium') === (v.siteId !== undefined), {
+    message: 'siteId is required for premium, and only for premium',
+    path: ['siteId'],
+  });
+export type CreateCheckoutRequest = z.infer<typeof CreateCheckoutRequestSchema>;
+
+export const CreateCheckoutResponseSchema = z.object({
+  plan: z.enum(['premium', 'unlimited', 'ultra']),
+  interval: z.enum(['month', 'year']),
+  siteId: z.string().nullable(),
+  /** True when the site or account already has this. Then there is no link. */
+  alreadyPremium: z.boolean(),
+  /** Stripe's page, where a person sees the price and confirms the payment. */
+  checkoutUrl: z.string().nullable(),
+  /** List price per interval, before tax. Stripe's page may show it in the buyer's own currency. Null if it couldn't be read. */
+  amount: z.number().nullable(),
+  currency: z.string().nullable(),
+  /** When the link stops working. */
+  expiresAt: z.string().nullable(),
+  /** When a plan that is already on ends, if it was cancelled. */
+  endsAt: z.string().nullable(),
+});
+export type CreateCheckoutResponse = z.infer<
+  typeof CreateCheckoutResponseSchema
+>;
+
+/** Body of the 409 when a subscription exists that has to be changed or fixed in Billing. */
+export const ManageBillingErrorSchema = ErrorSchema.extend({
+  error: z.literal('subscription_exists'),
+  message: z.string(),
+  billingUrl: z.string(),
+});
+export type ManageBillingError = z.infer<typeof ManageBillingErrorSchema>;
+
+// ---------------------------------------------------------------------------
+// Sites from GitHub repositories
+// POST /api/sites/github
+// GET /api/user/github-installations
+// ---------------------------------------------------------------------------
+export const CreateSiteFromGitHubRequestSchema = z.object({
+  repository: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe('`owner/repo`, as on GitHub'),
+  branch: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe("Branch to publish. Defaults to the repository's default branch"),
+  rootDir: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe(
+      'Folder to publish, e.g. `docs`. Defaults to the whole repository',
+    ),
+  name: z
+    .string()
+    .optional()
+    .describe('Site name. Defaults to the repository name'),
+  publishPrivate: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set to true to confirm that the files of a private repository may go on a public site',
+    ),
+});
+export type CreateSiteFromGitHubRequest = z.infer<
+  typeof CreateSiteFromGitHubRequestSchema
+>;
+
+export const CreateSiteFromGitHubResponseSchema = z.object({
+  site: z.object({
+    id: z.string(),
+    projectName: z.string(),
+    url: z.string(),
+    plan: z.enum(['FREE', 'PREMIUM']),
+    repository: z.string(),
+    branch: z.string(),
+    rootDir: z.string().nullable(),
+  }),
+  /** False when the site already existed with these settings; it is syncing again. */
+  created: z.boolean(),
+});
+export type CreateSiteFromGitHubResponse = z.infer<
+  typeof CreateSiteFromGitHubResponseSchema
+>;
+
+/** Body of the 409 returned when the GitHub App can't read the repository for this account. */
+export const GitHubAccessErrorSchema = ErrorSchema.extend({
+  error: z.enum(['github_app_not_installed', 'github_repo_not_granted']),
+  message: z.string(),
+  /** The page where a person installs the app or grants it the repository. */
+  installUrl: z.string(),
+});
+export type GitHubAccessError = z.infer<typeof GitHubAccessErrorSchema>;
+
+export const ListGitHubInstallationsResponseSchema = z.object({
+  installations: z.array(
+    z.object({
+      /** GitHub user or organization the app is installed on. */
+      account: z.string(),
+      accountType: z.string(),
+      suspended: z.boolean(),
+      repositories: z.array(
+        z.object({ fullName: z.string(), isPrivate: z.boolean() }),
+      ),
+    }),
+  ),
+  /** The page where a person installs the app, or grants it more repositories. */
+  installUrl: z.string(),
+});
+export type ListGitHubInstallationsResponse = z.infer<
+  typeof ListGitHubInstallationsResponseSchema
+>;
+
+// ---------------------------------------------------------------------------
+// Site custom domain
+// GET, PUT, DELETE /api/sites/id/:siteId/domain
+// ---------------------------------------------------------------------------
+export const SetSiteDomainRequestSchema = z.object({
+  domain: z
+    .string()
+    .trim()
+    .min(1)
+    .max(253)
+    .describe('A domain you own, without https://, e.g. `docs.example.com`'),
+});
+export type SetSiteDomainRequest = z.infer<typeof SetSiteDomainRequestSchema>;
+
+export const SITE_DOMAIN_STATUSES = [
+  'none',
+  'pending_verification',
+  'pending_dns',
+  'active',
+  'error',
+] as const;
+
+export const SiteDomainRecordSchema = z.object({
+  type: z.enum(['A', 'CNAME', 'TXT']),
+  /** Name to type at a DNS provider, relative to the registered domain; "@" for the domain itself. */
+  name: z.string(),
+  /** The same name in full, e.g. "docs.example.com". */
+  host: z.string(),
+  value: z.string(),
+  /** `ownership` proves the domain is yours; `routing` points it at Flowershow. */
+  purpose: z.enum(['ownership', 'routing']),
+  /** `false` for the optional record that makes the www (or bare) twin redirect. */
+  required: z.boolean(),
+});
+export type SiteDomainRecord = z.infer<typeof SiteDomainRecordSchema>;
+
+export const SiteDomainSchema = z.object({
+  siteId: z.string(),
+  /** The site's custom domain, or null when it has none. */
+  domain: z.string().nullable(),
+  status: z.enum(SITE_DOMAIN_STATUSES),
+  /** What the status means and what to do next. */
+  message: z.string(),
+  /** Ownership is proven (or no proof was asked for). */
+  verified: z.boolean(),
+  /** DNS points straight at Flowershow. Stays false behind a proxy such as Cloudflare. */
+  dnsConfigured: z.boolean(),
+  /** A visit has reached the site through the domain since it was last saved. */
+  live: z.boolean(),
+  /** The site's address now. */
+  url: z.string(),
+  records: z.array(SiteDomainRecordSchema),
+});
+export type SiteDomain = z.infer<typeof SiteDomainSchema>;
+
+/** Body of the 403 `premium_required` returned when the site's plan has no custom domain. */
+export const UpgradeRequiredErrorSchema = ErrorSchema.extend({
+  error: z.literal('premium_required'),
+  message: z.string(),
+  /** Where the owner can upgrade. */
+  upgradeUrl: z.string(),
+});
+export type UpgradeRequiredError = z.infer<typeof UpgradeRequiredErrorSchema>;
 
 // ---------------------------------------------------------------------------
 // StripeWebhookReceivedResponse
@@ -831,6 +1043,8 @@ export const AnnotationSettingsSchema = z.object({
   annotationsEnabled: z.boolean(),
   /** Number of open (unresolved) annotations on the site. */
   openAnnotations: z.number(),
+  /** Who can open the site. On a MEMBERS site only commenters and above can annotate. */
+  privacyMode: z.enum(['PUBLIC', 'PASSWORD', 'MEMBERS']),
 });
 export type AnnotationSettings = z.infer<typeof AnnotationSettingsSchema>;
 

@@ -19,7 +19,7 @@ export function registerGitHubAppRoutes(registry: OpenAPIRegistry) {
     operationId: 'githubAppInstall',
     summary: 'Start a GitHub App installation',
     description:
-      'Mints a signed, single-use state for the signed-in user, stores its nonce in a host-only cookie and redirects to the GitHub App installation page. Redirects to /login when signed out.',
+      'Mints a signed, single-use state for the signed-in user, stores its nonce in a host-only cookie and redirects to the GitHub App installation page. Redirects to /login, and back here after signing in, when signed out.',
     tags: ['GitHub App'],
     security: [{ sessionCookie: [] }],
     request: {

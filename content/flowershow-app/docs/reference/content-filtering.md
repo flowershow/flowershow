@@ -5,6 +5,16 @@ description: Control which files and directories get published
 
 Configure content filtering from the **Flowershow dashboard** under **Site Settings → Content**, or using `config.json` if you prefer to version-control your settings or manage them via an automated workflow.
 
+## When changes apply
+
+Include and exclude rules apply each time your site is published: on a GitHub sync, with `fl`, from the Obsidian plugin, from a chat or from the dashboard. Changing a rule doesn't change the site by itself. On the next GitHub sync or full publish of your folder, files that are already on the site but no longer allowed are removed from it. For a site that syncs from GitHub, that is your next push.
+
+Your own files are never touched: to bring a page back, change the rule and publish again.
+
+If `config.json` sets `contentInclude` or `contentExclude`, it replaces the dashboard's setting of the same name. When you publish a changed `config.json` directly (not through GitHub), its new rules take full effect from the publish after that; until then, new files that the dashboard's rules leave out are held back. If the dashboard's rules would leave out every file, nothing is published and you get a message instead.
+
+Rules are paths to files or folders. Wildcards such as `*.md` are not supported.
+
 ## Include paths
 
 Go to **Settings → Content → Content Include** and enter an array of paths to include in your published site:
@@ -68,22 +78,38 @@ Hidden pages are still synced, published, and accessible by URL — they just wo
 | **In search** | No | No |
 | **Can be linked to** | No | Yes |
 
-## AI agent files
+## Skipped files
 
-Folders and files that AI coding tools keep in a project, such as `.claude`, `.agents`, `.cursor`, `.codex` and `.mcp.json`, aren't published. They can hold private notes, chat logs and keys. `CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published as usual.
+GitHub sync and `fl` leave out files that are rarely meant for a site:
 
-To publish one on purpose, name it in `contentInclude` in `config.json`:
+- `.env`, `.env.*`, `*.log`
+- `node_modules`, `.cache`, `.next`, `.vercel`, `.turbo`, `.nyc_output`
+- Files of AI coding tools, which can hold private notes, chat logs and keys: `.claude`, `.agents`, `.cursor`, `.codex`, `.gemini`, `.windsurf`, `.mcp.json`, `.aider*` and similar. `CLAUDE.md`, `AGENTS.md` and a plain `skills` folder are published
+- `.git`, `.gitignore`, `.flowershow`, `.DS_Store`, `Thumbs.db`
 
-- **No include list yet** (in `config.json` or under **Settings → Content**): list `/` too, which means everything else. Without it, only the folder you name is published.
+`fl` also leaves out `dist`, `build` and `coverage`, which are usually build output. GitHub sync publishes them: they were committed on purpose, and can be real pages.
 
-  ```json
-  { "contentInclude": ["/", "/.claude/skills"] }
-  ```
+Uploading files in the dashboard doesn't skip any of these, so leave them out yourself.
 
-- **Already have a list in `config.json`:** only add the path, such as `"/.claude/skills"`. Don't add `/`, or the whole folder gets published.
-- **Have a list under Settings → Content:** copy that list into `config.json` first, then add the path. A list in `config.json` replaces the one in the settings.
+This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository. If the only pages left are skipped ones, GitHub sync stops and changes nothing.
 
-This works for GitHub sync and `fl`. Versions of `fl` up to 2.12.0 still publish agent files, so [update it](/docs/reference/cli). Files uploaded in the dashboard are always skipped.
+### Publish a skipped file
+
+Name the file or folder in `contentInclude` in `config.json`. If you don't have that file, create it at the top of your site's folder, then push (or run `fl` again). Use the file, not the dashboard: Content Include in the dashboard brings these back only for GitHub sync, not for `fl`.
+
+For example, to publish a script your pages load from `node_modules`:
+
+```json
+{ "contentInclude": ["/", "/node_modules/mermaid"] }
+```
+
+- `/` means everything else. Without it, only that folder is published.
+- If you already have a `contentInclude` list, add only `"/node_modules/mermaid"`.
+- Use the full path from the top of your site, such as `/docs/node_modules/mermaid`.
+
+Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
+
+`fl` also follows your `.gitignore`: it leaves out what is listed there, even if `contentInclude` names it, and a line such as `!build/` brings a folder back. GitHub sync only looks at `contentInclude`. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
 
 ## Page-level control
 

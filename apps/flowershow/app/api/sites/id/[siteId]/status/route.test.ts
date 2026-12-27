@@ -39,10 +39,11 @@ const publishFileFindMany = prisma.publishFile.findMany as ReturnType<
   typeof vi.fn
 >;
 
-function makeReq(token?: string): NextRequest {
-  return new NextRequest('http://localhost/api/sites/id/site-1/status', {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+function makeReq(token?: string, query = ''): NextRequest {
+  return new NextRequest(
+    `http://localhost/api/sites/id/site-1/status${query}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
 }
 
 function makeParams() {
@@ -106,6 +107,26 @@ describe('GET /api/sites/id/:siteId/status — anonymous error branch', () => {
     expect(body.status).toBe('error');
     expect(body.errors).toEqual([{ path: 'b.md', error: 'Never received' }]);
   });
+
+  it('is still pending when only skipped files are recorded', async () => {
+    findUnique.mockResolvedValue({
+      id: 'site-1',
+      userId: 'owner-1',
+      privacyMode: 'PUBLIC',
+    });
+    publishFileFindMany.mockResolvedValue([
+      {
+        id: 'f1',
+        path: '.env',
+        status: 'canceled',
+        error: 'Skipped by default',
+      },
+    ]);
+
+    const body = await (await GET(makeReq(), makeParams())).json();
+
+    expect(body).toEqual({ status: 'pending' });
+  });
 });
 
 describe('GET /api/sites/id/:siteId/status — claim token', () => {
@@ -133,6 +154,21 @@ describe('GET /api/sites/id/:siteId/status — claim token', () => {
     expect(body.files).toEqual({ total: 1, pending: 0, success: 0, failed: 1 });
     expect(body.blobs).toHaveLength(1);
     expect(validateAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('reports the publish given in publishId (fl --anon)', async () => {
+    findUnique.mockResolvedValue(anonSite);
+
+    const res = await GET(
+      makeReq(generateSiteClaimToken('site-1', ANON_OWNER), '?publishId=pub-0'),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(200);
+    expect(publishFindFirst.mock.calls[0]![0].where).toEqual({
+      siteId: 'site-1',
+      id: 'pub-0',
+    });
   });
 
   it('returns 403 for a claim token issued for a different site', async () => {
@@ -170,6 +206,69 @@ describe('GET /api/sites/id/:siteId/status — claim token', () => {
     const body = await res.json();
     expect(body).not.toHaveProperty('siteId');
     expect(body.status).toBe('error');
+  });
+});
+
+describe('GET /api/sites/id/:siteId/status — publishId', () => {
+  const site = (privacyMode: string) => ({
+    id: 'site-1',
+    userId: 'owner-1',
+    plan: 'FREE',
+    members: [],
+    privacyMode,
+  });
+
+  it('reports the given publish, looked up within the site', async () => {
+    vi.mocked(validateAccessToken).mockResolvedValueOnce({ userId: 'owner-1' });
+    findUnique.mockResolvedValue(site('PUBLIC'));
+    publishFindFirst.mockResolvedValue({ id: 'pub-0', legacy: false });
+
+    const res = await GET(makeReq('t', '?publishId=pub-0'), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(publishFindFirst.mock.calls[0]![0].where).toEqual({
+      siteId: 'site-1',
+      id: 'pub-0',
+    });
+    expect(publishFileFindMany.mock.calls[0]![0].where).toEqual({
+      publishId: 'pub-0',
+    });
+  });
+
+  it('is a 404 when the site has no such publish', async () => {
+    vi.mocked(validateAccessToken).mockResolvedValueOnce({ userId: 'owner-1' });
+    findUnique.mockResolvedValue(site('PUBLIC'));
+    publishFindFirst.mockResolvedValue(null);
+
+    const res = await GET(makeReq('t', '?publishId=other-site'), makeParams());
+
+    expect(res.status).toBe(404);
+    expect(publishFileFindMany).not.toHaveBeenCalled();
+  });
+
+  it('reports the newest publish without it', async () => {
+    findUnique.mockResolvedValue(site('PUBLIC'));
+    await GET(makeReq(), makeParams());
+    expect(publishFindFirst.mock.calls[0]![0]).toMatchObject({
+      where: { siteId: 'site-1' },
+      orderBy: { startedAt: 'desc' },
+    });
+    expect(publishFindFirst.mock.calls[0]![0].where).not.toHaveProperty('id');
+  });
+
+  it('refuses an empty id', async () => {
+    findUnique.mockResolvedValue(site('PUBLIC'));
+    const res = await GET(makeReq(undefined, '?publishId='), makeParams());
+    expect(res.status).toBe(400);
+  });
+
+  // The public answer has no list of files and counts cancelled ones as done:
+  // fl would take it for its own success when its login lapses mid-wait.
+  it('needs a valid login', async () => {
+    findUnique.mockResolvedValue(site('PUBLIC'));
+    const res = await GET(makeReq(undefined, '?publishId=pub-1'), makeParams());
+    expect(res.status).toBe(401);
+    expect(publishFindFirst).not.toHaveBeenCalled();
   });
 });
 

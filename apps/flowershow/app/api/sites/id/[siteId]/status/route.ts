@@ -1,10 +1,12 @@
 import { isRestricted } from '@/lib/privacy-mode';
 import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
-import type {
-  PublishFileStatus,
-  PublicStatusResponse,
-  StatusResponse,
+import {
+  type PublishFileStatus,
+  type PublicStatusResponse,
+  SiteStatusQuerySchema,
+  type StatusResponse,
 } from '@flowershow/api-contract';
+import { SKIPPED_BY_DEFAULT } from '@flowershow/core';
 import { NextRequest, NextResponse } from 'next/server';
 import { CLAIM_TOKEN_PREFIX } from '@/lib/anonymous-user';
 import { checkCliVersion, validateAccessToken } from '@/lib/cli-auth';
@@ -14,9 +16,10 @@ import prisma from '@/server/db';
 
 /**
  * GET /api/sites/id/:siteId/status
- * Get processing status derived from the latest Publish record
+ * Get processing status of the publish given in `publishId`, or of the site's
+ * latest one
  *
- * @returns {ErrorResponse} - 401/403/404/410/500 error responses
+ * @returns {ErrorResponse} - 400/401/403/404/410/500 error responses
  * @returns {StatusResponse} - Detailed status when authenticated (owner token,
  *   or a site-scoped fs_claim_ token for an anonymous site)
  * @returns {PublicStatusResponse} - Simple ready/not-ready for public polling
@@ -31,6 +34,16 @@ export async function GET(
     if (versionError) return versionError;
 
     const { siteId } = await props.params;
+    const query = SiteStatusQuerySchema.safeParse(
+      Object.fromEntries(request.nextUrl.searchParams),
+    );
+    if (!query.success) {
+      return NextResponse.json(
+        { error: 'bad_request', error_description: query.error.message },
+        { status: 400 },
+      );
+    }
+    const { publishId } = query.data;
 
     let isAuthenticated: boolean;
     let sitePrivacyMode: string | undefined;
@@ -75,9 +88,17 @@ export async function GET(
       sitePrivacyMode = site?.privacyMode;
     }
 
-    // Get latest publish for this site
-    const latestPublish = await prisma.publish.findFirst({
-      where: { siteId },
+    // The public answer can't confirm one publish: it doesn't list its files
+    if (publishId && !isAuthenticated) {
+      return NextResponse.json(
+        { error: 'unauthorized', message: 'Not authenticated' },
+        { status: 401 },
+      );
+    }
+
+    // The given publish, only if it is this site's, or the latest one
+    const publish = await prisma.publish.findFirst({
+      where: { siteId, ...(publishId && { id: publishId }) },
       orderBy: { startedAt: 'desc' },
       select: { id: true, legacy: true },
     });
@@ -98,18 +119,27 @@ export async function GET(
       } satisfies PublicStatusResponse);
     };
 
-    if (!latestPublish) {
+    if (!publish) {
+      if (publishId) {
+        return NextResponse.json(
+          { error: 'not_found', message: 'Publish not found' },
+          { status: 404 },
+        );
+      }
       return emptyResponse(isAuthenticated);
     }
 
-    const publishFiles = await prisma.publishFile.findMany({
-      where: { publishId: latestPublish.id },
+    const rows = await prisma.publishFile.findMany({
+      where: { publishId: publish.id },
       select: { id: true, path: true, status: true, error: true },
       orderBy: { path: 'asc' },
     });
+    // Skipped files are only a note for the history. They are written first, so
+    // counting them would report a sync complete before its uploads are listed.
+    const publishFiles = rows.filter((f) => f.error !== SKIPPED_BY_DEFAULT);
 
     if (publishFiles.length === 0) {
-      if (latestPublish.legacy) {
+      if (publish.legacy) {
         if (isAuthenticated) {
           return NextResponse.json({
             siteId,

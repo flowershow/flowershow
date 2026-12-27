@@ -12,7 +12,7 @@ Your site has a new **Access** tab. It shows the people you've invited and, belo
 
 - **One tab for access.** **Access** replaces the **Members** tab, and **Who can read** moves there from **Settings** as **Everyone else**: **Can read**, **Can read with a password** or **Can't read**. Your current settings haven't changed.
 - **A clearer sign-in page.** Visitors to a password-protected site see two separate ways in: **I have the password** and **I've been invited**. Invited people who are new to Flowershow can sign up from there.
-- **Readers are treated as readers.** The page where invited people sign in names your site. If they're new to Flowershow, they no longer get our "publish your first site" email or join our mailing list. That waits until they make a site of their own.
+- **Readers are treated as readers.** The page where invited people sign in names your site. If they're new to Flowershow, they no longer get our "publish your first site" email or join our mailing list. That waits until they make a site of their own, which they can do from their dashboard with the same account.
 - **Warnings before surprises.** Flowershow tells you when closing a site cuts off people using the password, and when someone you remove could still get in with it.
 
 **Fixes**

@@ -34,6 +34,7 @@ async function ownedSite(
         select: {
           id: true,
           configJson: true,
+          privacyMode: true,
           isTemporary: true,
           anonymousOwnerId: true,
           ...siteAuthzSelect(uid),
@@ -50,9 +51,10 @@ async function ownedSite(
 export async function GET(request: NextRequest, props: Props) {
   const { site, response } = await ownedSite(request, props, 'publish');
   if (!site) return response;
-  return NextResponse.json(
-    (await annotationSettingsFor(prisma, site)) satisfies AnnotationSettings,
-  );
+  return NextResponse.json({
+    ...(await annotationSettingsFor(prisma, site)),
+    privacyMode: site.privacyMode,
+  } satisfies AnnotationSettings);
 }
 
 /** PATCH /api/sites/id/:siteId/annotations/settings { annotations } */
@@ -87,5 +89,8 @@ export async function PATCH(request: NextRequest, props: Props) {
     { id: site.id, configJson },
     { fresh: true },
   );
-  return NextResponse.json(settings satisfies AnnotationSettings);
+  return NextResponse.json({
+    ...settings,
+    privacyMode: site.privacyMode,
+  } satisfies AnnotationSettings);
 }

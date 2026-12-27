@@ -10,7 +10,10 @@ vi.mock('@/lib/site-viewer', () => ({ getSiteViewer: vi.fn() }));
 vi.mock('@/server/db', () => ({
   default: {
     site: { findFirst: vi.fn() },
-    blob: { findUnique: vi.fn().mockResolvedValue(null) },
+    blob: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
   },
 }));
 
@@ -42,6 +45,7 @@ import {
   generatePresignedGetUrl,
 } from '@/lib/content-store';
 import { customCssVersion } from '@/lib/custom-css';
+import { RENDER_PAGE_HEADER } from '@/lib/page-like-file';
 import { hasSiteAccess } from '@/lib/site-access';
 import {
   refusedOnMembers,
@@ -1066,5 +1070,128 @@ describe('GET /api/raw — derived (converted document) assets', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('cache-control')).not.toMatch(/immutable/);
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
+  });
+});
+
+describe('GET /api/raw — a page whose address ends like a file', () => {
+  const findPage = prisma.blob.findFirst as ReturnType<typeof vi.fn>;
+  const publicSite = { ...passwordSite, privacyMode: 'PUBLIC' };
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    findBlob.mockReset().mockResolvedValue(null);
+    findPage.mockReset().mockResolvedValue({ id: 'page-1' });
+    vi.mocked(fetchFile).mockResolvedValue(null);
+    findFirst.mockResolvedValue(publicSite);
+    fetchMock.mockReset().mockImplementation(
+      async () =>
+        new Response('<h1>Node</h1>', {
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'content-encoding': 'gzip',
+            'x-robots-tag': 'noindex',
+            'x-middleware-rewrite': 'http://site/site/victim/notes/Node.js',
+          },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return () => {
+      vi.unstubAllGlobals();
+      findPage.mockReset().mockResolvedValue(null);
+    };
+  });
+
+  it('serves the page, asked from the site itself as this reader', async () => {
+    const res = await GET(
+      makeReq('Node.js?a=1', SITE_HOST, {
+        cookie: 'c=1',
+        authorization: 'secret',
+      }),
+      makeParams('Node.js'),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('<h1>Node</h1>');
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(res.headers.get('content-encoding')).toBeNull();
+    // Next answers 500 when a route returns this one
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`http://${SITE_HOST}/Node.js?a=1`);
+    expect(init.redirect).toBe('manual');
+    expect(init.headers.get(RENDER_PAGE_HEADER)).toBe('1');
+    expect(init.headers.get('cookie')).toBe('c=1');
+    expect(init.headers.get('authorization')).toBeNull();
+  });
+
+  it('looks the page up by its address as stored', async () => {
+    await GET(makeReq('a'), makeParams('notes/café list.txt'));
+    const slug = '/notes/caf%C3%A9+list.txt';
+    expect(findPage.mock.calls[0]![0].where).toEqual({
+      siteId: 'site-1',
+      OR: [{ permalink: slug }, { appPath: slug }],
+    });
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `http://${SITE_HOST}/notes/caf%C3%A9%20list.txt`,
+    );
+  });
+
+  it('serves a page named like an .html file', async () => {
+    const res = await GET(makeReq('guide.html'), makeParams('guide.html'));
+    expect(await res.text()).toBe('<h1>Node</h1>');
+  });
+
+  it('a file with that name wins, without looking for a page', async () => {
+    findBlob.mockResolvedValue({ sha: 'abc' });
+    const res = await GET(makeReq('Node.js'), makeParams('Node.js'));
+    expect(res.status).toBe(302);
+    expect(findPage).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not render the page for a prefetch or in-app navigation', async () => {
+    // Next can't use HTML there: a click then loads the page in full
+    const res = await GET(
+      makeReq('Node.js', SITE_HOST, { rsc: '1' }),
+      makeParams('Node.js'),
+    );
+    expect(res.status).toBe(302);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a missing file with no such page keeps the storage redirect', async () => {
+    findPage.mockResolvedValue(null);
+    const res = await GET(makeReq('gone.js'), makeParams('gone.js'));
+    expect(res.status).toBe(302);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on a host that is not the site own', async () => {
+    const res = await GET(
+      makeReq('Node.js', 'evil.example'),
+      makeParams('Node.js'),
+    );
+    expect(res.status).toBe(302);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the old answer when the site cannot be reached', async () => {
+    fetchMock.mockRejectedValue(new Error('down'));
+    const res = await GET(makeReq('Node.js'), makeParams('Node.js'));
+    expect(res.status).toBe(302);
+  });
+
+  it('on a restricted site, only after the access check', async () => {
+    findFirst.mockResolvedValue(passwordSite);
+    fetchStreamMock.mockResolvedValue(null);
+
+    const refused = await GET(makeReq('Node.js'), makeParams('Node.js'));
+    expect(refused.status).toBe(401);
+    expect(findPage).not.toHaveBeenCalled();
+
+    vi.mocked(hasSiteAccess).mockResolvedValueOnce(true);
+    const res = await GET(makeReq('Node.js'), makeParams('Node.js'));
+    expect(await res.text()).toBe('<h1>Node</h1>');
   });
 });
