@@ -263,6 +263,12 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		sp.Fail("Validation failed")
 		return fail(err.Error())
 	}
+	if isFolderMode {
+		if err := files.CheckFolder(folderPath, discovered); err != nil {
+			sp.Fail("Validation failed")
+			return fail(err.Error())
+		}
+	}
 	sp.Succeed(fmt.Sprintf("Found %d file(s)", len(discovered)))
 
 	if anon {
@@ -919,11 +925,12 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		return ui.SyncResult{}, failWith(err)
 	}
 	sp.Stop()
+	printExcluded(syncPlan)
 
 	// Nothing to do
 	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 && len(syncPlan.DeleteFailed) == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
-		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
+		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), syncPlan.Summary.Unchanged)
 		fmt.Printf("%s Site: %s\n", ui.Gray(""), ui.Cyan(site.URL))
 		return ui.SyncResult{}, nil
 	}

@@ -663,7 +663,7 @@ describe('siteNameFor', () => {
 });
 
 describe('publish (partial updates)', () => {
-  const withDeleted = (deleted: string[]) =>
+  const withDeleted = (deleted: string[], excluded?: string[]) =>
     makeDeps({
       sync: vi.fn().mockImplementation(async (_siteId, files) => ({
         toUpload: files.map((f: { path: string }) => ({
@@ -673,6 +673,7 @@ describe('publish (partial updates)', () => {
         })),
         toUpdate: [],
         deleted,
+        excluded,
         unchanged: [],
         summary: {
           toUpload: files.length,
@@ -821,7 +822,17 @@ describe('publish (partial updates)', () => {
         { userId: 'u1' },
         REPLACE,
       );
-      expect(res.message).toMatch(/removed 2 file\(s\) that were not sent/);
+      expect(res.message).toMatch(/removed 2 file\(s\)/);
+    });
+
+    it('says which files the site settings leave out', async () => {
+      deps = withDeleted([], ['drafts/a.md']);
+      const res = await publish(
+        { files: [page], siteId: 'site-u' },
+        USER,
+        deps,
+      );
+      expect(res.message).toMatch(/Not published, .*settings.*drafts\/a\.md/);
     });
 
     it('refuses when the confirmed count no longer matches', async () => {

@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'apps/cli/**'
+      - 'packages/core/src/default-skips.*'
       - '.github/workflows/cli-test.yml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/cli/**'
+      - 'packages/core/src/default-skips.*'
       - '.github/workflows/cli-test.yml'
 
 jobs:

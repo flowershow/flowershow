@@ -22,13 +22,18 @@ vi.mock('@/server/db', () => ({
     site: { findUnique: vi.fn() },
     blob: { findMany: vi.fn() },
     publish: { create: vi.fn() },
-    publishFile: { updateMany: vi.fn(), create: vi.fn() },
+    publishFile: {
+      updateMany: vi.fn(),
+      create: vi.fn(),
+      findFirst: vi.fn(),
+    },
   },
 }));
 
 vi.mock('@/lib/content-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/content-store')>()),
   deleteFile: vi.fn().mockResolvedValue(undefined),
+  fetchFile: vi.fn().mockResolvedValue(null),
   generatePresignedUploadUrl: vi
     .fn()
     .mockResolvedValue('https://s3.example.com/presigned'),
@@ -57,13 +62,13 @@ vi.mock('@/lib/otel-logger', () => ({
   SeverityNumber: { ERROR: 17 },
 }));
 
-import { DELETE, POST } from './route';
-import { validateAccessToken } from '@/lib/cli-auth';
 import { getServerSession } from 'next-auth';
-import { deleteFile } from '@/lib/content-store';
+import { validateAccessToken } from '@/lib/cli-auth';
 import { startPublishFinalizerWorkflow } from '@/lib/cloudflare-worker';
+import { deleteFile } from '@/lib/content-store';
 import { getSiteStorageBytes } from '@/lib/storage-limits';
 import prisma from '@/server/db';
+import { DELETE, POST } from './route';
 
 const SITE_ID = 'site-1';
 const USER_ID = 'user-1';
@@ -131,6 +136,39 @@ describe('POST /api/sites/id/[siteId]/files', () => {
     } as any);
     vi.mocked(prisma.publishFile.create).mockResolvedValue({} as any);
     vi.mocked(validateAccessToken).mockResolvedValue({ userId: USER_ID });
+  });
+
+  describe('Content Include / Content Exclude settings', () => {
+    const draft = { path: 'drafts/a.md', size: 1, sha: 'x' };
+    beforeEach(() => {
+      vi.mocked(prisma.site.findUnique).mockResolvedValue({
+        ...ownedSite,
+        configJson: { contentExclude: ['drafts'] },
+      } as any);
+      vi.mocked(prisma.publishFile.findFirst).mockResolvedValue(null);
+    });
+
+    it('gives no upload URL for an excluded file, and lists it', async () => {
+      const res = await POST(
+        makePostRequest({ files: [aFile, draft] }),
+        makeParams(SITE_ID),
+      );
+      const body = await res.json();
+      expect(body.files.map((f: { path: string }) => f.path)).toEqual([
+        aFile.path,
+      ]);
+      expect(body.excluded).toEqual(['drafts/a.md']);
+    });
+
+    it('returns 400 when every file sent is excluded', async () => {
+      const res = await POST(
+        makePostRequest({ files: [draft] }),
+        makeParams(SITE_ID),
+      );
+      expect(res.status).toBe(400);
+      expect((await res.json()).message).toMatch(/leave out every file/);
+      expect(prisma.publish.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('authentication', () => {

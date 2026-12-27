@@ -360,8 +360,11 @@ The CLI automatically ignores common non-content files and directories:
 - `.next/`, `.vercel/`, `.turbo/`
 - `coverage/`, `.nyc_output/`
 - `.gitignore`, `.flowershow`
+- Files of AI coding tools: `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar
 
 If a `.gitignore` file is present in the published folder, the Flowershow CLI will also ignore files matched by it.
+
+`fl` says what it skipped because of the list above. To publish one of those files, [name it in `contentInclude`](https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file) in `config.json`.
 
 **Symlinks** are followed: a symlink to a folder publishes that folder's files at the link's path, and a symlink to a file publishes the file. A folder is published once, under the first path that reaches it, so a link that loops back or duplicates another folder, or one that points to something missing, is skipped with a warning. Remember that a link can point outside the folder you are publishing, and those files are published too.
 

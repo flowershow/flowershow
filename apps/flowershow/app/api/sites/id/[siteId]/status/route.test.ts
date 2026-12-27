@@ -107,6 +107,26 @@ describe('GET /api/sites/id/:siteId/status — anonymous error branch', () => {
     expect(body.status).toBe('error');
     expect(body.errors).toEqual([{ path: 'b.md', error: 'Never received' }]);
   });
+
+  it('is still pending when only skipped files are recorded', async () => {
+    findUnique.mockResolvedValue({
+      id: 'site-1',
+      userId: 'owner-1',
+      privacyMode: 'PUBLIC',
+    });
+    publishFileFindMany.mockResolvedValue([
+      {
+        id: 'f1',
+        path: '.env',
+        status: 'canceled',
+        error: 'Skipped by default',
+      },
+    ]);
+
+    const body = await (await GET(makeReq(), makeParams())).json();
+
+    expect(body).toEqual({ status: 'pending' });
+  });
 });
 
 describe('GET /api/sites/id/:siteId/status — claim token', () => {
