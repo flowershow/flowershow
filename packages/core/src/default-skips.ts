@@ -62,23 +62,22 @@ const RULES = DEFAULT_SKIPS.map((pattern) => ({
 /**
  * What the default list skips `path` (relative to the site root) for: the file
  * itself, or the folder it is in (`docs/node_modules/`). Null when it is published.
- * A `contentInclude` entry brings files back only when it names something on
- * the list: `/node_modules/a` does, `/` doesn't.
+ * A `contentInclude` entry brings back what it names, but the list still applies
+ * to everything below it: `/.claude/skills` doesn't publish `.claude/skills/.env`.
  */
 export function skippedByDefault(
   path: string,
   includes: string[] = [],
 ): string | null {
-  const skipped = firstMatch(path);
-  if (skipped === null) return null;
-  const broughtBack = includes.some((entry) => {
-    const rule = entry.replace(/^\/|\/$/g, '');
-    return (
-      firstMatch(`${rule}/`) !== null &&
-      (path === rule || path.startsWith(`${rule}/`))
-    );
-  });
-  return broughtBack ? null : skipped;
+  // The longest entry that holds `path` leaves the least below it.
+  const named = includes
+    .map((entry) => entry.replace(/^\/|\/$/g, ''))
+    .filter((rule) => rule && (path === rule || path.startsWith(`${rule}/`)))
+    .reduce((a, b) => (b.length > a.length ? b : a), '');
+  if (path === named) return null;
+  const prefix = named && `${named}/`;
+  const skipped = firstMatch(path.slice(prefix.length));
+  return skipped && prefix + skipped;
 }
 
 function firstMatch(path: string): string | null {

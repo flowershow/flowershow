@@ -698,6 +698,36 @@ describe('GitHubSyncWorkflow', () => {
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/logo.png']);
   });
 
+  it('keeps listed files inside a named folder off the site', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree(
+        [
+          'page.md',
+          '.claude/skills/a.md',
+          '.claude/skills/.env',
+          '.claude/skills/a/run.log',
+          'node_modules/mermaid/dist/mermaid.min.js',
+        ].map((path) => makeItem(path, path)),
+      ),
+      blobs: [{ path: '.claude/skills/.env', sha: 'old' }],
+      bucketKeys: ['site1/main/raw/.claude/skills/.env'],
+      fetchConfig: async () => ({
+        contentInclude: ['/', '/.claude/skills', '/node_modules/mermaid'],
+      }),
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.claude/skills/a.md',
+      'site1/main/raw/node_modules/mermaid/dist/mermaid.min.js',
+      'site1/main/raw/page.md',
+    ]);
+    const recorded = queries.find((q) => q.text.includes("'canceled'"));
+    expect(recorded.values).toContain(
+      '[".claude/skills/.env",".claude/skills/a/run.log"]',
+    );
+  });
+
   it('publishes agent files that Content Include in the settings names', async () => {
     const { run, bucket } = await runSync({
       tree: makeTree([

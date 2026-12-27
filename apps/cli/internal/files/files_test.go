@@ -1,6 +1,7 @@
 package files
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -263,5 +264,48 @@ func TestGitignoreBringsBackAnAgentFolder(t *testing.T) {
 	write(t, filepath.Join(dir, ".gitignore"), "!.claude/\n")
 	if got := discovered(t, dir); !reflect.DeepEqual(got, []string{".claude/skills/a.md"}) {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// The cases GitHub sync's list is tested with.
+func TestDefaultListSharedCases(t *testing.T) {
+	data, err := os.ReadFile("../../../../packages/core/src/default-skips.cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases [][]json.RawMessage
+	if err := json.Unmarshal(data, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases, %v", len(cases), err)
+	}
+	for _, c := range cases {
+		var path string
+		var want *string
+		ig := loadIgnore(t.TempDir())
+		for i, target := range []any{&path, &ig.includes, &want} {
+			if err := json.Unmarshal(c[i], target); err != nil {
+				t.Fatal(err)
+			}
+		}
+		skipped := ig.skips(path, false)
+		if skipped != (want != nil) || (skipped && !reflect.DeepEqual(ig.skipped, []string{*want})) {
+			t.Errorf("%s: got %v %v", c, skipped, ig.skipped)
+		}
+	}
+}
+
+func TestListedFilesInsideANamedFolderStayOut(t *testing.T) {
+	dir := t.TempDir()
+	for _, p := range []string{"index.md", ".claude/settings.json", ".claude/skills/a.md", ".claude/skills/.env", ".claude/skills/a/run.log", ".claude/skills/a/node_modules/b/x.md", "node_modules/mermaid/dist/mermaid.min.js", "node_modules/mermaid/node_modules/d3/x.js"} {
+		write(t, filepath.Join(dir, p), "x")
+	}
+	write(t, filepath.Join(dir, "config.json"), `{"contentInclude": ["/", "/.claude/skills", "/node_modules/mermaid"]}`)
+	want := []string{".claude/skills/a.md", "config.json", "index.md", "node_modules/mermaid/dist/mermaid.min.js"}
+	if got := discovered(t, dir); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	write(t, filepath.Join(dir, "config.json"), `{"contentInclude": ["/", "/.claude/skills/.env"]}`)
+	want = []string{".claude/skills/.env", "config.json", "index.md"}
+	if got := discovered(t, dir); !reflect.DeepEqual(got, want) {
+		t.Fatalf("named file: got %v want %v", got, want)
 	}
 }

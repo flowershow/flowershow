@@ -107,6 +107,7 @@ For example, to publish a script your pages load from `node_modules`:
 - If you already have a `contentInclude` list, add only `"/node_modules/mermaid"`.
 - If you use Content Include in the dashboard, copy that list into `config.json` instead of `/`. The file replaces the dashboard's list, so `/` would publish everything the list keeps off your site.
 - Use the full path from the top of your site, such as `/docs/node_modules/mermaid`.
+- Skipped files inside a folder you name stay out, unless you name them too: `/.claude/skills` doesn't publish `/.claude/skills/.env`.
 
 Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
 

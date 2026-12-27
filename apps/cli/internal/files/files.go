@@ -129,41 +129,57 @@ func (il *ignoreList) ignores(relPath string, isDir bool) bool {
 	return matched
 }
 
+// Folders on the default list that GitHub sync publishes.
+var buildOutput = []string{"dist", "build", "coverage"}
+
 // skips reports whether relPath is left out, and notes it when only the default
-// list is the reason.
+// list is the reason. A contentInclude entry brings back what it names, but the
+// list still applies to everything below it, as in GitHub sync.
 func (il *ignoreList) skips(relPath string, isDir bool) bool {
 	relPath = normalizePath(relPath)
-	// The first part of the path that is ignored. It can be a parent folder,
-	// opened because contentInclude names something inside it.
-	name := ""
-	parts := strings.Split(relPath, "/")
-	for i := range parts {
-		p, folder := strings.Join(parts[:i+1], "/"), i < len(parts)-1 || isDir
-		if il.ignores(p, folder) {
-			name = p
-			if folder {
-				name += "/"
-			}
-			break
-		}
-	}
-	if name == "" {
-		return false
-	}
 	n := len(defaultIgnorePatterns)
 	defaults, own := &ignoreList{patterns: il.patterns[:n]}, &ignoreList{patterns: il.patterns[n:]}
 	if own.ignores(relPath, isDir) {
 		return true
 	}
+	// How much of the path the longest entry names.
+	named := 0
 	for _, rule := range il.includes {
 		rule = strings.Trim(rule, "/")
-		// Like GitHub sync: "/build" brings the folder back, "/" doesn't.
-		if rule == "" || !defaults.ignores(rule, true) {
+		if rule == "" {
 			continue
 		}
-		if relPath == rule || strings.HasPrefix(relPath, rule+"/") || (isDir && strings.HasPrefix(rule, relPath+"/")) {
-			return false
+		if isDir && strings.HasPrefix(rule, relPath+"/") {
+			return false // on the way to what the entry names
 		}
+		if relPath == rule || strings.HasPrefix(relPath, rule+"/") {
+			named = max(named, strings.Count(rule, "/")+1)
+		}
+	}
+	parts := strings.Split(relPath, "/")
+	name, broughtBack := "", false
+	for i, part := range parts {
+		p, folder := strings.Join(parts[:i+1], "/"), i < len(parts)-1 || isDir
+		// The second check lets a line such as !build/ in .gitignore win.
+		if !defaults.ignores(part, folder) || !il.ignores(p, folder) {
+			continue
+		}
+		if i < named {
+			broughtBack = true
+			continue
+		}
+		// A package named in node_modules is of little use without its dist/.
+		if broughtBack && slices.Contains(buildOutput, part) {
+			continue
+		}
+		name = p
+		if folder {
+			name += "/"
+		}
+		break
+	}
+	if name == "" {
+		return false
 	}
 	switch filepath.Base(name) {
 	case ".git", ".gitignore", ".flowershow", ".DS_Store", "Thumbs.db":
