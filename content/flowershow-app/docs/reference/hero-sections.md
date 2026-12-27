@@ -19,6 +19,8 @@ The hero component can be configured using the following frontmatter fields:
 - `image`: displayed on the right side of the hero,
 - `cta`: up to 2 call-to-action buttons
 
+If your text opens with a level-1 heading that differs from the hero title, it shows under the hero. If it's the same, only the hero shows it. See [[page-title#Where the title shows|where the title shows]].
+
 Call-to-action buttons can be configured like this:
 
 ```yaml
