@@ -2,24 +2,41 @@
 
 ## 2.13.0
 
-- New `fl create --from-github owner/repo`: create a site that syncs from a GitHub repository, with `--branch`, `--root-dir` and `--name`. If the Flowershow GitHub App can't read the repository yet, the error gives the link a person has to open; then run the command again. Running it for an existing site starts a new sync.
-- New `fl domain set <domain>`, `fl domain status` and `fl domain remove`: manage a site's custom domain without the dashboard. `set` and `status` print the exact DNS records to add and whether the domain is working yet. The site must be on Premium, and only its owner can change the domain.
-- New `fl upgrade`: get a payment link for Premium (one site) or, with `--plan unlimited` or `--plan ultra`, for your whole account. It never charges: you confirm the payment on Stripe's page.
-- All of these take `--json`: one object on stdout with `ok`, and on failure `error` (the message), `code` (a stable code such as `premium_required` or `domain_in_use`) and any link a person has to open, such as `upgradeUrl` or `installUrl`.
-- `fl` no longer exits 0 while files are still being processed. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. A normal publish still finishes within seconds. Scripts with their own time limit: allow for the longer wait.
-- `fl` lists files the server couldn't delete and exits non-zero, instead of saying "Already in sync".
-- A `config.json` that can't be used (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths) stops the publish with a message and changes nothing on the site. Before, `fl` ignored it and published every file, including those it excludes. A folder without a `config.json` publishes as before.
-- `fl settings` shows a site that only invited people can open as private. Before, it said `public`.
-- `fl` and `fl settings` say who can annotate on a private site: people with the password, or invited commenters and above. Before, they said "anyone with this link" for every site.
-- `fl` reports the result of its own publish. Before, if another publish of the same site started while `fl` waited, it reported that one, so it could say everything was fine although one of your files had failed. Files that another publish overtook are listed, and `fl` exits non-zero.
-- `fl` says which files it skipped because of its default list (`.env`, `node_modules/`, `build/` and so on). To publish one, name it in `contentInclude` in `config.json`: `["/", "/build"]`. Listed files inside a folder you name, such as a `.env`, stay out unless you name them too.
-- The files of AI coding tools (`.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar) are on that list too. If your site already has some, the next publish removes them from the site, not from your folder. If your only pages are in them, `fl` stops and changes nothing.
-- `fl` lists the files that the site's Content Include and Content Exclude settings (in the dashboard) leave out.
+You, or an AI agent working for you, can now set up a whole site without opening the dashboard. `fl` is also more careful about what it publishes, and it tells you when something didn't work.
+
+**Check before your next publish: some files may leave or join your site**
+
+Your own files are never touched, only the copies on the site.
+
+- **Folders of AI coding tools are no longer published:** `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar. They can hold private notes, chat logs and keys. If your site already has some, your next publish removes them from it. If your only pages are in them, `fl` stops with an error and changes nothing. `CLAUDE.md`, `AGENTS.md` and a plain `skills/` folder are still published. To keep one, name it in `config.json`: `"contentInclude": ["/", "/.claude/skills"]`. If `config.json` already has a `contentInclude` list, just add the folder to it. If your list is in the dashboard, copy it into `config.json` and add the folder there; `"/"` would publish everything your list keeps off. If `fl` then says some files were left out, run it again.
+- **Files you name in `contentInclude` in `config.json` are now published even if `fl` normally skips them**, such as `/build`. Before, naming them had no effect. Skipped files inside a folder you name, such as `.env` or logs, stay out unless you name them too. So does anything listed in `.gitignore`.
+- **Content Include and Content Exclude in the dashboard now apply to `fl` too.** Pages they leave out are removed from the site when you next publish the folder, and `fl` lists them. If your `config.json` has the same setting, that one counts. This happens on our servers, so it applies to older versions of `fl` as well, but only this one tells you why.
+
+**Changed: check your scripts**
+
+- **`fl` now waits until your files are really published.** Most publishes still take seconds. If no file finishes for 4 minutes, `fl` stops waiting, lists the files that aren't confirmed and exits with an error. Before, it could report success too early. If your script has its own time limit, allow for a longer wait.
+- **Publish a site from one job at a time.** If two publishes of the same site overlap, the older one can now fail: `fl` lists the files it can't confirm and exits with an error. Before, it could show the other publish's result and hide a file of yours that failed.
+- **`fl` tells you when a file couldn't be deleted** from your site and exits with an error, instead of saying "Already in sync".
+- **A `config.json` that can't be read now stops the publish of a folder**, for example because of a missing comma, or a `contentInclude` that isn't a list. `fl` says what is wrong and changes nothing on your site. Before, it ignored the file and published everything, including files you had excluded.
+- **A folder called `create`, `domain` or `upgrade`** must now be published as `fl ./domain`, because these words are commands.
+
+**New**
+
+- **Create a site from a GitHub repository:** `fl create --from-github owner/repo`. The site then updates whenever you push. If Flowershow isn't allowed to read the repository yet, you get a link to allow it; then run the command again. Options: `--name`, `--branch` and `--root-dir`. For a private repository, add `--publish-private` to confirm that anyone may read the published files.
+- **Connect your own domain:** `fl domain set example.com` shows the exact DNS records to add, `fl domain status` tells you whether it works yet, and `fl domain remove` takes it off again. Setting another domain replaces the current one. The site must be on Premium, and only its owner can set or remove a domain.
+- **Get a payment link:** `fl upgrade` for Premium on one site, or `fl upgrade --plan unlimited` (or `ultra`) for all your sites. Add `--interval year` to pay yearly. The command never charges you: you see the price and confirm on Stripe's page.
+- **For scripts and AI agents:** these commands take `--json`. Errors come with a fixed code and, where a person has to do something, the link to open.
+
+**Better messages**
+
+- **`fl` says what it skipped**, such as `node_modules/` or `build/`, and links to how to publish it anyway.
+- **`fl settings` shows a site that only invited people can open as private.** Before, it said `public`, although the site was private all along.
+- **`fl` says who can really annotate** on a private site: people with the password, or people you invited as commenters or above. Before, it said "anyone with this link".
+- **A folder with only Word, PDF, CSV or TSV files no longer gets a warning** that the site will be empty.
 
 ## 2.12.0
 
 - Publishing to a site that syncs from GitHub is refused by the server, because the next push to the repository would overwrite it. `fl` prints the server's explanation (naming the repository) and how to go ahead: the new `--overwrite-github-sync` flag (on `fl` and `fl sync`) publishes anyway.
-- Word, PDF, CSV and TSV files count as site content: a folder with only a `.pdf`, `.docx`, `.csv` or `.tsv` no longer gets the "No markdown or html files found" warning. The warning now reads "No pages found (Markdown, HTML, Word, PDF or CSV)".
 - Publishing several files keeps their folders: `fl index.html css/style.css` now publishes `css/style.css` (relative to the files' common folder) instead of flattening it to `/style.css`, so relative links keep working.
 - Symlinks are now followed when publishing a folder: a symlink to a directory publishes that directory's files (instead of aborting with "is a directory"), and a symlink to a file publishes the file. Symlink loops and broken symlinks are skipped with a warning.
 
