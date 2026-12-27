@@ -31,7 +31,7 @@ describe('site claim tokens', () => {
   });
 
   it('rejects a browser ownership token (different type)', () => {
-    const ownership = generateOwnershipToken(ANON);
+    const ownership = generateOwnershipToken({ anonymousUserId: ANON });
     expect(
       verifySiteClaimToken(`${CLAIM_TOKEN_PREFIX}${ownership}`),
     ).toBeNull();
@@ -68,8 +68,10 @@ describe('site claim tokens', () => {
       'test-secret',
       { algorithm: 'HS512' },
     );
-    expect(verifyOwnershipToken(ownership512)).toBeNull();
-    expect(verifyOwnershipToken(generateOwnershipToken(ANON))).toBe(ANON);
+    expect(verifyOwnershipToken(ownership512)).toEqual([]);
+    expect(
+      verifyOwnershipToken(generateOwnershipToken({ anonymousUserId: ANON })),
+    ).toEqual([ANON]);
   });
 
   it('builds an https claim URL with the token in the fragment (never sent to servers)', () => {

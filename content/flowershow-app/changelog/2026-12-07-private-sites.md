@@ -18,3 +18,7 @@ You can now make a site private: only the people you invite can open it. Until n
 - **Shared with me.** Readers find the site in their dashboard with an **Open site** button.
 
 Private sites need Premium. If Premium lapses, only you can read the site until you renew.
+
+**Fixes**
+
+- Someone invited as an editor or admin who went straight to a private site, without clicking **Accept invite** in the email, was told their account had no access. Signing in on the site now offers **Accept and continue**.

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/anonymous-user', () => ({
   ANONYMOUS_USER_ID: 'anon-user',
-  verifyOwnershipToken: vi.fn(() => 'anon-owner'),
+  verifyOwnershipToken: vi.fn(() => ['anon-owner']),
   verifySiteClaimToken: vi.fn(),
 }));
 

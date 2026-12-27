@@ -1,11 +1,11 @@
 import { ExternalLinkIcon } from 'lucide-react';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Billing from '@/components/dashboard/billing';
 import Form from '@/components/dashboard/form';
 import DeleteSiteForm from '@/components/dashboard/form/delete-site-form';
 import GitHubConnectionForm from '@/components/dashboard/form/github-connection-form';
 import ImageUploadForm from '@/components/dashboard/form/image-upload-form';
-import ReadAccessForm from '@/components/dashboard/form/read-access-form';
 import RepoAccessLostForm from '@/components/dashboard/form/repo-access-lost-form';
 import JsonForm from '@/components/dashboard/json-form';
 import SettingsNav from '@/components/dashboard/settings-nav';
@@ -803,6 +803,25 @@ export default async function SiteSettingsPage(props: {
             handleSubmit={updateDbConfig}
           />
           <Form
+            title="Show Last Updated"
+            description="Show when each page was last updated in its header. Set the date with updated in frontmatter; otherwise it appears once a page's content changes. Pages can override this with showLastUpdated."
+            helpText={
+              <a
+                className="underline"
+                href="https://flowershow.app/docs/reference/page-headers#last-updated"
+              >
+                Learn more
+                <ExternalLinkIcon className="inline h-4" />
+              </a>
+            }
+            inputAttrs={{
+              name: 'showLastUpdated',
+              type: 'text',
+              defaultValue: Boolean(siteConfig?.showLastUpdated).toString(),
+            }}
+            handleSubmit={updateDbConfig}
+          />
+          <Form
             title="Show Breadcrumbs"
             description="Show a breadcrumb trail (e.g. “Guides / Install”) above the page title. Individual pages can override this with showBreadcrumbs, or set section to group pages on flat sites."
             helpText={
@@ -835,7 +854,7 @@ export default async function SiteSettingsPage(props: {
           />
           <JsonForm
             title="Content Include"
-            description="Paths to include in the site (e.g. directories or specific files). Leave empty to include everything."
+            description="Paths to include in the site (e.g. directories or specific files). Leave empty to include everything. Applies the next time the site is published or syncs."
             helpText={
               <a
                 className="underline"
@@ -852,7 +871,7 @@ export default async function SiteSettingsPage(props: {
           />
           <JsonForm
             title="Content Exclude"
-            description="Paths to exclude from the site entirely (directories or specific files). Exclude rules take precedence over include rules."
+            description="Paths to exclude from the site entirely (directories or specific files). Exclude rules take precedence over include rules. Applies the next time the site is published or syncs."
             helpText={
               <a
                 className="underline"
@@ -1020,7 +1039,7 @@ export default async function SiteSettingsPage(props: {
           )}
           <Form
             title="Annotations"
-            description="Let anyone who can view your pages select text and leave a note, with no account. Off by default. When off, it's off on every page; when on, a page can opt out with annotations: false in its frontmatter. Pages with annotations on aren't indexed by search engines. Manage notes in the Annotations tab."
+            description="Let anyone who can view your pages select text and leave a note, with no account. If only invited people can open your site, they need to be a commenter or above, and sign in. Off by default. When off, it's off on every page; when on, a page can opt out with annotations: false in its frontmatter. Pages with annotations on aren't indexed by search engines. Manage notes in the Annotations tab."
             helpText={
               <a
                 className="underline"
@@ -1297,13 +1316,13 @@ export default async function SiteSettingsPage(props: {
               handleSubmit={updateSite}
             />
           )}
-          <ReadAccessForm
-            siteId={site.id}
-            features={{
-              password: isFeatureEnabled(Feature.PasswordProtection, site),
-              invited: isFeatureEnabled(Feature.InvitedReaders, site),
-            }}
-          />
+          <p className="text-sm text-stone-600 dark:text-zinc-300">
+            Who can read your site, the password and invited people are on the{' '}
+            <Link className="underline" href={`/site/${site.id}/access`}>
+              Access tab
+            </Link>
+            .
+          </p>
         </section>
 
         {showOwnerSections.billing && (

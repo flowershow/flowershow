@@ -107,7 +107,7 @@ test.describe('anonymous', () => {
       page.getByRole('heading', { name: 'This site is private' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Sign in', exact: true }),
+      page.getByRole('link', { name: 'Sign in or sign up', exact: true }),
     ).toHaveAttribute('href', /^\/_flowershow\/site\/signin\?return=%2F$/);
     // No password form: there is no password on a members-only site.
     await expect(page.locator('input[name="password"]')).toHaveCount(0);
@@ -176,7 +176,7 @@ test.describe('uninvited, signed in', () => {
       page.getByRole('button', { name: 'Use a different account' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Sign in', exact: true }),
+      page.getByRole('link', { name: 'Sign in or sign up', exact: true }),
     ).toHaveCount(0);
 
     expect((await page.request.get(RAW)).status()).toBe(401);
@@ -195,7 +195,119 @@ test.describe('uninvited, signed in', () => {
   });
 });
 
+test.describe('invited, not yet a member', () => {
+  const invite = { siteId: MEMBERS_SITE.id, email: ROLES_EDITOR.email };
+  const cleanUp = async () => {
+    await getPrisma().siteInvite.deleteMany({ where: invite });
+    await getPrisma().siteMember.deleteMany({
+      where: { siteId: MEMBERS_SITE.id, userId: ROLES_EDITOR.id },
+    });
+    await getPrisma().user.update({
+      where: { id: ROLES_EDITOR.id },
+      data: { emailVerified: null },
+    });
+  };
+  test.beforeEach(cleanUp);
+  test.afterEach(cleanUp);
+
+  test('opening the sign-in link in another browser accepts the invite and lands on the page', async ({
+    page,
+    context,
+  }) => {
+    await getPrisma().siteInvite.create({
+      data: {
+        ...invite,
+        role: 'VIEWER',
+        tokenHash: 'e2e-late-sign-in-link',
+        invitedBy: TEST_USER.id,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const next = new URL(page.url()).searchParams.get('callbackUrl')!;
+
+    await context.clearCookies({ name: /fs_site_state$/ });
+    // As the email link does: verifies the address, then signs in.
+    await getPrisma().user.update({
+      where: { id: ROLES_EDITOR.id },
+      data: { emailVerified: new Date() },
+    });
+    await signInAs(context, ROLES_EDITOR);
+    await page.goto(new URL(next, CLOUD).href);
+    // Asked once: the restart after it goes straight through as a member.
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.waitForURL(
+      (url) => url.host === SITE_HOST && url.pathname === '/basic-syntax.md',
+    );
+    expect((await page.request.get(RAW)).status()).toBe(200);
+  });
+});
+
 test.describe('viewer', () => {
+  test('a used or expired email link keeps the site: on the login page, and straight there when signed in', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const next = new URL(page.url()).searchParams.get('callbackUrl')!;
+    const link = new URL('/api/auth/callback/email', CLOUD);
+    link.searchParams.set('callbackUrl', new URL(next, CLOUD).href);
+    link.searchParams.set('token', 'used-or-expired');
+    link.searchParams.set('email', MEMBERS_VIEWER.email);
+
+    // The login page names the site, and does not pitch publishing.
+    await expect(
+      page.getByRole('heading', {
+        name: `Sign in to continue to ${SITE_HOST}`,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Turn your markdown')).toHaveCount(0);
+
+    // Signed out: told why, and signing in from here still leads to the site.
+    await page.goto(link.href);
+    const login = new URL(page.url());
+    expect(login.pathname).toBe('/login');
+    expect(login.searchParams.get('callbackUrl')).toBe(
+      new URL(next, CLOUD).href,
+    );
+    await expect(
+      page.getByText('This sign-in link has expired or has already been used'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        name: `Sign in to continue to ${SITE_HOST}`,
+      }),
+    ).toBeVisible();
+
+    // Signed in already: on to the page, not the dashboard.
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(link.href);
+    const url = new URL(page.url());
+    expect(url.host).toBe(SITE_HOST);
+    expect(url.pathname).toBe('/basic-syntax.md');
+  });
+
+  test('a sign-in link opened late or in another browser still ends on the site', async ({
+    page,
+    context,
+  }) => {
+    // Start signed out, as someone waiting for the email link would.
+    await page.goto('/_flowershow/site/signin?return=%2Fbasic-syntax.md');
+    const login = new URL(page.url());
+    expect(login.pathname).toBe('/login');
+    const next = login.searchParams.get('callbackUrl')!;
+
+    // The link signs them in, in a browser without the site's state cookie.
+    await context.clearCookies({ name: /fs_site_state$/ });
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(new URL(next, CLOUD).href);
+
+    const url = new URL(page.url());
+    expect(url.host).toBe(SITE_HOST);
+    expect(url.pathname).toBe('/basic-syntax.md');
+    expect((await page.request.get(RAW)).status()).toBe(200);
+  });
+
   test('reads pages, raw files and privately cached images', async ({
     page,
     context,
@@ -230,6 +342,36 @@ test.describe('viewer', () => {
     const comment = page.getByRole('button', { name: 'Comment', exact: true });
     await expect(comment).toBeDisabled();
     await expect(comment).toHaveAttribute('title', 'Ask for commenter access');
+  });
+
+  test('sees the shared site on the dashboard, and that they can publish too', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, MEMBERS_VIEWER);
+    await page.goto(CLOUD);
+    await expect(
+      page.getByRole('heading', { name: 'Shared with me' }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('You can publish your own site too'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Create your first site' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Create a new site' }),
+    ).toBeVisible();
+  });
+
+  test('someone with a site of their own is not told they can publish', async ({
+    page,
+    context,
+  }) => {
+    await signInAs(context, TEST_USER);
+    await page.goto(CLOUD);
+    await expect(page.getByRole('button', { name: 'New Site' })).toBeVisible();
+    await expect(
+      page.getByText('You can publish your own site too'),
+    ).toHaveCount(0);
   });
 
   test('is locked out on the next request after removal', async ({
@@ -294,35 +436,45 @@ test.describe('commenter', () => {
 });
 
 test.describe('owner', () => {
-  test('switches Who can read and the gate follows', async ({
+  test('switches Who can read, and a stranger is refused on the very next load', async ({
     page,
     context,
     request,
   }) => {
     await signInAs(context, TEST_USER);
+    const setReadAccess = async (mode: string, password?: string) =>
+      expect(
+        await trpcMutation(page, 'site.setReadAccess', {
+          id: MEMBERS_SITE.id,
+          mode,
+          password,
+        }),
+      ).toMatchObject({ status: 200 });
+    // `request` carries no cookies: an anonymous reader. Never retried, so
+    // content shown once after closing fails the test.
+    const load = async (path: string) => {
+      const res = await request.get(path, { maxRedirects: 0 });
+      const toLogin = (res.headers()['location'] ?? '').includes('/_login');
+      return `${path} ${toLogin ? 'login' : res.status()}`;
+    };
 
-    expect(
-      await trpcMutation(page, 'site.setReadAccess', {
-        id: MEMBERS_SITE.id,
-        mode: 'PUBLIC',
-      }),
-    ).toMatchObject({ status: 200 });
-    // `request` carries no cookies: an anonymous reader.
-    await expect
-      .poll(async () => (await request.get('/', { maxRedirects: 0 })).status())
-      .toBe(200);
+    // Members last: that is how the other tests expect the site.
+    for (const mode of ['PASSWORD', 'MEMBERS']) {
+      await setReadAccess('PUBLIC');
+      // The second load comes from the cache.
+      expect(await load('/basic-syntax')).toBe('/basic-syntax 200');
+      expect(await load('/basic-syntax')).toBe('/basic-syntax 200');
+      expect(await load('/basic-syntax.md')).not.toContain('login');
 
-    expect(
-      await trpcMutation(page, 'site.setReadAccess', {
-        id: MEMBERS_SITE.id,
-        mode: 'MEMBERS',
-      }),
-    ).toMatchObject({ status: 200 });
-    await expect
-      .poll(async () => {
-        const res = await request.get('/', { maxRedirects: 0 });
-        return `${res.status()} ${res.headers()['location'] ?? ''}`;
-      })
-      .toMatch(/^307 .*\/_login/);
+      await setReadAccess(
+        mode,
+        mode === 'PASSWORD' ? 'a-test-password' : undefined,
+      );
+      expect(await load('/basic-syntax'), mode).toBe('/basic-syntax login');
+      expect(await load('/basic-syntax.md'), mode).toBe(
+        '/basic-syntax.md login',
+      );
+      expect((await request.get(RAW)).status(), mode).toBe(401);
+    }
   });
 });

@@ -1,11 +1,53 @@
 /* Satori (next/og) layout: inline styles only, every multi-child div is flex. */
 
+import { mix } from '@/lib/social-card-style';
+
 export const ACCENT = '#EA580C';
 export const PAPER = '#FAF8F3';
-const INK = '#16130F';
-const WORDMARK = '#2B2721';
-const FAINT = '#8A8478';
-const RULE = '#CFC9BD';
+
+/** The card's colours. */
+export interface CardPalette {
+  paper: string;
+  ink: string; // title
+  body: string; // description
+  wordmark: string;
+  faint: string; // domain
+  rule: string;
+  accent: string; // section label
+}
+
+export const DEFAULT_PALETTE: CardPalette = {
+  paper: PAPER,
+  ink: '#16130F',
+  body: '#5C564C',
+  wordmark: '#2B2721',
+  faint: '#8A8478',
+  rule: '#CFC9BD',
+  accent: ACCENT,
+};
+
+/** A palette from a site's own background and text colours (`#rrggbb`), light or dark. */
+export function sitePalette(c: {
+  background: string;
+  foreground: string;
+  accent?: string;
+  dark?: boolean;
+}): CardPalette {
+  // Titles are a step stronger than body text, as on the site.
+  const ink = mix(c.foreground, c.dark ? '#ffffff' : '#000000', 0.4);
+  return {
+    paper: c.background,
+    ink,
+    body: mix(c.foreground, c.background, 0.15),
+    wordmark: mix(ink, c.background, 0.1),
+    faint: mix(c.foreground, c.background, 0.4),
+    rule: mix(c.foreground, c.background, 0.8),
+    accent: c.accent ?? mix(c.foreground, c.background, 0.4),
+  };
+}
+
+export const DEFAULT_HEADING_FONT = 'Source Serif 4';
+export const DEFAULT_BODY_FONT = 'Inter';
 
 const W = 1200;
 const H = 630;
@@ -20,7 +62,13 @@ export interface SocialCardProps {
   showMark: boolean;
   markSrc: string; // data URI
   pictureSrc: string | null; // data URI (cropped to the column) → card A; null → card C
+  description?: string | null; // under the title, quieter
+  palette?: CardPalette;
+  headingFont?: string; // a loaded font's name
+  bodyFont?: string;
 }
+
+const palette = (p: SocialCardProps) => p.palette ?? DEFAULT_PALETTE;
 
 export function clampText(s: string, max: number): string {
   const chars = Array.from(s);
@@ -55,10 +103,19 @@ export function clampTitle(title: string, max = 84): string {
   return `${out.trimEnd()}…`;
 }
 
-/** Steps down so a title fits three lines in its column. */
-export function titleFontSize(title: string): 72 | 60 | 50 {
+/** Steps down so a title fits its column; one step smaller again to leave room for a description. */
+export function titleFontSize(
+  title: string,
+  withDescription = false,
+): 72 | 60 | 50 | 44 {
   const n = titleUnits(title);
+  if (withDescription) return n > 55 ? 44 : n > 28 ? 50 : 60;
   return n > 55 ? 50 : n > 28 ? 60 : 72;
+}
+
+/** Lines of description that fit under a title of this length. */
+export function descriptionLines(title: string): 2 | 3 {
+  return titleUnits(title) > 55 ? 2 : 3;
 }
 
 /**
@@ -87,7 +144,7 @@ function Wordmark(p: SocialCardProps) {
         gap: 14,
         fontSize: 26,
         fontWeight: 600,
-        color: WORDMARK,
+        color: palette(p).wordmark,
       }}
     >
       {p.logoSrc ? (
@@ -111,7 +168,7 @@ function Domain(p: SocialCardProps) {
         alignItems: 'center',
         gap: 10,
         fontSize: 22,
-        color: FAINT,
+        color: palette(p).faint,
       }}
     >
       <div style={{ display: 'flex' }}>{clampText(p.domain, 40)}</div>
@@ -120,7 +177,7 @@ function Domain(p: SocialCardProps) {
   );
 }
 
-function Label({ section }: { section: string | null }) {
+function Label({ section, color }: { section: string | null; color: string }) {
   return section ? (
     <div
       style={{
@@ -129,7 +186,7 @@ function Label({ section }: { section: string | null }) {
         fontWeight: 600,
         letterSpacing: '0.12em',
         textTransform: 'uppercase',
-        color: ACCENT,
+        color,
         marginBottom: 18,
       }}
     >
@@ -138,22 +195,57 @@ function Label({ section }: { section: string | null }) {
   ) : null;
 }
 
-function Title({ title, centred }: { title: string; centred?: boolean }) {
+function Title({
+  p,
+  title,
+  centred,
+}: {
+  p: SocialCardProps;
+  title: string;
+  centred?: boolean;
+}) {
   return (
     <div
       style={{
         display: 'flex',
-        fontFamily: 'Source Serif 4',
+        fontFamily: p.headingFont ?? DEFAULT_HEADING_FONT,
         fontWeight: 600,
-        fontSize: titleFontSize(title) + (centred ? 8 : 0),
+        fontSize: titleFontSize(title, !!p.description) + (centred ? 8 : 0),
         lineHeight: 1.08,
-        color: INK,
+        color: palette(p).ink,
         ...(centred
           ? { maxWidth: 820, justifyContent: 'center', textAlign: 'center' }
           : {}),
       }}
     >
       {title}
+    </div>
+  );
+}
+
+function Description({
+  p,
+  title,
+  centred,
+}: {
+  p: SocialCardProps;
+  title: string;
+  centred?: boolean;
+}) {
+  if (!p.description) return null;
+  return (
+    <div
+      style={{
+        display: 'block',
+        lineClamp: descriptionLines(title),
+        marginTop: centred ? 22 : 20,
+        fontSize: centred ? 30 : 27,
+        lineHeight: 1.36,
+        color: palette(p).body,
+        ...(centred ? { maxWidth: 820, textAlign: 'center' } : {}),
+      }}
+    >
+      {clampText(p.description, 220)}
     </div>
   );
 }
@@ -167,12 +259,19 @@ function PictureCard(p: SocialCardProps & { pictureSrc: string }) {
         display: 'flex',
         width: W,
         height: H,
-        background: PAPER,
-        fontFamily: 'Inter',
+        background: palette(p).paper,
+        fontFamily: p.bodyFont ?? DEFAULT_BODY_FONT,
       }}
     >
       <img src={p.pictureSrc} width={PICTURE_WIDTH} height={H} />
-      <div style={{ display: 'flex', width: 2, height: H, background: RULE }} />
+      <div
+        style={{
+          display: 'flex',
+          width: 2,
+          height: H,
+          background: palette(p).rule,
+        }}
+      />
       <div
         style={{
           display: 'flex',
@@ -188,18 +287,19 @@ function PictureCard(p: SocialCardProps & { pictureSrc: string }) {
             flexDirection: 'column',
             marginTop: 40,
             overflow: 'hidden',
-            maxHeight: 400,
+            maxHeight: 410,
           }}
         >
-          <Label section={p.section} />
-          <Title title={title} />
+          <Label section={p.section} color={palette(p).accent} />
+          <Title p={p} title={title} />
+          <Description p={p} title={title} />
         </div>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTop: `2px solid ${RULE}`,
+            borderTop: `2px solid ${palette(p).rule}`,
             paddingTop: 22,
           }}
         >
@@ -223,8 +323,8 @@ function TextCard(p: SocialCardProps) {
         justifyContent: 'center',
         width: W,
         height: H,
-        background: PAPER,
-        fontFamily: 'Inter',
+        background: palette(p).paper,
+        fontFamily: p.bodyFont ?? DEFAULT_BODY_FONT,
       }}
     >
       <div
@@ -235,7 +335,7 @@ function TextCard(p: SocialCardProps) {
           left: 32,
           right: 32,
           bottom: 32,
-          border: `2px solid ${RULE}`,
+          border: `2px solid ${palette(p).rule}`,
         }}
       />
       <div
@@ -247,8 +347,9 @@ function TextCard(p: SocialCardProps) {
           maxHeight: 380,
         }}
       >
-        <Label section={p.section} />
-        <Title title={title} centred />
+        <Label section={p.section} color={palette(p).accent} />
+        <Title p={p} title={title} centred />
+        <Description p={p} title={title} centred />
       </div>
       <div style={{ display: 'flex', marginTop: 40 }}>
         <Wordmark {...p} />

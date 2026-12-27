@@ -54,7 +54,7 @@ test('a viewer signs in and reads on the live custom domain', async ({
   await signInAs(context, MEMBERS_VIEWER);
   await page.goto('/_login');
   const href = await page
-    .getByRole('link', { name: 'Sign in', exact: true })
+    .getByRole('link', { name: 'Sign in or sign up', exact: true })
     .getAttribute('href');
   expect(href).toMatch(/^\/_flowershow\/site\/signin\?return=/);
   await page.goto(href as string);

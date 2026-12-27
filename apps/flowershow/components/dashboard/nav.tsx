@@ -73,7 +73,10 @@ export default function Nav({
               href="/"
               className="flex items-center space-x-2 text-lg font-semibold tracking-tight text-primary-strong md:text-xl"
             >
-              <Image src={config.logo} width={24} height={24} alt="Logo" />
+              <Image src={config.logo} width={24} height={24} alt="" />
+              <span className={isSiteContext ? 'hidden sm:inline' : undefined}>
+                {config.title}
+              </span>
             </Link>
             {isSiteContext && (
               <div className="flex min-w-0 items-center">

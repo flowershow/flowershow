@@ -1,12 +1,10 @@
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
-import axios from 'axios';
 import { getServerSession, type NextAuthOptions } from 'next-auth';
 import type { Adapter } from 'next-auth/adapters';
 import EmailProvider from 'next-auth/providers/email';
 import GitHubProvider, { type GithubProfile } from 'next-auth/providers/github';
 import GoogleProvider from 'next-auth/providers/google';
 import { MagicLinkEmail } from '@/emails/magic-link';
-import { WelcomeEmail } from '@/emails/welcome';
 import { env } from '@/env.mjs';
 import {
   canAutoLinkByEmail,
@@ -17,8 +15,11 @@ import {
   pickGithubEmail,
 } from '@/lib/account-linking';
 import { resolveAuthRedirect } from '@/lib/auth-redirect';
+import { isDisposableEmail } from '@/lib/disposable-email';
 import { sendEmail } from '@/lib/email';
 import { generateUsername } from '@/lib/generate-username';
+import { markSignedUpToRead, welcomePublisher } from '@/lib/new-account';
+import { normalizeEmail } from '@/lib/normalize-email';
 import {
   REVIEW_LOGIN_PROVIDER_ID,
   reviewLoginProviders,
@@ -118,6 +119,7 @@ export const authOptions: NextAuthOptions = {
     }),
     EmailProvider({
       from: 'Flowershow <support@flowershow.app>',
+      normalizeIdentifier: normalizeEmail,
       sendVerificationRequest: async ({ identifier: email, url, expires }) => {
         const recentToken = await prisma.verificationToken.findFirst({
           where: {
@@ -210,37 +212,7 @@ export const authOptions: NextAuthOptions = {
       // user by email; don't re-welcome them.
       if (!isFreshlyCreatedUser(user as { createdAt?: Date })) return;
       if (!user.email) return;
-      // Add user to Brevo contact list
-      try {
-        await axios.post(
-          'https://api.brevo.com/v3/contacts',
-          {
-            email: user.email,
-            listIds: [parseInt(env.BREVO_CONTACT_LISTID)],
-            updateEnabled: true,
-            attributes: { NAME: user.name },
-          },
-          {
-            headers: {
-              'api-key': `${env.BREVO_API_KEY}`,
-              'Content-Type': 'application/json',
-            },
-          },
-        );
-      } catch (error: any) {
-        // Ignore duplicate contact error
-        if (error.response?.data?.code !== 'duplicate_parameter') {
-          console.error('Issue adding contact to Brevo:', error.message);
-        }
-      }
-
-      // Send welcome email
-      const userName = user.name?.split(' ')[0] || 'there';
-      await sendEmail({
-        to: user.email!,
-        subject: 'Welcome to Flowershow',
-        react: WelcomeEmail({ userName }),
-      });
+      await welcomePublisher({ email: user.email, name: user.name });
     },
     signIn: async ({ user, account, profile, isNewUser }) => {
       // Capture sign_up here rather than in `createUser`: for OAuth,
@@ -290,7 +262,7 @@ export const authOptions: NextAuthOptions = {
           env.NEXT_PUBLIC_ROOT_DOMAIN,
         ],
       }),
-    signIn: async ({ user, account, profile }) => {
+    signIn: async ({ user, account, profile, email }) => {
       // console.log("signIn", { user, account, profile });
       // This is called only once
       // user:
@@ -298,6 +270,24 @@ export const authOptions: NextAuthOptions = {
       //   on subsequent sign in - prisma user
       // account: OAuth response with fresh tokens from provider
       // profile: full GitHub or Google profile
+      // email: set only when a magic link is requested, before it is sent
+
+      // No throwaway addresses for new accounts. NextAuth passes a placeholder
+      // user whose id is the email when no account has it yet, so people who
+      // already signed up with such an address can still get in.
+      if (
+        email?.verificationRequest &&
+        user.email &&
+        user.id === user.email &&
+        (await isDisposableEmail(user.email))
+      ) {
+        console.warn(
+          `Sign-up refused, disposable email domain: ${user.email.split('@')[1]}`,
+        );
+        // Absolute: next-auth's client parses it with `new URL()`.
+        return `${VERCEL_DEPLOYMENT ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/login?error=DisposableEmail`;
+      }
+
       // Magic-link sign-ins have no OAuth profile — the token was already
       // verified by NextAuth before this callback runs, so allow them through
       // before the OAuth-only account/token logic below. Same for the review
@@ -428,6 +418,22 @@ export const authOptions: NextAuthOptions = {
       session.accessToken = token.accessToken!;
 
       return session;
+    },
+  },
+};
+
+/**
+ * The options for one sign-in whose person came to read or join someone's
+ * site: a new account made by it gets no welcome email and no contact-list
+ * entry. Everything else is as usual.
+ */
+export const readerAuthOptions: NextAuthOptions = {
+  ...authOptions,
+  events: {
+    ...authOptions.events,
+    createUser: async ({ user }) => {
+      if (!isFreshlyCreatedUser(user as { createdAt?: Date })) return;
+      await markSignedUpToRead(user.id);
     },
   },
 };

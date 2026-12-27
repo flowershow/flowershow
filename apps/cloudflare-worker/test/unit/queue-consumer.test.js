@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   computeAppPath,
   extractImageDimensions,
@@ -9,13 +9,16 @@ import {
   handleMessage,
   revalidateIfPublishDone,
   isSupportedImagePath,
+  RETRY_DELAYS,
   normalizePermalink,
   parseMarkdown,
   parseObjectKey,
   safeExtractDescription,
   syncTags,
 } from '../../src/queue-consumer.js';
+import { isDraft } from '@flowershow/core';
 import { computeGitBlobSha } from '../../src/github.js';
+import wranglerConfig from '../../wrangler.flowershow.toml?raw';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zx9QAAAAASUVORK5CYII=';
@@ -390,42 +393,33 @@ test('extractTags - no tags returns empty array', () => {
   expect(extractTags('plain body', {})).toEqual([]);
 });
 
-// syncTags — reconciles the Tag table for one blob on (re)publish. Uses an
-// in-memory mock of the postgres.js tagged-template client that routes by the
-// leading SQL keyword and honours the (blob_id, identity) upsert semantics.
+// syncTags — reconciles the Tag table for one blob on (re)publish, in one
+// statement. The mock applies that statement's meaning to an in-memory table;
+// the SQL itself runs only against a real Postgres.
 
 function createMockTagSql(initial = []) {
   let store = initial.map((r) => ({ ...r }));
-  const run = (strings, values) => {
-    const text = strings.join('?').replace(/\s+/g, ' ').trim();
-    if (text.startsWith('SELECT id, identity FROM "Tag"')) {
-      const blobId = values[0];
-      return store
-        .filter((r) => r.blob_id === blobId)
-        .map((r) => ({ id: r.id, identity: r.identity }));
-    }
-    if (text.startsWith('DELETE FROM "Tag"')) {
-      const id = values[0];
-      store = store.filter((r) => r.id !== id);
-      return [];
-    }
-    if (text.startsWith('INSERT INTO "Tag"')) {
-      const [id, site_id, blob_id, tag, identity, source] = values;
-      const existing = store.find(
-        (r) => r.blob_id === blob_id && r.identity === identity,
+  const sql = async (strings, ...values) => {
+    expect(strings.join('?')).toContain('INSERT INTO "Tag"');
+    const [lockedSiteId, json, blobId, siteId, insertBlobId] = values;
+    expect(lockedSiteId).toBe(siteId);
+    expect(insertBlobId).toBe(blobId);
+    const wanted = JSON.parse(json);
+    store = store.filter(
+      (r) =>
+        r.blob_id !== blobId || wanted.some((w) => w.identity === r.identity),
+    );
+    for (const w of wanted) {
+      const row = store.find(
+        (r) => r.blob_id === blobId && r.identity === w.identity,
       );
-      if (existing) {
-        existing.tag = tag;
-        existing.source = source;
-      } else {
-        store.push({ id, site_id, blob_id, tag, identity, source });
-      }
-      return [];
+      if (row) Object.assign(row, { tag: w.tag, source: w.source });
+      else store.push({ ...w, site_id: siteId, blob_id: blobId });
     }
-    throw new Error(`unexpected SQL: ${text}`);
+    sql.statements++;
+    return [];
   };
-  const sql = (strings, ...values) => Promise.resolve(run(strings, values));
-  sql.begin = async (fn) => fn(sql);
+  sql.statements = 0;
   sql.rows = () => store;
   return sql;
 }
@@ -515,16 +509,40 @@ test("syncTags - clearing all tags deletes the blob's existing rows", async () =
   expect(sql.rows().filter((r) => r.blob_id === 'b1')).toEqual([]);
 });
 
-test('syncTags - runs the diff inside a transaction', async () => {
-  const sql = createMockTagSql([]);
-  let began = false;
-  const inner = sql.begin;
-  sql.begin = (fn) => {
-    began = true;
-    return inner(fn);
+test('syncTags - sends one row per identity, or Postgres rejects them all', async () => {
+  let sent;
+  const sql = async (_strings, _siteId, json) => {
+    sent = JSON.parse(json);
   };
-  await syncTags(sql, 's1', 'b1', [{ tag: 'book', source: 'inline' }]);
-  expect(began).toBe(true);
+  await syncTags(sql, 's1', 'b1', [
+    { tag: '#a', source: 'frontmatter' },
+    { tag: 'a', source: 'inline' },
+  ]);
+  expect(sent.map((r) => [r.identity, r.tag])).toEqual([['a', 'a']]);
+});
+
+test('syncTags - uses one statement, however many tags', async () => {
+  const sql = createMockTagSql([]);
+  await syncTags(
+    sql,
+    's1',
+    'b1',
+    ['a', 'b', 'c'].map((tag) => ({ tag, source: 'inline' })),
+  );
+  expect(sql.statements).toBe(1);
+});
+
+test("syncTags - locks the site's row before touching any tag", async () => {
+  let text;
+  const sql = async (strings) => {
+    text = strings.join('?').replace(/\s+/g, ' ');
+  };
+  await syncTags(sql, 's1', 'b1', [{ tag: 'a', source: 'inline' }]);
+  expect(text).toContain('SELECT id FROM "Site" WHERE id = ? FOR KEY SHARE');
+  // Both writes read `site`, which is what makes Postgres take the lock first.
+  const [, stale, insert] = text.split(/DELETE FROM "Tag"|INSERT INTO "Tag"/);
+  expect(stale).toContain('EXISTS (SELECT FROM site)');
+  expect(insert).toContain('(SELECT id FROM site)');
 });
 
 test('parseMarkdown - computes description from the opening sentence and flags it', async () => {
@@ -645,7 +663,6 @@ function createRecordingSql() {
     if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
     return [];
   };
-  sql.begin = async (fn) => fn(sql);
   return { sql, queries };
 }
 
@@ -694,6 +711,8 @@ function putMessage(path) {
       object: { key: `site-1/main/raw/${path}` },
     },
     ack: vi.fn(),
+    retry: vi.fn(),
+    attempts: 1,
   };
 }
 
@@ -879,6 +898,19 @@ test.each([
   },
 );
 
+test('parseMarkdown publishes a page with JavaScript frontmatter without it', async () => {
+  const { metadata, body, shouldPublish, frontmatterError } =
+    await parseMarkdown({
+      markdown: "---js\n{ title: 'From JS' }\n---\n# Hello\n\nBody text.",
+      path: 'readme.md',
+    });
+
+  expect(shouldPublish).toBe(true);
+  expect(metadata.title).toBe('Hello');
+  expect(body).toBe('# Hello\n\nBody text.');
+  expect(frontmatterError).toMatch(/JavaScript frontmatter is not supported$/);
+});
+
 test('parseMarkdown with invalid frontmatter still honours publish: false and draft: true', async () => {
   const hidden = await parseMarkdown({
     markdown: '---\npublish: false\ntitle: foo: bar\n---\n# Secret',
@@ -894,6 +926,199 @@ test('parseMarkdown with invalid frontmatter still honours publish: false and dr
   expect(draft.shouldPublish).toBe(true);
   expect(draft.metadata.draft).toBe(true);
 });
+
+// Each spelling must mean the same with and without another broken line.
+const BROKEN = 'title: foo: bar';
+const flagsOf = async (markdown) => {
+  const { metadata, shouldPublish, frontmatterError } = await parseMarkdown({
+    markdown,
+    path: 'page.md',
+  });
+  return {
+    publish: shouldPublish,
+    draft: isDraft(metadata),
+    broken: frontmatterError !== null,
+  };
+};
+
+test.each([
+  ['publish: false', false, false],
+  ['publish: False', false, false],
+  ['publish: FALSE', false, false],
+  ['publish: false # wip', false, false],
+  ['publish:   false  ', false, false],
+  ['publish : false', false, false],
+  ['publish:\tfalse', false, false],
+  ['"publish": false', false, false],
+  ["'publish': false", false, false],
+  ['publish: !!bool false', false, false],
+  ['publish:\n  false', false, false],
+  ['draft: true', true, true],
+  ['draft: True', true, true],
+  ['draft: TRUE # later', true, true],
+  ['draft: "true"', true, true],
+  ["'draft': 'True'", true, true],
+  // Not markers in valid YAML either
+  ['publish: "false"', true, false],
+  ['publish: no', true, false],
+  ['publish: true', true, false],
+  ['publish: fAlse', true, false],
+  ['publish: false alarm', true, false],
+  ['Publish: false', true, false],
+  ['draft: false', true, false],
+  ['draft: yes', true, false],
+  ['draft: true story', true, false],
+  ['meta:\n  publish: false\n  draft: true', true, false],
+  ['note: |\n  publish: false\n  draft: true', true, false],
+  ['# publish: false', true, false],
+])(
+  'parseMarkdown reads %j the same when another line is broken',
+  async (lines, publish, draft) => {
+    const valid = `---\ntitle: x\n${lines}\n---\n# Hi`;
+    expect(await flagsOf(valid)).toEqual({ publish, draft, broken: false });
+    const expected = { publish, draft, broken: true };
+    expect(await flagsOf(`---\n${BROKEN}\n${lines}\n---\n# Hi`)).toEqual(
+      expected,
+    );
+    expect(await flagsOf(`---\n${lines}\n${BROKEN}\n---\n# Hi`)).toEqual(
+      expected,
+    );
+    const crlf = `---\n${BROKEN}\n${lines}\n---\n# Hi`.replaceAll('\n', '\r\n');
+    expect(await flagsOf(crlf)).toEqual(expected);
+  },
+);
+
+test.each([
+  ['indented block', '---\n  title: a: b\n  publish: False\n---\n# Hi'],
+  ['wrong indentation', '---\n  title: a\npublish: false\n---\n# Hi'],
+  [
+    'line after it wrongly indented',
+    '---\npublish: false\n\tdesc: y\n---\n# Hi',
+  ],
+  [
+    'stray line under it',
+    '---\npublish: false\n  stray\ntitle: a: b\n---\n# Hi',
+  ],
+  ['given twice', '---\npublish: false\npublish: false\n---\n# Hi'],
+  ['long closing line', '---\ntitle: a: b\npublish: False\n----\n# Hi'],
+  ['never closed', '---\ntitle: My page\npublish: false\n\n# Hi\n\nText.'],
+  [
+    'never closed, after a list',
+    '---\ntags:\n- a\npublish: False\n# Hi\n\nText.',
+  ],
+])(
+  'parseMarkdown honours publish in a broken block (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: false,
+      draft: false,
+      broken: true,
+    });
+  },
+);
+
+const BODY =
+  'Set this:\n\ndraft: true\npublish: false\n\n```yaml\ndraft: true\npublish: false\n```\n';
+test.each([
+  ['broken block', `---\n${BROKEN}\n---\n# Hi\n\n${BODY}`],
+  ['never closed', `---\n${BROKEN}\n\n# Hi\n\n${BODY}`],
+  [
+    'never closed, no blank line',
+    `---\n${BROKEN}\n# Hi\ndraft: true\npublish: false\n`,
+  ],
+  [
+    'never closed, text first',
+    '---\nSome text\ndraft: true\npublish: false\n\n# Hi: a: b',
+  ],
+  ['starts with a line across the page', `---\n\n${BODY}`],
+])(
+  'parseMarkdown ignores publish and draft in the body (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: true,
+      draft: false,
+      broken: true,
+    });
+  },
+);
+
+// Accepted in a broken block before each entry was read as YAML; still are.
+test.each([
+  [
+    'no space after the colon',
+    '---\ntitle: a: b\npublish:false\ndraft:true\n---\n# Hi',
+  ],
+  [
+    'a line of dashes above',
+    '---\ntitle: a: b\n----------\npublish: false\ndraft: true\n---\n# Hi',
+  ],
+  [
+    'old line breaks',
+    '---\ntitle: a: b\rpublish: false\rdraft: true\r\n---\n# Hi',
+  ],
+  [
+    'text under it',
+    '---\ntitle: a: b\npublish: false\n  more\ndraft: true\n  more\n---\n# Hi',
+  ],
+])(
+  'parseMarkdown keeps reading publish and draft (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: false,
+      draft: true,
+      broken: true,
+    });
+  },
+);
+
+const FENCE = '```yaml\npublish: False\ndraft: True\n```';
+test.each([
+  ['table below', `---\n${BROKEN}\n\n# Hi\n\n${FENCE}\n\na|b\n---|---\n1|2\n`],
+  ['long rule below', `---\n${BROKEN}\n\n# Hi\n\n${FENCE}\n\n-----\n\nEnd`],
+  ['rule below', `---\n${BROKEN}\n\n# Hi\n\n${FENCE}\n\n---\n\nEnd`],
+  [
+    'indented code',
+    '---\n\n    publish: False\n    draft: True\n\nText: a: b\n\n---\n\nEnd',
+  ],
+  [
+    'nested key',
+    '---\n  title: a: b\nmeta:\n  publish: False\n  draft: True\n---\n# Hi',
+  ],
+  [
+    'longer value',
+    `---\n${BROKEN}\npublish: False\n  alarm\ndraft: True\n  story\n---\n# Hi`,
+  ],
+])(
+  'parseMarkdown ignores what is not a publish or draft entry (%s)',
+  async (_, markdown) => {
+    expect(await flagsOf(markdown)).toEqual({
+      publish: true,
+      draft: false,
+      broken: true,
+    });
+  },
+);
+
+test('parseMarkdown reads a block whose closing line is indented', async () => {
+  const markdown = '---\ntitle: x\npublish: false\n ---\n# Hi\nText: a: b';
+  expect((await flagsOf(markdown)).publish).toBe(false);
+});
+
+test.each(['título: x', 'og.title: x'])(
+  'parseMarkdown reads a block that is never closed past %j',
+  async (line) => {
+    const markdown = `---\n${line}\npublish: False\n\n# Hi\n\nText.`;
+    expect((await flagsOf(markdown)).publish).toBe(false);
+  },
+);
+
+test('parseMarkdown reads a long broken block quickly', async () => {
+  const markdown = `---\n${BROKEN}\n${'draft: true\n'.repeat(20000)}---\n# Hi`;
+  const start = performance.now();
+  expect((await flagsOf(markdown)).draft).toBe(true);
+  // About 0.3 s on a laptop, 2 s on a busy CI machine.
+  expect(performance.now() - start).toBeLessThan(10_000);
+}, 15_000);
 
 test('parseMarkdown with valid frontmatter has no frontmatterError', async () => {
   const { frontmatterError } = await parseMarkdown({
@@ -1028,7 +1253,6 @@ function publishSql(pending) {
     }
     return base(strings, ...values);
   };
-  sql.begin = base.begin;
   return { sql, queries };
 }
 
@@ -1109,7 +1333,7 @@ test('handleMessage - revalidates even when the last markdown file errors', asyn
   storage.client.get = async () => {
     throw new Error('r2 read failed');
   };
-  const msg = putMessage('a.md');
+  const msg = { ...putMessage('a.md'), attempts: 4 }; // the last try
 
   await handleMessage({
     msg,
@@ -1227,11 +1451,11 @@ test('handleMessage - a docx deleted before it was read is acked without a workf
   expect(queries).toEqual([]);
 });
 
-test('handleMessage - a failure to start the workflow is not acked and sets the PublishFile error', async () => {
+test('handleMessage - a workflow that never starts sets the PublishFile error after the last try', async () => {
   const { sql, queries } = createRecordingSql();
   const { typesense } = createTypesenseMock();
   const create = vi.fn().mockRejectedValue(new Error('workflows down'));
-  const msg = putMessage('report.docx');
+  const msg = { ...putMessage('report.docx'), attempts: 4 };
   const storage = createR2Storage('docx');
   storage.client.head = async () => ({
     customMetadata: { 'publish-id': 'pub-1' },
@@ -1245,7 +1469,7 @@ test('handleMessage - a failure to start the workflow is not acked and sets the 
     env: { DOC_CONVERSION_WORKFLOW: { create } },
   });
 
-  expect(msg.ack).not.toHaveBeenCalled();
+  expect(msg.retry).not.toHaveBeenCalled();
   const update = queries.find((q) => q.text.startsWith('UPDATE "PublishFile"'));
   expect(update.text).toContain("status = 'error'");
   expect(update.values).toEqual([
@@ -1309,6 +1533,7 @@ test('handleMessage - deleting a docx removes its derived folder even without a 
   const storage = {
     type: 'r2',
     client: {
+      head: async () => null,
       list: async ({ prefix }) => {
         listed.push(prefix);
         return {
@@ -1374,7 +1599,6 @@ test('handleMessage - a canvas demotes a PDF at the same address', async () => {
     }
     return baseSql(strings, ...values);
   };
-  wrapped.begin = async (fn) => fn(wrapped);
   const { typesense, calls } = createTypesenseMock();
   const msg = putMessage('x.canvas');
 
@@ -1403,7 +1627,6 @@ test('handleMessage - a published Markdown page demotes a PDF at the same addres
     }
     return baseSql(strings, ...values);
   };
-  wrapped.begin = async (fn) => fn(wrapped);
   const { typesense, calls } = createTypesenseMock();
   const msg = putMessage('report.md');
 
@@ -1419,4 +1642,213 @@ test('handleMessage - a published Markdown page demotes a PDF at the same addres
   expect(demote.text).toContain('app_path = NULL, metadata = NULL');
   expect(demote.values).toEqual(['pdf-1']);
   expect(calls.deleted).toContainEqual({ siteId: 'site-1', id: 'pdf-1' });
+});
+
+// flowershow-ky9t: a file whose processing failed was acked and never retried.
+describe('handleMessage - failed files are retried', () => {
+  /** SQL whose Blob write fails `failures` times, like a database blip. */
+  function createFlakySql(failures) {
+    const { sql, queries } = createRecordingSql();
+    let left = failures;
+    const flaky = (strings, ...values) => {
+      if (strings.join('?').includes('INSERT INTO "Blob"') && left-- > 0) {
+        return Promise.reject(new Error('connection lost'));
+      }
+      return sql(strings, ...values);
+    };
+    return { sql: flaky, queries };
+  }
+  const storageFor = () => {
+    const storage = createR2Storage('# Hi');
+    storage.client.head = async () => ({
+      customMetadata: { 'publish-id': 'pub-1' },
+    });
+    return storage;
+  };
+  const statusUpdates = (queries) =>
+    queries.filter((q) => q.text.startsWith('UPDATE "PublishFile"'));
+  const deliver = (sql, path, attempts) => {
+    const msg = { ...putMessage(path), attempts };
+    const create = vi.fn();
+    return handleMessage({
+      msg,
+      storage: storageFor(),
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: { DOC_CONVERSION_WORKFLOW: { create } },
+    }).then(() => msg);
+  };
+
+  test.each(['page.md', 'custom.css', 'data.csv'])(
+    '%s: retried without an error status, then succeeds',
+    async (path) => {
+      const { sql, queries } = createFlakySql(1);
+
+      const first = await deliver(sql, path, 1);
+      expect(first.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+      expect(first.ack).not.toHaveBeenCalled();
+      expect(statusUpdates(queries)).toEqual([]);
+
+      const second = await deliver(sql, path, 2);
+      expect(second.ack).toHaveBeenCalled();
+      expect(second.retry).not.toHaveBeenCalled();
+      expect(statusUpdates(queries).at(-1).text).toContain("'success'");
+    },
+  );
+
+  test.each(['page.md', 'custom.css', 'data.csv'])(
+    '%s: after the last try the file is marked as failed',
+    async (path) => {
+      const { sql, queries } = createFlakySql(9);
+      const msg = await deliver(sql, path, 4);
+      expect(msg.retry).not.toHaveBeenCalled();
+      expect(msg.ack).toHaveBeenCalled();
+      expect(statusUpdates(queries)).toHaveLength(1);
+      expect(statusUpdates(queries)[0].text).toContain("status = 'error'");
+    },
+  );
+
+  test('a Word document whose conversion cannot start is retried', async () => {
+    const { sql, queries } = createRecordingSql();
+    const msg = putMessage('report.docx');
+    const create = vi.fn().mockRejectedValue(new Error('workflows down'));
+    await handleMessage({
+      msg,
+      storage: storageFor(),
+      sql,
+      typesense: createTypesenseMock().typesense,
+      env: { DOC_CONVERSION_WORKFLOW: { create } },
+    });
+    expect(msg.retry).toHaveBeenCalled();
+    expect(statusUpdates(queries)).toEqual([]);
+  });
+
+  /** Delivers `path`; `storage` and `sql` default to working ones. */
+  const run = async ({ path, attempts = 1, action = 'PutObject', ...over }) => {
+    const { sql, queries } = createRecordingSql();
+    const { typesense, calls } = createTypesenseMock();
+    const msg = { ...putMessage(path), attempts };
+    msg.body.action = action;
+    const storage = over.storage ?? storageFor();
+    await handleMessage({
+      msg,
+      storage,
+      sql: over.sql ?? sql,
+      typesense,
+      env: {},
+    });
+    return { msg, queries, calls };
+  };
+
+  test('the database still down on the last try: no throw, message done', async () => {
+    const down = () => Promise.reject(new Error('connection lost'));
+    const { msg } = await run({ path: 'page.md', attempts: 4, sql: down });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(msg.retry).not.toHaveBeenCalled();
+  });
+
+  test('storage failing on the first look at the file is retried', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => {
+      throw new Error('r2 down');
+    };
+    const { msg } = await run({ path: 'page.md', storage });
+    expect(msg.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+  });
+
+  test('a file deleted before it was read is done, with no row written', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => null;
+    const { msg, queries } = await run({ path: 'page.md', storage });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(queries).toEqual([]);
+  });
+
+  test('data Postgres rejects is an error at once', async () => {
+    const { sql, queries } = createRecordingSql();
+    const rejecting = (strings, ...values) =>
+      strings.join('').includes('INSERT INTO "Blob"')
+        ? Promise.reject(
+            Object.assign(new Error('bad text'), { code: '22021' }),
+          )
+        : sql(strings, ...values);
+    const { msg } = await run({ path: 'page.md', sql: rejecting });
+    expect(msg.retry).not.toHaveBeenCalled();
+    expect(statusUpdates(queries)[0].text).toContain("status = 'error'");
+  });
+
+  test('a retried CSV is added to search even when its row was stored before', async () => {
+    const { sql } = createRecordingSql();
+    const first = await run({ path: 'data.csv' });
+    const sha = first.queries.find((q) =>
+      q.text.startsWith('INSERT INTO "Blob"'),
+    ).values[5];
+    const stored = (strings, ...values) =>
+      strings.join('').includes('SELECT id, sha, metadata')
+        ? [{ id: 'blob-1', sha, metadata: { title: 'data' } }]
+        : sql(strings, ...values);
+    const unchanged = await run({ path: 'data.csv', sql: stored });
+    expect(unchanged.calls.upsert).toBe(0);
+    const retried = await run({ path: 'data.csv', attempts: 2, sql: stored });
+    expect(retried.calls.upsert).toBe(1);
+  });
+
+  test('a retried PDF gets its text extracted again', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'x' });
+    for (const attempts of [1, 1, 2]) {
+      await handleMessage({
+        msg: { ...putMessage('report.pdf'), attempts },
+        storage: storageFor(),
+        sql: createRecordingSql().sql,
+        typesense: createTypesenseMock().typesense,
+        env: { DOC_CONVERSION_WORKFLOW: { create } },
+      });
+    }
+    const [first, again, retry] = create.mock.calls.map(([c]) => c.id);
+    expect(again).toBe(first);
+    expect(retry).not.toBe(first);
+  });
+
+  test('publish: false settles the file before deleting it, and retries a failed delete', async () => {
+    const storage = createR2Storage('---\npublish: false\n---\n# Hi');
+    storage.client.head = async () => ({
+      customMetadata: { 'publish-id': 'pub-1' },
+    });
+    storage.client.delete = async () => {
+      throw new Error('r2 down');
+    };
+    const { msg, queries } = await run({ path: 'page.md', storage });
+    expect(statusUpdates(queries)[0].text).toContain("'success'");
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  test('a delete is retried when the database is unreachable', async () => {
+    const storage = storageFor();
+    storage.client.head = async () => null;
+    const { msg } = await run({
+      path: 'page.md',
+      action: 'DeleteObject',
+      storage,
+      sql: () => Promise.reject(new Error('connection lost')),
+    });
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  test('a late delete keeps a page that was published again', async () => {
+    const { msg, queries } = await run({
+      path: 'page.md',
+      action: 'DeleteObject',
+      attempts: 2,
+    });
+    expect(msg.ack).toHaveBeenCalled();
+    expect(queries).toEqual([]);
+  });
+
+  test('there is one delay per max_retries in the wrangler config', () => {
+    const retries = [...wranglerConfig.matchAll(/max_retries = (\d+)/g)].map(
+      (m) => Number(m[1]),
+    );
+    expect(retries.length).toBeGreaterThan(0);
+    for (const n of retries) expect(n).toBe(RETRY_DELAYS.length);
+  });
 });

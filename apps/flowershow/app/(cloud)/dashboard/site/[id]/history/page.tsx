@@ -12,7 +12,7 @@ export default async function PublishHistoryPage(props: {
 
   const site = await api.site.getById.query({ id: siteId });
   if (!site) notFound();
-  // Editors have no Members tab, so this is where any member can leave.
+  // Editors have no Access tab, so this is where any member can leave.
   const { role } = await api.siteMember.myRole.query({ siteId });
 
   const leave = async () => {

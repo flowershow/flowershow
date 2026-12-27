@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from 'sonner';
 import { Radio, RadioGroup } from '@headlessui/react';
 import type { AccountPlan, PlanSource, Plan as SitePlan } from '@prisma/client';
 import Link from 'next/link';
@@ -127,6 +128,7 @@ export default function Billing({
     onError: (error) => {
       setLoading(false);
       console.error(error);
+      toast.error(error.message);
     },
   });
 
@@ -420,6 +422,7 @@ export default function Billing({
             const interval = subscription.interval as 'month' | 'year';
             const fallback = plans.PREMIUM.price?.[interval];
             const price =
+              subscription.ownPrice ??
               bundleInfo?.prices?.[interval] ??
               (fallback
                 ? { amount: fallback.amount, currency: fallback.currency }

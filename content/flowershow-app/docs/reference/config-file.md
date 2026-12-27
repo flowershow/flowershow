@@ -10,9 +10,26 @@ description: Reference for all available options in the config.json site configu
 > [!important]
 > `config.json` values always win over dashboard settings.
 
+Every option is optional, and a site works without this file. A typical starter, with a name and two navbar links:
+
+```json
+{
+  "siteName": "My Site",
+  "description": "What this site is about",
+  "nav": {
+    "links": [
+      { "name": "Guide", "href": "/guide" },
+      { "name": "About", "href": "/about" }
+    ]
+  }
+}
+```
+
 ## File location
 
 Place `config.json` in the root of your published content folder. For most users that means the root of the repository. If you publish only a subfolder of your vault or repo, place the file inside that subfolder.
+
+If your site syncs from GitHub and `config.json` isn't valid JSON (saved as UTF-8), or `contentInclude` or `contentExclude` isn't a list of paths, the sync stops and your publish history shows what to fix. That sync changes no files; fix the file and push again. `fl` 2.13.0 and later also stops when it can't use the file, says what is wrong and publishes nothing.
 
 ## Options
 
@@ -54,6 +71,19 @@ Path (relative to your content root) or external URL for the default social shar
 
 ```json
 "image": "/assets/social-card.jpg"
+```
+
+---
+
+### `imagePosition`
+
+**Type:** `string`  
+**Default:** `"center"`
+
+Which part of the site `image` a social preview card keeps when it crops the picture to its column. Reads like CSS `object-position`: keywords (`"left bottom"`, `"top"`) or percentages across and down (`"30% 70%"`). A page can set its own `imagePosition` in frontmatter. [[seo-social-metadata#Image position|Learn more →]]
+
+```json
+"imagePosition": "left bottom"
 ```
 
 ---
@@ -417,7 +447,7 @@ Enable or disable the comments section on pages. To fully set up comments, you m
 **Type:** `boolean`  
 **Default:** `false`
 
-Let anyone who can view a Markdown page select text and leave a note, with no account. When it's off, annotations are off on every page; when it's on, a page can opt out with `annotations: false` in frontmatter. Pages with annotations on aren't indexed by search engines. [[annotations|Learn more →]]
+Let anyone who can view a Markdown page select text and leave a note, with no account. On a [[private-sites|private site]], which only invited people can open, only commenters and above can, signed in to their account. When it's off, annotations are off on every page; when it's on, a page can opt out with `annotations: false` in frontmatter. Pages with annotations on aren't indexed by search engines. [[annotations|Learn more →]]
 
 ```json
 "annotations": true
@@ -491,6 +521,19 @@ Show an estimated reading time (e.g. "8 min read") in the page header. Pages can
 
 ```json
 "showReadingTime": true
+```
+
+---
+
+### `showLastUpdated`
+
+**Type:** `boolean`  
+**Default:** `false`
+
+Show "Updated November 30, 2026" in the page header. Pages can override it with `showLastUpdated` in frontmatter, and state the date with `updated`. [[page-headers#last-updated|Learn more →]]
+
+```json
+"showLastUpdated": true
 ```
 
 ---

@@ -1,11 +1,12 @@
 import type {
+  AccountPlan,
   Plan,
   PlanSource,
   Prisma,
   SubscriptionStatus,
 } from '@prisma/client';
 import { env } from '@/env.mjs';
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import { releaseCustomDomain } from '@/lib/custom-domain';
 import { PLAN_LIMITS } from '@/lib/entitlements';
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import { getSiteStorageBytes } from '@/lib/storage-limits';
@@ -110,10 +111,9 @@ async function writeSiteDowngrade(
     data: {
       plan: 'FREE',
       planSource: null,
-      ...(site.customDomain && {
-        customDomain: null,
-        customDomainLiveAt: null,
-      }),
+      // Always: a domain may have been set since we read the site.
+      customDomain: null,
+      customDomainLiveAt: null,
       ...(storageAllowanceBytes !== undefined && { storageAllowanceBytes }),
     },
   });
@@ -125,15 +125,7 @@ async function removeDowngradedDomain(
   domain: string,
 ): Promise<void> {
   if (env.NEXT_PUBLIC_VERCEL_ENV !== 'production') return;
-  try {
-    await removeDomainAndVariantFromVercelProject(domain);
-  } catch (error) {
-    log('Vercel domain removal on downgrade failed', SeverityNumber.ERROR, {
-      siteId,
-      domain,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
+  await releaseCustomDomain(domain);
 }
 
 /**
@@ -145,7 +137,7 @@ async function removeDowngradedDomain(
  * winner's reconcile, or the admin, decides that site). PREMIUM to FREE goes
  * through the same conditional write as downgradeSiteToFree.
  *
- * The read and the writes run in one transaction holding the account row lock,
+ * The read and the writes run in one transaction holding the user row lock,
  * so concurrent reconciles for one user run one at a time. Vercel domains are
  * removed after commit.
  */
@@ -155,7 +147,9 @@ export async function reconcileUserSitePlans(
   const removedDomains: { siteId: string; domain: string }[] = [];
   const changed = await prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "AccountSubscription" WHERE user_id = ${userId} FOR UPDATE`;
+      // The user row always exists, unlike the account subscription (a
+      // granted plan has none).
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
       return reconcileLocked(tx, userId, removedDomains);
     },
     { timeout: 15_000 },
@@ -183,10 +177,18 @@ async function reconcileLocked(
       subscription: { select: { status: true } },
     },
   });
-  const account = await tx.accountSubscription.findUnique({
+  const subscription = await tx.accountSubscription.findUnique({
     where: { userId },
     select: { status: true },
   });
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { accountPlanGrant: true },
+  });
+  // A plan granted by hand covers like a live subscription, whatever Stripe says.
+  const account: AccountPlanInput = user?.accountPlanGrant
+    ? { status: 'active' }
+    : subscription;
 
   const targets = computeSitePlans(
     sites.map((s) => ({
@@ -232,11 +234,17 @@ export async function reconcileAfterSiteChange(
   siteId: string,
 ): Promise<void> {
   try {
-    const account = await prisma.accountSubscription.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
-    if (!account) return;
+    const [account, user] = await Promise.all([
+      prisma.accountSubscription.findUnique({
+        where: { userId },
+        select: { id: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { accountPlanGrant: true },
+      }),
+    ]);
+    if (!account && !user?.accountPlanGrant) return;
     await reconcileUserSitePlans(userId);
   } catch (error) {
     log('Site plan reconcile after site change failed', SeverityNumber.ERROR, {
@@ -245,4 +253,59 @@ export async function reconcileAfterSiteChange(
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/**
+ * A granted plan is set by hand in the DB, so no webhook fires: apply a grant,
+ * or its removal, when the owner next opens the dashboard. One cheap read when
+ * there is nothing to do. Never throws, so the dashboard always renders.
+ */
+export async function reconcileOnDashboardVisit(userId: string): Promise<void> {
+  try {
+    const [user, subscription, accountSites] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { accountPlanGrant: true },
+      }),
+      prisma.accountSubscription.findUnique({
+        where: { userId },
+        select: { status: true },
+      }),
+      prisma.site.count({
+        where: { userId, planSource: 'ACCOUNT', isTemporary: false },
+      }),
+    ]);
+    if (!user?.accountPlanGrant) {
+      // Nothing granted to remove, or a paid plan whose webhooks keep sites right.
+      if (accountSites === 0) return;
+      if (subscription && isCoveringAccountStatus(subscription.status)) return;
+    }
+    await reconcileUserSitePlans(userId);
+  } catch (error) {
+    log('Site plan reconcile on dashboard visit failed', SeverityNumber.ERROR, {
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * The account plan that covers this user's sites, if any: a covering paid
+ * plan first (so it is the one shown and managed), then a granted one.
+ */
+export async function getCoveringAccountPlan(
+  userId: string,
+): Promise<AccountPlan | null> {
+  const [account, user] = await Promise.all([
+    prisma.accountSubscription.findUnique({
+      where: { userId },
+      select: { plan: true, status: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { accountPlanGrant: true },
+    }),
+  ]);
+  if (account && isCoveringAccountStatus(account.status)) return account.plan;
+  return user?.accountPlanGrant ?? null;
 }

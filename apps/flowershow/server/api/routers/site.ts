@@ -9,21 +9,24 @@ import {
   isConvertiblePath,
   isFilePagePath,
   isSiteChromeFile,
+  isNotFoundPageFile,
+  NOT_FOUND_PAGE_FILES,
   MARKDOWN_LIKE_EXTENSIONS,
   matchLinkTarget,
   SITE_CHROME_FILES,
+  SKIPPED_BY_DEFAULT,
   tagIdentity,
 } from '@flowershow/core';
 import { randomUUID } from 'node:crypto';
 import { Blob, Prisma, PrismaClient } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import bcrypt from 'bcryptjs';
-import { revalidateTag, unstable_cache } from 'next/cache';
+import { revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import type { SiteConfig } from '@/components/types';
 import { SiteCreatedEmail } from '@/emails/site-created';
 import { env } from '@/env.mjs';
-import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
+import { ANONYMOUS_USER_ID, hashAnonymousUserId } from '@/lib/anonymous-user';
 import {
   SITE_CREATE_LIMIT_MESSAGE,
   siteCreateAllowed,
@@ -35,26 +38,30 @@ import { buildSiteTree } from '@/lib/build-site-tree';
 import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
 import {
   type ContentType,
-  deleteProject,
   fetchDerivedMarkdown,
   fetchFile,
   generatePresignedUploadUrl,
 } from '@/lib/content-store';
+import { deleteRow } from '@/lib/delete-row';
+import {
+  deleteSiteContent,
+  finishSiteDeletion,
+} from '@/lib/delete-site-content';
 import { pickBlobForSlug } from '@/lib/converted-blob';
 import {
   CUSTOM_CSS_PATH,
   customCssVersion,
   usesGoogleFonts,
 } from '@/lib/custom-css';
+import { parseCardStyle } from '@/lib/social-card-style';
 import {
-  addDomainToVercel,
-  getDomainVariant,
-  isReservedDomain,
-  removeDomainAndVariantFromVercelProject,
-  validDomainRegex,
-} from '@/lib/domains';
+  removeCustomDomain,
+  type SetDomainErrorCode,
+  setCustomDomain,
+} from '@/lib/custom-domain';
 import { sendEmail } from '@/lib/email';
 import { getEntitlements } from '@/lib/entitlements';
+import { checkRepoSource, normalizeRootDir } from '@/lib/github-site-source';
 import { Feature, isFeatureEnabled } from '@/lib/feature-flags';
 import { checkIfBranchExists } from '@/lib/github';
 import { isEmoji } from '@/lib/is-emoji';
@@ -74,6 +81,8 @@ import {
 } from '@/lib/changelog';
 import { filePageYieldsTo } from '@/lib/file-page';
 import { resolveContentLink } from '@/lib/resolve-link';
+import { startedPublishing } from '@/lib/new-account';
+import { isSyncRunning } from '@/lib/running-sync';
 import PostHogClient from '@/lib/server-posthog';
 import {
   deepMerge,
@@ -82,12 +91,14 @@ import {
   validateConfigPatch,
 } from '@/lib/site-config';
 import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
-import { createSiteCollection, deleteSiteCollection } from '@/lib/typesense';
+import { createSiteCollection } from '@/lib/typesense';
 import { extractWikiLinkTarget } from '@/lib/utils';
 import {
   SITE_NAME_MAX_LENGTH,
   validateSiteName,
 } from '@/lib/validate-site-name';
+import { siteCache } from '@/lib/site-cache';
+import { readConfigFile } from '@/lib/site-config-file';
 import {
   assertSiteAccess,
   hasSiteAccess,
@@ -137,7 +148,15 @@ async function narrowSiteForCaller(
     rest.id,
     ctx,
   );
-  if (access) return rest;
+  if (access) {
+    // Visitors get only a hash of the anonymous owner's ID: enough for the
+    // banner to recognise the owner's own browser.
+    return {
+      ...rest,
+      anonymousOwnerId:
+        rest.anonymousOwnerId && hashAnonymousUserId(rest.anonymousOwnerId),
+    };
+  }
   // No access to this restricted site: drop internal metadata, keep routing fields.
   const {
     ghRepository: _ghRepository,
@@ -154,6 +173,47 @@ async function narrowSiteForCaller(
   } = rest;
   return anonymous;
 }
+
+/** The line in the publish history about files on the default skip list. */
+function skippedNote(
+  files: {
+    path: string;
+    changeType: string;
+    status: string;
+    error: string | null;
+  }[],
+): string | null {
+  const deleted = files.filter(
+    (f) => f.changeType === 'deleted' && f.status === 'success',
+  );
+  const skipped = files
+    .filter((f) => f.error === SKIPPED_BY_DEFAULT)
+    .map(({ path }) => ({
+      path,
+      removed: deleted.some(
+        (f) =>
+          f.path === path || (path.endsWith('/') && f.path.startsWith(path)),
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.removed) - Number(a.removed) || a.path.localeCompare(b.path),
+    );
+  if (skipped.length === 0) return null;
+  const names = skipped
+    .slice(0, 5)
+    .map((f) => (f.removed ? `${f.path} (removed from your site)` : f.path));
+  const more = skipped.length - names.length;
+  return `Skipped ${skipped.length} by default: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
+}
+
+const DOMAIN_ERROR_TRPC_CODE = {
+  invalid_domain: 'BAD_REQUEST',
+  premium_required: 'FORBIDDEN',
+  domain_in_use: 'CONFLICT',
+  domain_busy: 'CONFLICT',
+  domain_refused: 'INTERNAL_SERVER_ERROR',
+} as const satisfies Record<SetDomainErrorCode, TRPCError['code']>;
 
 export const siteRouter = createTRPCRouter({
   get: publicProcedure
@@ -326,6 +386,7 @@ export const siteRouter = createTRPCRouter({
       await posthog.shutdown();
 
       await reconcileAfterSiteChange(ctx.session.user.id, created.id);
+      await startedPublishing(ctx.session.user.id);
 
       const fresh = await ctx.db.site.findUnique({
         where: { id: created.id },
@@ -356,7 +417,7 @@ export const siteRouter = createTRPCRouter({
           installationRepository: {
             select: {
               repositoryFullName: true,
-              installation: { select: { installationId: true } },
+              installation: { select: { id: true, installationId: true } },
             },
           },
         },
@@ -389,90 +450,72 @@ export const siteRouter = createTRPCRouter({
 
       if (key === 'customDomain') {
         const newDomain = toNullIfEmpty(value);
-        if (newDomain && !isFeatureEnabled(Feature.CustomDomain, site)) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'Custom domains require a Premium plan',
+        if (newDomain) {
+          // Re-saving resets the redirect too, so an owner can undo a stuck one.
+          const result = await setCustomDomain(site, newDomain, {
+            db: ctx.db,
+            resetLive: true,
           });
-        }
-        // Users get an auto-assigned subdomain on our site domain; they must not
-        // be able to claim one of our own domains as a "custom domain".
-        if (newDomain && isReservedDomain(newDomain)) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message:
-              'This domain is not available. Please enter a domain you own.',
-          });
-        }
-        if (!newDomain) {
-          await ctx.db.site.update({
-            where: { id },
-            data: { customDomain: null, customDomainLiveAt: null },
-            select: fullSiteSelect,
-          });
-
-          // Remove old domain from Vercel
-          if (
-            env.NEXT_PUBLIC_VERCEL_ENV === 'production' &&
-            site.customDomain
-          ) {
-            await removeDomainAndVariantFromVercelProject(site.customDomain);
+          if (!result.ok) {
+            throw new TRPCError({
+              code: DOMAIN_ERROR_TRPC_CODE[result.code],
+              message: result.message,
+            });
           }
         } else {
-          if (env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
-            if (!validDomainRegex.test(newDomain)) {
-              throw new TRPCError({
-                code: 'BAD_REQUEST',
-                message: 'Invalid domain',
-              });
-            }
-
-            await ctx.db.site.update({
-              where: { id },
-              // Redirect to the domain only once a request comes through it.
-              // Re-saving resets it too, so an owner can undo a stuck redirect.
-              data: { customDomain: newDomain, customDomainLiveAt: null },
-              select: fullSiteSelect,
-            });
-
-            // Provision domain(s) in Vercel (best-effort)
-            await Promise.all([
-              addDomainToVercel(newDomain),
-              // www ↔ apex variant redirects to the registered domain at Vercel's edge
-              addDomainToVercel(getDomainVariant(newDomain), newDomain),
-            ]);
-
-            // If the site had a different customDomain before, we need to remove it from Vercel
-            if (site.customDomain && site.customDomain !== newDomain) {
-              await removeDomainAndVariantFromVercelProject(site.customDomain);
-            }
-          } else {
-            // Non-production: only update DB
-            await ctx.db.site.update({
-              where: { id },
-              data: { customDomain: value, customDomainLiveAt: null },
-            });
-          }
+          await removeCustomDomain(site, { db: ctx.db });
         }
       } else if (key === 'rootDir') {
-        const newRoot = toNullIfEmpty(value);
-
+        const refuse = (message: string) =>
+          new TRPCError({ code: 'BAD_REQUEST', message });
+        const newRoot = normalizeRootDir(value);
+        if (newRoot === undefined) {
+          throw refuse(
+            'Give the folder as a path inside the repository, e.g. docs/site. A folder inside a one-letter folder is not supported yet.',
+          );
+        }
+        const { ghBranch, installationRepository } = site;
+        if (!repoFullName || !ghBranch || !installationRepository) {
+          throw refuse(
+            "This site isn't connected to GitHub right now, so its root directory can't change. Restore the connection first.",
+          );
+        }
+        // A sync removes every page that isn't in the folder, so a mistyped
+        // folder would empty the site.
+        const { id: installationDbId, installationId } =
+          installationRepository.installation;
+        const source = await checkRepoSource(
+          { fullName: repoFullName, installationDbId },
+          ghBranch,
+          newRoot,
+        );
+        if (!source.ok) {
+          throw refuse(
+            source.code === 'root_dir_not_found' ||
+              source.code === 'branch_not_found'
+              ? source.message
+              : `Couldn't read ${repoFullName} on GitHub, so nothing was changed. Try again in a minute, and check that the Flowershow GitHub App still has access to it.`,
+          );
+        }
+        // Files a running sync has uploaded but not yet listed would stay online.
+        if (await isSyncRunning(id)) {
+          throw refuse(
+            'This site is still syncing. Change the root directory when it has finished.',
+          );
+        }
+        // The sync replaces the old folder's files with the new one's. Save only
+        // once it has started: if it can't, nothing changes.
+        await triggerGitHubSyncWorkflow({
+          siteId: id,
+          ghRepository: repoFullName,
+          ghBranch: source.branch, // its current name, if it was renamed
+          rootDir: newRoot,
+          githubInstallationId: installationId.toString(),
+        });
         await ctx.db.site.update({
           where: { id },
-          data: { rootDir: newRoot },
+          data: { rootDir: newRoot, ghBranch: source.branch },
         });
-        await deleteProject(id).catch(() => {}); // TODO handle it in a better way
-        if (repoFullName && site.ghBranch) {
-          await triggerGitHubSyncWorkflow({
-            siteId: id,
-            ghRepository: repoFullName,
-            ghBranch: site.ghBranch,
-            rootDir: newRoot,
-            githubInstallationId:
-              site.installationRepository?.installation?.installationId?.toString() ??
-              undefined,
-          });
-        }
       } else {
         const converted = parseIfBoolString(value);
         await ctx.db.site.update({
@@ -609,7 +652,7 @@ export const siteRouter = createTRPCRouter({
           throw new TRPCError({
             code: 'FORBIDDEN',
             message: members
-              ? 'Only invited people needs a Premium plan'
+              ? 'Closing your site to everyone else needs a Premium plan'
               : 'Password protection requires a Premium plan',
           });
         }
@@ -619,7 +662,7 @@ export const siteRouter = createTRPCRouter({
       if (input.password && !usesPassword) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: 'A password only applies to Anyone with the password',
+          message: 'A password only applies to Can read with a password',
         });
       }
       // The stored hash is kept only while the site stays on the password;
@@ -867,18 +910,11 @@ export const siteRouter = createTRPCRouter({
         });
       }
 
-      await ctx.db.site.delete({
-        where: { id: site.id },
-      });
-
-      if (site.customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
-        await removeDomainAndVariantFromVercelProject(site.customDomain);
-      }
-
-      await deleteProject(site.id);
-      await deleteSiteCollection(site.id);
+      await deleteSiteContent(site.id);
+      await deleteRow(() => ctx.db.site.delete({ where: { id: site.id } }));
 
       const posthog = PostHogClient();
+      await finishSiteDeletion(site, posthog);
       posthog.capture({
         distinctId: site.userId,
         event: 'site_deleted',
@@ -900,6 +936,8 @@ export const siteRouter = createTRPCRouter({
         isInProgress: boolean;
         lastPublishedAt: Date | null;
         hasLiveContent: boolean;
+        /** Files of the latest publish that failed; their errors are in the publish history. */
+        failedFiles: number;
       }> => {
         const site = await ctx.db.site.findUnique({
           where: { id: input.id },
@@ -938,6 +976,7 @@ export const siteRouter = createTRPCRouter({
               isInProgress: false,
               lastPublishedAt: latestBlob._max.updatedAt,
               hasLiveContent: true,
+              failedFiles: 0,
             };
           }
           return {
@@ -945,6 +984,7 @@ export const siteRouter = createTRPCRouter({
             isInProgress: false,
             lastPublishedAt: null,
             hasLiveContent: false,
+            failedFiles: 0,
           };
         }
 
@@ -962,14 +1002,23 @@ export const siteRouter = createTRPCRouter({
             isInProgress: true,
             lastPublishedAt: latestPublish.startedAt,
             hasLiveContent: Boolean(hasSomePublishedContent),
+            failedFiles: 0,
           };
         }
+
+        const failedFiles = await ctx.db.publishFile.count({
+          where: {
+            publishId: latestPublish.id,
+            status: { in: ['error', 'expired'] },
+          },
+        });
 
         return {
           isUnpublished: false,
           isInProgress: false,
           lastPublishedAt: latestPublish.completedAt ?? latestPublish.startedAt,
           hasLiveContent: true,
+          failedFiles,
         };
       },
     ),
@@ -1024,6 +1073,7 @@ export const siteRouter = createTRPCRouter({
             source: p.source,
             gitCommitSha: p.gitCommitSha,
             gitCommitMessage: p.gitCommitMessage,
+            note: null,
             publishedBy: p.user?.username ?? null,
             isInProgress: false,
             legacy: true,
@@ -1038,7 +1088,7 @@ export const siteRouter = createTRPCRouter({
           };
         }
 
-        const files = p.files;
+        const files = p.files.filter((f) => f.error !== SKIPPED_BY_DEFAULT);
         // 'expired' files never arrived in storage, so they are failures.
         const failed = (f: (typeof files)[number]) =>
           f.status === 'error' || f.status === 'expired';
@@ -1050,6 +1100,7 @@ export const siteRouter = createTRPCRouter({
           source: p.source,
           gitCommitSha: p.gitCommitSha,
           gitCommitMessage: p.gitCommitMessage,
+          note: skippedNote(p.files),
           publishedBy: p.user?.username ?? null,
           isInProgress: !p.completedAt,
           legacy: false,
@@ -1065,7 +1116,8 @@ export const siteRouter = createTRPCRouter({
             errors: files.filter(failed).length,
             canceled: files.filter((f) => f.status === 'canceled').length,
           },
-          files,
+          // Failed files first, so an error isn't lost in a long list.
+          files: [...files.filter(failed), ...files.filter((f) => !failed(f))],
         };
       });
     }),
@@ -1098,8 +1150,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (_input) => {
+      return await siteCache(
+        async () => {
           const content = await fetchFile({
             projectId: site.id,
             path: CUSTOM_CSS_PATH,
@@ -1108,14 +1160,17 @@ export const siteRouter = createTRPCRouter({
           return {
             version: customCssVersion(content),
             usesGoogleFonts: usesGoogleFonts(content),
+            // Fonts and colours for the site's social cards.
+            card: parseCardStyle(content),
           };
         },
-        ['custom-stylesheet'],
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-css`],
+          siteId: input.siteId,
+          name: 'getCustomStylesheet',
+          deps: [input, site],
+          tags: [`${input.siteId}-css`],
         },
-      )(input);
+      );
     }),
 
   /**
@@ -1145,24 +1200,20 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
-          try {
-            return await fetchFile({
-              projectId: site.id,
-              path: input.path,
-            });
-          } catch {
-            return null;
-          }
-        },
-        // `path` is part of the cached input, so each file has its own entry.
-        ['site-chrome-file-html'],
-        {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`],
-        },
-      )(input);
+      try {
+        return await siteCache(
+          () => fetchFile({ projectId: site.id, path: input.path }),
+          {
+            siteId: input.siteId,
+            name: 'getSiteChromeFile',
+            deps: [input, site],
+          },
+        );
+      } catch (error) {
+        // Storage is unreachable: the default footer or navbar, for this view.
+        console.error('Could not read site file', { ...input, error });
+        return null;
+      }
     }),
 
   // Ungated branding subset (title, logo, favicon) for the login page, which
@@ -1174,80 +1225,75 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      return await unstable_cache(
-        async (input) => {
-          const site = await ctx.db.site.findUnique({
-            where: { id: input.siteId },
-            select: {
-              id: true,
-              customDomain: true,
-              subdomain: true,
-              configJson: true,
-              privacyMode: true,
-            },
+      const load = async (useFile: boolean) => {
+        const site = await ctx.db.site.findUnique({
+          where: { id: input.siteId },
+          select: {
+            id: true,
+            customDomain: true,
+            subdomain: true,
+            configJson: true,
+            privacyMode: true,
+          },
+        });
+
+        if (!site) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Site not found',
           });
+        }
 
-          if (!site) {
-            throw new TRPCError({
-              code: 'NOT_FOUND',
-              message: 'Site not found',
-            });
-          }
+        // Restricted sites: title only, from DB config. No logo or favicon,
+        // and no content read from storage.
+        if (isRestricted(site.privacyMode)) {
+          const dbOnly = resolveSiteConfig(
+            (site.configJson ?? null) as SiteConfig | null,
+            null,
+            { siteId: site.id },
+          );
+          return { title: dbOnly?.title ?? null, logo: null, favicon: null };
+        }
 
-          // Restricted sites: title only, from DB config. No logo or favicon,
-          // and no content read from storage.
-          if (isRestricted(site.privacyMode)) {
-            const dbOnly = resolveSiteConfig(
-              (site.configJson ?? null) as SiteConfig | null,
-              null,
-              { siteId: site.id },
-            );
-            return { title: dbOnly?.title ?? null, logo: null, favicon: null };
-          }
+        const siteHostname =
+          site.customDomain ??
+          `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
-          const siteHostname =
-            site.customDomain ??
-            `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
+        const fileConfig = useFile ? await readConfigFile(site.id) : null;
 
-          let fileConfig: SiteConfig | null = null;
-          try {
-            const configJson = await fetchFile({
-              projectId: site.id,
-              path: 'config.json',
-            });
-            fileConfig = configJson
-              ? (JSON.parse(configJson) as SiteConfig)
-              : null;
-          } catch {
-            // missing or invalid config.json — fall back to DB config only
-          }
+        const dbConfigJson = (site.configJson ?? null) as SiteConfig | null;
+        const resolved = resolveSiteConfig(dbConfigJson, fileConfig, {
+          siteId: site.id,
+        });
+        if (!resolved) return null;
 
-          const dbConfigJson = (site.configJson ?? null) as SiteConfig | null;
-          const resolved = resolveSiteConfig(dbConfigJson, fileConfig, {
-            siteId: site.id,
-          });
-          if (!resolved) return null;
+        // TODO: nav.logo is deprecated in favour of root logo
+        const rawLogo = resolved.logo ?? resolved.nav?.logo ?? null;
+        const rawFavicon = resolved.favicon ?? null;
+        const resolveBrand = (value: string) =>
+          isEmoji(value)
+            ? value
+            : resolveContentLink({ target: value, siteHostname });
 
-          // TODO: nav.logo is deprecated in favour of root logo
-          const rawLogo = resolved.logo ?? resolved.nav?.logo ?? null;
-          const rawFavicon = resolved.favicon ?? null;
-          const resolveBrand = (value: string) =>
-            isEmoji(value)
-              ? value
-              : resolveContentLink({ target: value, siteHostname });
-
-          return {
-            title: resolved.title ?? null,
-            logo: rawLogo ? resolveBrand(rawLogo) : null,
-            favicon: rawFavicon ? resolveBrand(rawFavicon) : null,
-          };
-        },
-        undefined,
-        {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-branding`],
-        },
-      )(input);
+        return {
+          title: resolved.title ?? null,
+          logo: rawLogo ? resolveBrand(rawLogo) : null,
+          favicon: rawFavicon ? resolveBrand(rawFavicon) : null,
+        };
+      };
+      try {
+        return await siteCache(() => load(true), {
+          siteId: input.siteId,
+          name: 'getSiteBranding',
+          deps: [input],
+          tags: [`${input.siteId}-branding`],
+        });
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        // Storage is unreachable: the dashboard config alone, for this view.
+        console.error('Could not read config.json', { ...input, error });
+        return await load(false);
+      }
     }),
 
   getConfig: publicProcedure
@@ -1280,39 +1326,34 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
-          const siteHostname =
-            site.customDomain ??
-            `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
+      const load = async (useFile: boolean) => {
+        const siteHostname =
+          site.customDomain ??
+          `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
-          let fileConfig: SiteConfig | null = null;
-          try {
-            const configJson = await fetchFile({
-              projectId: site.id,
-              path: 'config.json',
-            });
-            fileConfig = configJson
-              ? (JSON.parse(configJson) as SiteConfig)
-              : null;
-          } catch {
-            // missing or invalid config.json — fall back to DB config only
-          }
+        const fileConfig = useFile ? await readConfigFile(site.id) : null;
 
-          const dbConfigJson = (site.configJson ?? null) as SiteConfig | null;
-          if (!fileConfig && !dbConfigJson) return null;
+        const dbConfigJson = (site.configJson ?? null) as SiteConfig | null;
+        if (!fileConfig && !dbConfigJson) return null;
 
-          return resolveSiteConfig(dbConfigJson, fileConfig, {
-            siteHostname,
-            siteId: site.id,
-          });
-        },
-        undefined,
-        {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-config`],
-        },
-      )(input);
+        return resolveSiteConfig(dbConfigJson, fileConfig, {
+          siteHostname,
+          siteId: site.id,
+        });
+      };
+      try {
+        return await siteCache(() => load(true), {
+          siteId: input.siteId,
+          name: 'getConfig',
+          deps: [input, site],
+          tags: [`${input.siteId}-config`],
+        });
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        // Storage is unreachable: the dashboard config alone, for this view.
+        console.error('Could not read config.json', { ...input, error });
+        return await load(false);
+      }
     }),
 
   getSiteTree: publicProcedure
@@ -1341,8 +1382,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const siteHostname =
             site.customDomain ??
             `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
@@ -1371,7 +1412,7 @@ export const siteRouter = createTRPCRouter({
                 },
               ],
               // Reserved site-chrome files (`_footer.html`) are not pages.
-              path: { notIn: [...SITE_CHROME_FILES] },
+              path: { notIn: [...SITE_CHROME_FILES, ...NOT_FOUND_PAGE_FILES] },
             },
             select: {
               path: true,
@@ -1432,12 +1473,13 @@ export const siteRouter = createTRPCRouter({
 
           return tree.children;
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-sitemap`],
+          siteId: input.siteId,
+          name: 'getSiteTree',
+          deps: [input, site],
+          tags: [`${input.siteId}-sitemap`],
         },
-      )(input);
+      );
     }),
   getListComponentItems: publicProcedure
     .input(
@@ -1464,9 +1506,9 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
-          const _dir = input.dir.replace(/^\//, '');
+      return await siteCache(
+        async () => {
+          const _dir = (input.dir ?? '').replace(/^\//, '');
           const dir = _dir && (_dir.endsWith('/') ? _dir : `${_dir}/`);
           const dirReadmePattern = dir + 'README.(mdx?|docx)';
           const dirIndexPattern = dir + 'index.(mdx?|docx)';
@@ -1512,7 +1554,7 @@ export const siteRouter = createTRPCRouter({
 
           const items = blobs.map((blob) => {
             const metadata = blob.metadata as PageMetadata | null;
-            const mediaFrontmatterField = input.slots.media ?? 'image';
+            const mediaFrontmatterField = input.slots?.media ?? 'image';
 
             if (metadata?.[mediaFrontmatterField]) {
               let value = metadata[mediaFrontmatterField];
@@ -1539,12 +1581,13 @@ export const siteRouter = createTRPCRouter({
             items,
           };
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${site.id}`, `${site.id}-${input.dir}-catalog`],
+          siteId: site.id,
+          name: 'getListComponentItems',
+          deps: [input, site],
+          tags: [`${site.id}-${input.dir}-catalog`],
         },
-      )(input);
+      );
     }),
   getChangelogEntries: publicProcedure
     .input(
@@ -1565,8 +1608,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const dir = normalizeDir(input.dir);
           const siteHostname =
             site.customDomain ??
@@ -1613,12 +1656,13 @@ export const siteRouter = createTRPCRouter({
 
           return { entries };
         },
-        undefined,
         {
-          revalidate: 60,
-          tags: [`${site.id}`, `${site.id}-${input.dir}-changelog`],
+          siteId: site.id,
+          name: 'getChangelogEntries',
+          deps: [input, site],
+          tags: [`${site.id}-${input.dir}-changelog`],
         },
-      )(input);
+      );
     }),
   getBlob: publicProcedure
     .input(
@@ -1634,8 +1678,8 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           // Try to find by permalink first, then fallback to appPath
           let blob = await ctx.db.blob.findFirst({
             where: {
@@ -1662,6 +1706,11 @@ export const siteRouter = createTRPCRouter({
             blob = pickBlobForSlug(candidates) ?? null;
           }
 
+          // The whole site's paths are read only when a lookup needs them
+          // (changelog and file-page URLs, wiki links in frontmatter). Reading
+          // them on every miss cost ~1 row per site file per uncached page.
+          // This runs inside siteCache, where a nested cached read
+          // never reads its cache, so a shared cached list would not help.
           let siteFilePaths: string[] | undefined;
           const getSiteFilePaths = async () =>
             (siteFilePaths ??= (
@@ -1718,6 +1767,8 @@ export const siteRouter = createTRPCRouter({
                 siteId: input.siteId,
                 extension: { in: extensions },
                 appPath: { not: null },
+                // the 404 page is never the home page
+                path: { notIn: [...NOT_FOUND_PAGE_FILES] },
               },
               orderBy: [
                 { appPath: { sort: 'asc', nulls: 'last' } },
@@ -1761,39 +1812,26 @@ export const siteRouter = createTRPCRouter({
             `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
           const metadata = blob.metadata as PageMetadata | null;
-          const siteFiles = (await getSiteFilePaths()).map((p) => ({
-            path: p,
-          }));
-
-          ['image', 'avatar'].forEach((key) => {
-            if (metadata?.[key]) {
-              let value = metadata[key];
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-
-              metadata[key] = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
+          const resolveFrontmatterLink = async (target: string) => {
+            const wikiTarget = extractWikiLinkTarget(target);
+            if (wikiTarget !== null) {
+              const siteFiles = (await getSiteFilePaths()).map((p) => ({
+                path: p,
+              }));
+              target =
+                matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
             }
-          });
+            return resolveContentLink({ target, siteHostname });
+          };
 
-          if (metadata?.cta) {
-            metadata?.cta.forEach((c) => {
-              let value = c.href;
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-              c.href = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
-            });
+          for (const key of ['image', 'avatar']) {
+            if (metadata?.[key]) {
+              metadata[key] = await resolveFrontmatterLink(metadata[key]);
+            }
+          }
+
+          for (const c of metadata?.cta ?? []) {
+            c.href = await resolveFrontmatterLink(c.href);
           }
 
           if (
@@ -1802,43 +1840,27 @@ export const siteRouter = createTRPCRouter({
             !Array.isArray(metadata.hero)
           ) {
             if (typeof metadata.hero.image === 'string') {
-              let value = metadata.hero.image;
-              const wikiTarget = extractWikiLinkTarget(value);
-              if (wikiTarget !== null) {
-                value =
-                  matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-              }
-
-              metadata.hero.image = resolveContentLink({
-                target: value,
-                siteHostname,
-              });
+              metadata.hero.image = await resolveFrontmatterLink(
+                metadata.hero.image,
+              );
             }
 
             if (Array.isArray(metadata.hero.cta)) {
-              metadata.hero.cta.forEach((c) => {
-                let value = c.href;
-                const wikiTarget = extractWikiLinkTarget(value);
-                if (wikiTarget !== null) {
-                  value =
-                    matchLinkTarget(wikiTarget, siteFiles)?.path ?? wikiTarget;
-                }
-                c.href = resolveContentLink({
-                  target: value,
-                  siteHostname,
-                });
-              });
+              for (const c of metadata.hero.cta) {
+                c.href = await resolveFrontmatterLink(c.href);
+              }
             }
           }
 
           return blob;
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-${input.slug}`],
+          siteId: input.siteId,
+          name: 'getBlob',
+          deps: [input],
+          tags: [`${input.siteId}-${input.slug}`],
         },
-      )(input);
+      );
     }),
   getBlobByPath: publicProcedure
     .input(
@@ -1854,8 +1876,8 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const blob = await ctx.db.blob.findFirst({
             where: {
               siteId: input.siteId,
@@ -1873,12 +1895,13 @@ export const siteRouter = createTRPCRouter({
 
           return blob;
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-${input.path}`],
+          siteId: input.siteId,
+          name: 'getBlobByPath',
+          deps: [input],
+          tags: [`${input.siteId}-${input.path}`],
         },
-      )(input);
+      );
     }),
   getBlobContent: publicProcedure
     .input(
@@ -1907,8 +1930,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(blobForTags.site, blobForTags.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const blob = await ctx.db.blob.findFirst({
             where: {
               id: input.id,
@@ -1941,12 +1964,13 @@ export const siteRouter = createTRPCRouter({
 
           return content;
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${blobForTags.siteId}`, `${input.id}`],
+          siteId: blobForTags.siteId,
+          name: 'getBlobContent',
+          deps: [input],
+          tags: [`${input.id}`],
         },
-      )(input);
+      );
     }),
   getAuthors: publicProcedure
     .input(
@@ -1981,8 +2005,8 @@ export const siteRouter = createTRPCRouter({
 
         await assertSiteAccess(site, input.siteId, ctx);
 
-        return await unstable_cache(
-          async (input) => {
+        return await siteCache(
+          async () => {
             const siteHostname =
               site.customDomain ??
               `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
@@ -2000,12 +2024,13 @@ export const siteRouter = createTRPCRouter({
               files,
             });
           },
-          undefined,
           {
-            revalidate: 60,
-            tags: [`${input.siteId}`, `${input.siteId}-authors`],
+            siteId: input.siteId,
+            name: 'getAuthors',
+            deps: [input, site],
+            tags: [`${input.siteId}-authors`],
           },
-        )(input);
+        );
       },
     ),
   getPermalinksMapping: publicProcedure
@@ -2030,8 +2055,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const siteHostname =
             site.customDomain ??
             `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
@@ -2059,12 +2084,13 @@ export const siteRouter = createTRPCRouter({
 
           return mapping;
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-permalinks-mapping`],
+          siteId: input.siteId,
+          name: 'getPermalinksMapping',
+          deps: [input, site],
+          tags: [`${input.siteId}-permalinks-mapping`],
         },
-      )(input);
+      );
     }),
   getPermalinks: publicProcedure
     .input(
@@ -2088,8 +2114,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const blobs = await ctx.db.blob.findMany({
             where: {
               siteId: site.id,
@@ -2117,12 +2143,13 @@ export const siteRouter = createTRPCRouter({
 
           return permalinks;
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-permalinks`],
+          siteId: input.siteId,
+          name: 'getPermalinks',
+          deps: [input, site],
+          tags: [`${input.siteId}-permalinks`],
         },
-      )(input);
+      );
     }),
   getAllBlobPaths: publicProcedure
     .input(
@@ -2146,8 +2173,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const blobs = await ctx.db.blob.findMany({
             where: {
               siteId: input.siteId,
@@ -2162,12 +2189,13 @@ export const siteRouter = createTRPCRouter({
 
           return blobs.map((blob) => '/' + blob.path); // TODO prepend paths in the db with leading slash
         },
-        undefined,
         {
-          revalidate: 60, // 1 minute
-          tags: [`${input.siteId}`, `${input.siteId}-blob-paths`],
+          siteId: input.siteId,
+          name: 'getAllBlobPaths',
+          deps: [input],
+          tags: [`${input.siteId}-blob-paths`],
         },
-      )(input);
+      );
     }),
   getImageDimensionsMap: publicProcedure
     .input(
@@ -2183,8 +2211,8 @@ export const siteRouter = createTRPCRouter({
 
       await assertSiteAccess(site, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const blobs = await ctx.db.blob.findMany({
             where: {
               siteId: input.siteId,
@@ -2209,12 +2237,13 @@ export const siteRouter = createTRPCRouter({
           }
           return map;
         },
-        undefined,
         {
-          revalidate: 60,
-          tags: [`${input.siteId}`, `${input.siteId}-image-dimensions`],
+          siteId: input.siteId,
+          name: 'getImageDimensionsMap',
+          deps: [input],
+          tags: [`${input.siteId}-image-dimensions`],
         },
-      )(input);
+      );
     }),
   disconnectGitHub: protectedProcedure
     .input(z.object({ siteId: z.string().min(1) }))
@@ -2507,14 +2536,14 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const links = await ctx.db.link.findMany({
-            where: { targetBlobId: input.blobId },
+            where: { siteId: input.siteId, targetBlobId: input.blobId },
             distinct: ['sourceBlobId'],
             select: {
               sourceBlob: {
-                select: { appPath: true, metadata: true },
+                select: { path: true, appPath: true, metadata: true },
               },
             },
             orderBy: { sourceBlob: { path: 'asc' } },
@@ -2524,7 +2553,11 @@ export const siteRouter = createTRPCRouter({
             links
               // A draft is reachable by URL but never advertised: listing it
               // here would show its title on every page it links to
-              .filter(({ sourceBlob }) => !isDraft(sourceBlob.metadata))
+              .filter(
+                ({ sourceBlob }) =>
+                  !isDraft(sourceBlob.metadata) &&
+                  !isNotFoundPageFile(sourceBlob.path),
+              )
               .map(({ sourceBlob }) => ({
                 appPath: sourceBlob.appPath,
                 title: (sourceBlob.metadata as Record<string, unknown> | null)
@@ -2533,12 +2566,12 @@ export const siteRouter = createTRPCRouter({
               .filter((b) => b.appPath !== null)
           );
         },
-        undefined,
         {
-          revalidate: 60,
-          tags: [`${input.siteId}`],
+          siteId: input.siteId,
+          name: 'getBacklinks',
+          deps: [input],
         },
-      )(input);
+      );
     }),
   getGraphData: publicProcedure
     .input(
@@ -2554,13 +2587,13 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           if (!input.blobId) {
             const [allBlobs, links] = await Promise.all([
               ctx.db.blob.findMany({
                 where: { siteId: input.siteId, appPath: { not: null } },
-                select: { id: true, appPath: true, metadata: true },
+                select: { id: true, path: true, appPath: true, metadata: true },
               }),
               ctx.db.link.findMany({
                 where: { siteId: input.siteId, targetBlobId: { not: null } },
@@ -2570,7 +2603,9 @@ export const siteRouter = createTRPCRouter({
             ]);
 
             // A draft is never advertised, so it is not a node (nor its links)
-            const blobs = allBlobs.filter((b) => !isDraft(b.metadata));
+            const blobs = allBlobs.filter(
+              (b) => !isDraft(b.metadata) && !isNotFoundPageFile(b.path),
+            );
             const blobIds = new Set(blobs.map((b) => b.id));
 
             return {
@@ -2618,8 +2653,12 @@ export const siteRouter = createTRPCRouter({
 
           const [neighborBlobs, interLinks] = await Promise.all([
             ctx.db.blob.findMany({
-              where: { id: { in: neighborIdList }, appPath: { not: null } },
-              select: { id: true, appPath: true, metadata: true },
+              where: {
+                siteId: input.siteId,
+                id: { in: neighborIdList },
+                appPath: { not: null },
+              },
+              select: { id: true, path: true, appPath: true, metadata: true },
             }),
             ctx.db.link.findMany({
               where: {
@@ -2648,7 +2687,9 @@ export const siteRouter = createTRPCRouter({
           // Drop draft neighbours (and their links); a draft focal page keeps
           // itself, since its viewer is already on it
           const blobs = neighborBlobs.filter(
-            (b) => b.id === input.blobId || !isDraft(b.metadata),
+            (b) =>
+              b.id === input.blobId ||
+              (!isDraft(b.metadata) && !isNotFoundPageFile(b.path)),
           );
           const blobIds = new Set(blobs.map((b) => b.id));
 
@@ -2673,17 +2714,17 @@ export const siteRouter = createTRPCRouter({
               })),
           };
         },
-        undefined,
         {
-          revalidate: 60,
+          siteId: input.siteId,
+          name: 'getGraphData',
+          deps: [input],
           tags: [
-            `${input.siteId}`,
             input.blobId
               ? `${input.siteId}-graph-${input.blobId}`
               : `${input.siteId}-global-graph`,
           ],
         },
-      )(input);
+      );
     }),
   // Tag index for the `/tags` page: every distinct tag on the site (folded by
   // case-insensitive identity, first-seen display casing) with a page count.
@@ -2697,8 +2738,8 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const [rows, drafts] = await Promise.all([
             ctx.db.tag.findMany({
               where: { siteId: input.siteId },
@@ -2707,6 +2748,14 @@ export const siteRouter = createTRPCRouter({
             // Drafts' tags do not count (a draft is never listed)
             draftBlobIds(ctx.db, input.siteId),
           ]);
+          const notFoundBlobs = await ctx.db.blob.findMany({
+            where: {
+              siteId: input.siteId,
+              path: { in: [...NOT_FOUND_PAGE_FILES] },
+            },
+            select: { id: true },
+          });
+          for (const b of notFoundBlobs) drafts.add(b.id);
 
           // Aggregate by identity so `#Book` and `#book` count as one tag.
           const byId = new Map<string, { tag: string; blobs: Set<string> }>();
@@ -2725,12 +2774,12 @@ export const siteRouter = createTRPCRouter({
             .map((e) => ({ tag: e.tag, count: e.blobs.size }))
             .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
         },
-        undefined,
         {
-          revalidate: 60,
-          tags: [`${input.siteId}`],
+          siteId: input.siteId,
+          name: 'getTagIndex',
+          deps: [input],
         },
-      )(input);
+      );
     }),
   // Pages carrying a given tag, for the `/tags/{tag}` page. Descendant-inclusive
   // (a parent tag surfaces its subtree, e.g. `book` includes `book/fiction`) and
@@ -2750,8 +2799,8 @@ export const siteRouter = createTRPCRouter({
       });
       await assertSiteAccess(siteForAccess, input.siteId, ctx);
 
-      return await unstable_cache(
-        async (input) => {
+      return await siteCache(
+        async () => {
           const q = tagIdentity(input.tag);
           if (!q) return [];
 
@@ -2766,7 +2815,12 @@ export const siteRouter = createTRPCRouter({
             distinct: ['blobId'],
             select: {
               blob: {
-                select: { appPath: true, permalink: true, metadata: true },
+                select: {
+                  path: true,
+                  appPath: true,
+                  permalink: true,
+                  metadata: true,
+                },
               },
             },
           });
@@ -2788,7 +2842,10 @@ export const siteRouter = createTRPCRouter({
                 : undefined;
           const pages = rows
             // A draft is reachable by URL but never listed
-            .filter(({ blob }) => !isDraft(blob.metadata))
+            .filter(
+              ({ blob }) =>
+                !isDraft(blob.metadata) && !isNotFoundPageFile(blob.path),
+            )
             .map(({ blob }) => {
               const metadata = blob.metadata as Record<string, unknown> | null;
               const href = blob.permalink ?? blob.appPath;
@@ -2813,12 +2870,12 @@ export const siteRouter = createTRPCRouter({
 
           return pages;
         },
-        undefined,
         {
-          revalidate: 60,
-          tags: [`${input.siteId}`],
+          siteId: input.siteId,
+          name: 'getPagesByTag',
+          deps: [input],
         },
-      )(input);
+      );
     }),
 });
 

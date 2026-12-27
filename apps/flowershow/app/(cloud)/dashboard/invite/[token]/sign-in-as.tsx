@@ -11,7 +11,9 @@ export default function SignInAs({
   callbackUrl: string;
 }) {
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'sent' | 'error'>('idle');
+  const [status, setStatus] = useState<
+    'idle' | 'sent' | 'error' | 'disposable'
+  >('idle');
 
   const send = async () => {
     setPending(true);
@@ -22,7 +24,8 @@ export default function SignInAs({
         callbackUrl,
         redirect: false,
       });
-      setStatus(res?.error ? 'error' : 'sent');
+      if (res?.error === 'DisposableEmail') setStatus('disposable');
+      else setStatus(res?.error ? 'error' : 'sent');
     } catch {
       setStatus('error');
     } finally {
@@ -45,9 +48,11 @@ export default function SignInAs({
           Check your inbox at {email} for a sign-in link.
         </p>
       )}
-      {status === 'error' && (
+      {(status === 'error' || status === 'disposable') && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-          We couldn&apos;t send the sign-in link. Please try again.
+          {status === 'disposable'
+            ? "This looks like a temporary email address, so we can't create an account for it. Ask for a new invite to a permanent address."
+            : "We couldn't send the sign-in link. Please try again."}
         </p>
       )}
     </div>

@@ -4,6 +4,7 @@ import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
 import { env } from '@/env.mjs';
 import { getAnonymousUserId } from '@/lib/client-anonymous-user';
+import { sha256Hex } from '@/lib/client-sha256';
 
 const isSecure =
   env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
@@ -13,6 +14,7 @@ const protocol = isSecure ? 'https' : 'http';
 interface TemporarySiteBannerProps {
   siteId: string;
   expiresAt: Date | null;
+  /** Hash of the owner's browser ID, as returned by the site lookup. */
   anonymousOwnerId: string | null;
 }
 
@@ -51,15 +53,20 @@ export function TemporarySiteBanner({
     if (!anonymousOwnerId) return;
 
     const visitorId = getAnonymousUserId();
-    if (visitorId === anonymousOwnerId) {
-      setIsOwner(true);
-    }
+    if (!visitorId) return;
+    let cancelled = false;
+    void sha256Hex(new Blob([visitorId])).then((hash) => {
+      if (!cancelled) setIsOwner(hash === anonymousOwnerId);
+    });
 
     // Check if already dismissed this session
     // const dismissedKey = `temp-banner-dismissed-${siteId}`;
     // if (sessionStorage.getItem(dismissedKey)) {
     //   setIsDismissed(true);
     // }
+    return () => {
+      cancelled = true;
+    };
   }, [anonymousOwnerId, siteId]);
 
   useEffect(() => {

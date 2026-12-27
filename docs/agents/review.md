@@ -1,10 +1,25 @@
 # Reviewing plans and PRs
 
-Get an independent review before implementing a non-trivial plan and before merging a non-trivial PR (anything beyond content, docs or dev tooling). Use a fresh subagent with a clean brief so it isn't anchored on your reasoning: give it the artifact and the goal, not your conclusion.
+Every non-trivial piece of work (anything beyond content, docs or dev tooling) goes through these steps, in this order. A session carries its work all the way to a reviewed, green PR without stopping for an OK in between.
 
-1. **Launch the reviewer** (opus for design- or security-sensitive work, sonnet otherwise). For a plan, give it the brief and the plan together. Ask it to try to break the change: security (the checklist in `AGENTS.md`), UX, what could regress, what's missing, and overdesign or weight added to the codebase.
-2. **Log the report** as a PR comment, or on the bead for a plan.
-3. **Fix or defer:** fix what matters, log the rest as beads.
-4. **Merge** only after that, and confirm CI yourself (`gh pr checks N --watch`).
+1. **Plan:** write a short plan or brief in `docs/plans/`.
+2. **Plan review:** a fresh subagent on a strong model (Fable, or Opus if it isn't available) critiques it. Fix what matters, then build.
+3. **Build** on a branch, with targeted tests. Push the branch, but don't open the PR yet.
+4. **Adversarial code review:** at least one independent subagent (Fable or Opus) that didn't write the code tries to break it, for security (the checklist in `AGENTS.md`) and for quality: regressions, missing cases, overdesign, weight added to the codebase. Fix what matters, log the rest as beads.
+5. **Conflict check:** compare your changed files with the other open PRs and active branches. In the PR description, list overlaps and the merge order you suggest. Rebase on `main` before opening.
+6. **Open the PR.** This starts the full unit and end-to-end tests. Get it green and confirm that yourself (`gh pr checks N`).
+7. **Hand over:** say what it does, what the reviews found, conflicts, and anything to check by eye. The coordinating session merges what is reviewed, green and easy to undo, then checks it on production. Rufus decides anything that is hard to undo: database changes, removing people's files, emails, money.
 
-Reports start with a short TL;DR and a recommendation, then the details.
+Stop earlier only for something that can't be undone or that only Rufus can decide: real money, production data, DNS, new GitHub App permissions, a paid service. Otherwise build the recommended option and say what you chose.
+
+**Briefing reviewers:** give them the artifact and the goal, not your conclusion, so they aren't anchored on your reasoning. Log each report on the bead (plans) or as a PR comment (code); findings about unfixed security holes go in the private product beads. Reports start with a short TL;DR and a recommendation, then the details.
+
+## PRs from outside contributors
+
+Many are quick AI output from someone we don't know. Some are good. Assume neither.
+
+1. **Read every line before running it or approving its CI.** Look for dependency, workflow, script and config changes.
+2. **Reproduce the problem** on current `main` or the live site. It may be fixed already.
+3. **Compare with how we would fix it from scratch**, then take it, improve it, or replace it. An independent reviewer attacks it as in step 4 above.
+4. **Improve on their branch** when they allow edits, so the PR and the credit stay theirs. Push only our commit, without merging `main` in.
+5. **Always thank them.** When it merges, comment on the PR: what it does for users, one true and specific thing they did well, and what we changed. Name them in a Discord message too. If we don't merge it, thank them just the same and say briefly why.

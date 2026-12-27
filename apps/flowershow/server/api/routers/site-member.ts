@@ -431,33 +431,35 @@ export async function acceptInviteRow(
   };
 }
 
-/** Roles that sign-in accepts without a click: readers only. */
-const AUTO_ACCEPT_ROLES = [
+/** Roles that sign-in accepts on a plain Continue: readers only. */
+export const AUTO_ACCEPT_ROLES = [
   'VIEWER',
   'COMMENTER',
 ] as const satisfies readonly SiteMemberRole[];
 
 /**
  * At site sign-in (the confirmed POST of owner/authorize), accept a pending
- * reader invite (viewer or commenter) to `siteId` addressed to the user's
- * email, so an invited reader is let in without first visiting the invite
- * link. Returns true when it joined.
+ * invite to `siteId` addressed to the user's email whose role is in `roles`,
+ * so an invitee is let in without first visiting the invite link. Returns
+ * true when it joined.
  *
- * Only reader invites: the Continue click confirms going to the site, not
- * taking on a role, and making someone an editor or admin would put the site
- * in their `fl list` and MCP `list-sites`. Editor and admin invites keep the
- * explicit Accept on the invite page.
+ * `roles` defaults to readers: a plain Continue confirms going to the site,
+ * not taking on a role, and making someone an editor or admin would put the
+ * site in their `fl list` and MCP `list-sites`. Editor and admin invites are
+ * accepted only from the confirm page's **Accept and continue**, which names
+ * the role, or from the invite page's Accept.
  *
  * Never throws: any refusal by `acceptInviteRow` (unverified email, lapsed
  * plan, inviter lost access, member limit) just means no auto-accept.
  */
-export async function acceptPendingReaderInvite(
+export async function acceptPendingInvite(
   db: PrismaClient,
   userId: string,
   siteId: string,
+  roles: readonly SiteMemberRole[] = AUTO_ACCEPT_ROLES,
 ): Promise<boolean> {
   try {
-    const invite = await findPendingReaderInvite(db, userId, siteId);
+    const invite = await findPendingInvite(db, userId, siteId, roles);
     if (!invite) return false;
     await acceptInviteRow({ db }, invite.id, userId);
     return true;
@@ -465,21 +467,23 @@ export async function acceptPendingReaderInvite(
     // A refusal (TRPCError, CONFLICT from a concurrent write included) is
     // expected and silent; anything else (the database) is worth a log.
     if (!(err instanceof TRPCError)) {
-      console.error('Reader invite auto-accept failed', err);
+      console.error('Invite accept at site sign-in failed', err);
     }
     return false;
   }
 }
 
 /**
- * The pending viewer or commenter invite to `siteId` addressed to the user's
- * email, if any (read-only). The lookup `acceptPendingReaderInvite` uses, so
- * the confirm page can say what Continue will do.
+ * The pending invite to `siteId` addressed to the user's email whose role is
+ * in `roles` (default: viewer or commenter), if any (read-only). The lookup
+ * `acceptPendingInvite` uses, so the confirm page can say what Continue will
+ * do.
  */
-export async function findPendingReaderInvite(
+export async function findPendingInvite(
   db: PrismaClient,
   userId: string,
   siteId: string,
+  roles: readonly SiteMemberRole[] = AUTO_ACCEPT_ROLES,
 ): Promise<{ id: string; role: SiteMemberRole } | null> {
   const user = await db.user.findUnique({
     where: { id: userId },
@@ -491,7 +495,7 @@ export async function findPendingReaderInvite(
       siteId,
       email: normalizeInviteEmail(user.email),
       expiresAt: { gt: new Date() },
-      role: { in: [...AUTO_ACCEPT_ROLES] },
+      role: { in: [...roles] },
     },
     select: { id: true, role: true },
   });

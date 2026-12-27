@@ -4,6 +4,7 @@ import {
   isConvertiblePath,
   isFilePagePath,
   isMarkdownLikePage,
+  isNotFoundPageFile,
   isSiteChromeFile,
   normalizeAuthors,
   tagFromHref,
@@ -54,9 +55,12 @@ import { loadCardImages } from '@/lib/social-card-images';
 import { generateScopedCss } from '@/lib/generate-scoped-css';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
+import { notFoundSignal } from '@/lib/not-found-signal';
 import { resolvePageChrome } from '@/lib/page-chrome';
 import { displayDescription } from '@/lib/page-description';
+import { displayTitle } from '@/lib/page-title';
 import { resolveHeroConfig } from '@/lib/hero-config';
+import { hasOwnHeading } from '@/lib/hero-heading';
 import type { ImageDimensionsMap } from '@/lib/image-dimensions';
 import { isEmoji } from '@/lib/is-emoji';
 import { ChangelogEntryPage } from '@/components/public/changelog/changelog-entry-page';
@@ -81,6 +85,7 @@ import { resolvePageScripts } from '@/lib/page-scripts';
 import { renderPageContent } from '@/lib/render-page-content';
 import { ListingPage } from '@/components/public/listing/listing-page';
 import { VirtualListingPage } from '@/components/public/listing/virtual-listing-page';
+import { resolveLastUpdated } from '@/lib/last-updated';
 import { resolveLocale } from '@/lib/listing/dates';
 import {
   listingPaginatesByPage,
@@ -112,8 +117,8 @@ import {
 import { resolveConfigRedirect } from '@/lib/config-redirect';
 import { resolveContentLink } from '@/lib/resolve-link';
 import { buildPageTitle, resolveSiteName } from '@/lib/site-config';
-import { ensureLeadingSlash, frontmatterText } from '@/lib/utils';
-import type { PageMetadata } from '@/server/api/types';
+import { ensureLeadingSlash } from '@/lib/utils';
+import type { PageMetadata, SiteLookupResult } from '@/server/api/types';
 import { resolveTocStyle, styleOf } from '@/lib/toc-style';
 import { pageLayout, resolveLayout } from '@/lib/layout';
 import { adjacentPages } from '@/lib/page-sequence';
@@ -267,7 +272,7 @@ export async function generateMetadata(props: {
     ? `#${tagFromHref(decodedSlug.slice('/tags/'.length))}`
     : undefined;
   const title = buildPageTitle(
-    frontmatterText(metadata?.title) ??
+    displayTitle(metadata, decodedSlug, siteName) ??
       (isChangelogFallback
         ? 'Changelog'
         : isTagIndexRoute
@@ -303,6 +308,15 @@ export async function generateMetadata(props: {
       ? await loadCardImages({ siteId: site.id, siteUrl, blob, siteConfig })
       : { pageImage: null, siteImage: null };
 
+  // The card's fonts and colours (custom.css), read as the /_og route does.
+  const customStyle =
+    cardsEnabled && !isRestricted(site.privacyMode)
+      ? await api.site.getCustomStylesheet
+          .query({ siteId: site.id })
+          .then((s) => s?.card ?? null)
+          .catch(() => null)
+      : null;
+
   const image = resolvePageSocialImage({
     cardsEnabled,
     isPremium: isFeatureEnabled(Feature.NoBranding, site),
@@ -314,6 +328,7 @@ export async function generateMetadata(props: {
     slug,
     legacyThumbnail: config.thumbnail,
     ...cardImages,
+    customStyle,
   });
 
   return {
@@ -351,10 +366,33 @@ export async function generateMetadata(props: {
   };
 }
 
-export default async function SitePage(props: {
+type SitePageProps = {
   params: Promise<RouteParams>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+export default async function SitePage(props: SitePageProps) {
+  // not-found.tsx waits on this: it must be resolved on every way out
+  const signal = notFoundSignal();
+  let site: SiteLookupResult | undefined;
+  let missing: SiteLookupResult | null = null;
+  try {
+    return await renderSitePage(props, (found) => {
+      site = found;
+    });
+  } catch (error) {
+    // notFound() (a redirect or error lands here too, and shows no 404)
+    missing = site ?? null;
+    throw error;
+  } finally {
+    signal.resolve(missing);
+  }
+}
+
+async function renderSitePage(
+  props: SitePageProps,
+  onSite: (site: SiteLookupResult) => void,
+) {
   const params = await props.params;
   const projectName = decodeURIComponent(params.project);
   const userName = decodeURIComponent(params.user);
@@ -362,6 +400,7 @@ export default async function SitePage(props: {
   const decodedSlug = slug.replace(/%20/g, '+');
 
   const site = await getSite(userName, projectName);
+  onSite(site);
   const siteHostname =
     site.customDomain ?? `${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}`;
 
@@ -405,6 +444,15 @@ export default async function SitePage(props: {
   if (!blob) redirectIfConfigured(siteConfig, decodedSlug);
 
   if (blob && isSiteChromeFile(blob.path)) {
+    notFound();
+  }
+  // `/404` is itself a real 404 (showing the custom page); `publish: false`
+  // pages are refused here too, so the 404 knows its site.
+  if (
+    blob &&
+    (isNotFoundPageFile(blob.path) ||
+      (blob.metadata as PageMetadata | null)?.publish === false)
+  ) {
     notFound();
   }
 
@@ -621,8 +669,11 @@ export default async function SitePage(props: {
         });
 
   const metadata = blob.metadata as PageMetadata | null; // TODO types
-  // Display-safe title: an unfilled `title: {{title}}` is a YAML map, not text
-  const pageTitle = frontmatterText(metadata?.title);
+  const pageTitle = displayTitle(
+    metadata,
+    decodedSlug,
+    resolveSiteName(siteConfig, site.projectName),
+  );
 
   // A CHANGELOG.md with no version headings is just a normal page
   if (changelog?.kind === 'file' && !hasVersionSections(pageContent ?? '')) {
@@ -823,6 +874,13 @@ export default async function SitePage(props: {
     (metadata?.showReadingTime ?? siteConfig?.showReadingTime) === true
       ? readingTime(pageContent ?? '')
       : undefined;
+  const lastUpdated = isFilePage
+    ? undefined
+    : resolveLastUpdated({
+        metadata: metadata as Record<string, unknown> | null,
+        siteConfig,
+        contentUpdatedAt: blob.contentUpdatedAt,
+      });
   // A file page has its own Download link instead
   const showRawLink = !isFilePage && siteConfig?.showRawLink;
   const normalizedRootDir = site?.rootDir
@@ -905,6 +963,11 @@ export default async function SitePage(props: {
   );
   // A file page always has the plain page header (its title over the file)
   const showHero = heroConfig.showHero && !changelog && !isFilePage;
+  // Shown under the hero (default-theme.css). Without a hero, an opening h1
+  // stays hidden: the page header takes its place.
+  const ownHeading =
+    (showHero && hasOwnHeading(pageContent ?? '', heroConfig.title)) ||
+    undefined;
 
   const showBreadcrumbs =
     (metadata?.showBreadcrumbs ?? siteConfig?.showBreadcrumbs) !== false;
@@ -1120,6 +1183,7 @@ export default async function SitePage(props: {
                 date={metadata?.date}
                 locale={locale}
                 readingTime={pageReadingTime}
+                updated={lastUpdated}
                 hero={postHero}
                 tags={showTags ? postTags : undefined}
                 showHeader={!heroConfig.showHero}
@@ -1142,7 +1206,11 @@ export default async function SitePage(props: {
                 }
               >
                 {showToc && <TocInline tocStyle={resolved.inlineTocStyle} />}
-                <div className="rendered-mdx" id="mdxpage">
+                <div
+                  className="rendered-mdx"
+                  id="mdxpage"
+                  data-own-heading={ownHeading}
+                >
                   {compiledContent}
                 </div>
                 <CanvasEnhancer />
@@ -1155,11 +1223,16 @@ export default async function SitePage(props: {
                 intro={compiledContent}
                 hasIntro={hasIntroText(pageContent ?? '')}
                 listing={pageListing}
+                ownHeading={ownHeading}
               >
                 <CanvasEnhancer />
               </ListingPage>
             ) : (
-              <BlogLayout {...pageHeaderProps} actions={pageActions}>
+              <BlogLayout
+                {...pageHeaderProps}
+                updated={lastUpdated}
+                actions={pageActions}
+              >
                 {filePage ? (
                   filePage.extension === 'pdf' ? (
                     <PdfFilePage
@@ -1181,7 +1254,11 @@ export default async function SitePage(props: {
                     {showToc && (
                       <TocInline tocStyle={resolved.inlineTocStyle} />
                     )}
-                    <div className="rendered-mdx" id="mdxpage">
+                    <div
+                      className="rendered-mdx"
+                      id="mdxpage"
+                      data-own-heading={ownHeading}
+                    >
                       {compiledContent}
                     </div>
                     <CanvasEnhancer />

@@ -1,25 +1,19 @@
 import clsx from 'clsx';
 import { jwtVerify } from 'jose';
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { getConfig } from '@/lib/app-config';
-import { markCustomDomainLive } from '@/lib/custom-domain-redirect';
-import { isSocialCardsEnabled } from '@/lib/feature-flags';
-import {
-  buildSocialMetadata,
-  socialCardUrl,
-  socialCardVersion,
-  toCardInputs,
-} from '@/lib/social-preview';
-import { loadProtectedCardSource } from '@/lib/protected-card-source';
 import { SITE_ACCESS_COOKIE_NAME } from '@/lib/const';
+import { markCustomDomainLive } from '@/lib/custom-domain-redirect';
 import { internalGetSiteById } from '@/lib/db/internal';
+import { isSocialCardsEnabled } from '@/lib/feature-flags';
 import { getSite } from '@/lib/get-site';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { isEmoji } from '@/lib/is-emoji';
 import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
+import { loadProtectedCardSource } from '@/lib/protected-card-source';
 import { safeReturnPath } from '@/lib/safe-return-path';
 import { roleAllows } from '@/lib/site-authz';
 import { resolveSiteName } from '@/lib/site-config';
@@ -27,16 +21,22 @@ import { siteKeyBytes } from '@/lib/site-hmac-key';
 import { SITE_PATHS } from '@/lib/site-owner-session';
 import { getSiteViewer } from '@/lib/site-viewer';
 import {
+  buildSocialMetadata,
+  socialCardUrl,
+  socialCardVersion,
+  toCardInputs,
+} from '@/lib/social-preview';
+import {
   fontBrand,
   fontDashboardBody,
   fontDashboardHeading,
 } from '@/styles/fonts-dashboard';
 import { api } from '@/trpc/server';
 import { NoAccess } from './_components/no-access';
+import { PasswordOrInvite } from './_components/password-or-invite';
 import { PrivateSite } from './_components/private-site';
-import { SignedInAs } from './_components/signed-in-as';
+import { SignInLink } from './_components/sign-in-link';
 import { SiteLoginForm } from './_components/site-login-form';
-import { SiteSignInButton } from './_components/site-signin-button';
 
 const config = getConfig();
 
@@ -165,16 +165,26 @@ export default async function LoginPage(props: {
     body = (
       <>
         {heading}
-        <p className="mt-2 text-sm text-stone-600">Authentication required</p>
-        <div className="mt-8">
-          <SiteLoginForm siteId={site.id} />
-        </div>
-        {/* Signed in to this site, but that account cannot read it. */}
-        {viewer ? (
-          <SignedInAs siteId={site.id} returnPath={returnPath} />
-        ) : (
-          <SiteSignInButton href={signinHref} />
-        )}
+        <p className="mt-2 text-sm text-stone-600">
+          You need the password or an invite to open this site.
+        </p>
+        <PasswordOrInvite
+          password={<SiteLoginForm siteId={site.id} />}
+          invited={
+            viewer ? (
+              // Signed in to this site, but that account cannot read it. Never
+              // the lapsed text: the password still opens a password site, so
+              // "only its owner can read it" would be wrong here.
+              <NoAccess
+                lapsed={false}
+                siteId={site.id}
+                returnPath={returnPath}
+              />
+            ) : (
+              <SignInLink href={signinHref} />
+            )
+          }
+        />
       </>
     );
   }
@@ -182,7 +192,8 @@ export default async function LoginPage(props: {
   return (
     <div
       className={clsx(
-        'mx-5 border border-primary-faint p-10 text-center sm:mx-auto sm:w-full sm:max-w-md sm:rounded-lg sm:shadow-md md:max-w-lg md:p-12',
+        'mx-5 border border-primary-faint p-10 text-center sm:mx-auto sm:w-full sm:max-w-md sm:rounded-lg sm:shadow-md md:p-12',
+        membersOnly ? 'md:max-w-lg' : 'md:max-w-3xl',
         fontDashboardBody.variable,
         fontDashboardHeading.variable,
         fontBrand.variable,

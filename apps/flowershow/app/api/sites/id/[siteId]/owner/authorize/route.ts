@@ -2,7 +2,7 @@ import { type NextRequest } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { env } from '@/env.mjs';
 import { escapeHtml } from '@/lib/escape-html';
-import { siteAuthzSelect, siteRole } from '@/lib/site-authz';
+import { INVITABLE_ROLES, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import {
   getSiteOwnOrigin,
   isSiteOwnHost,
@@ -16,8 +16,9 @@ import {
   safeReturnPath,
 } from '@/lib/site-owner-session';
 import {
-  acceptPendingReaderInvite,
-  findPendingReaderInvite,
+  AUTO_ACCEPT_ROLES,
+  acceptPendingInvite,
+  findPendingInvite,
 } from '@/server/api/routers/site-member';
 import { authOptions } from '@/server/auth';
 import prisma from '@/server/db';
@@ -26,6 +27,18 @@ const NO_STORE = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
 };
+
+const ROLE_LABELS: Record<string, string> = {
+  VIEWER: 'a viewer',
+  COMMENTER: 'a commenter',
+  EDITOR: 'an editor',
+  ADMIN: 'an admin',
+};
+
+/** Viewer or commenter: accepted by a plain Continue. */
+function isReaderRole(role: string) {
+  return (AUTO_ACCEPT_ROLES as readonly string[]).includes(role);
+}
 
 function isSecureEnv() {
   return (
@@ -71,18 +84,23 @@ function confirmPage(args: {
   returnPath: string;
   state: string;
   startHost: string;
-  /** Set when Continue would accept a pending reader invite. */
+  /** Set when there is a pending invite Continue would accept. */
   joining?: { projectName: string; role: string } | null;
 }) {
   const host = escapeHtml(new URL(args.target).host);
   const who = args.email ? ` as ${escapeHtml(args.email)}` : '';
   const join = args.joining
-    ? ` You'll join ${escapeHtml(args.joining.projectName)} as a ${args.joining.role === 'COMMENTER' ? 'commenter' : 'viewer'}.`
+    ? ` You'll join ${escapeHtml(args.joining.projectName)} as ${ROLE_LABELS[args.joining.role] ?? 'a viewer'}.`
     : '';
+  // An editor or admin invite is accepted only when the button says so, and
+  // only for the role named here.
+  const publisherRole =
+    args.joining && !isReaderRole(args.joining.role) ? args.joining.role : null;
+  const button = publisherRole ? 'Accept and continue' : 'Continue';
   const action = `/api/sites/id/${encodeURIComponent(args.siteId)}/owner/authorize`;
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Continue to ${host}? · Flowershow</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#18181b;background:#fff}@media(prefers-color-scheme:dark){body{color:#f4f4f5;background:#09090b}a{color:#a5b4fc}}h1{font-size:1.25rem;overflow-wrap:anywhere}p{overflow-wrap:anywhere}button{font:inherit;padding:.5rem 1rem;margin-right:1rem;cursor:pointer}</style></head><body><h1>Continue to ${host}?</h1><p>You're signed in to Flowershow${who}. ${host} will know it's you.${join}</p><form method="POST" action="${escapeHtml(action)}">${hidden('return', args.returnPath)}${hidden('state', args.state)}${hidden('host', args.startHost)}<button type="submit">Continue</button><a href="/">Cancel</a></form></body></html>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Continue to ${host}? · Flowershow</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#18181b;background:#fff}@media(prefers-color-scheme:dark){body{color:#f4f4f5;background:#09090b}a{color:#a5b4fc}}h1{font-size:1.25rem;overflow-wrap:anywhere}p{overflow-wrap:anywhere}button{font:inherit;padding:.5rem 1rem;margin-right:1rem;cursor:pointer}</style></head><body><h1>Continue to ${host}?</h1><p>You're signed in to Flowershow${who}. ${host} will know it's you.${join}</p><form method="POST" action="${escapeHtml(action)}">${hidden('return', args.returnPath)}${hidden('state', args.state)}${hidden('host', args.startHost)}${publisherRole ? hidden('accept', publisherRole) : ''}<button type="submit">${button}</button><a href="/">Cancel</a></form></body></html>`;
   return new Response(html, {
     status: 200,
     headers: {
@@ -185,12 +203,14 @@ async function handshake(
         where: { id: userId },
         select: { email: true },
       });
-      // Say so when Continue would also accept a pending reader invite.
-      // A failed lookup only drops the sentence.
-      const invite = await findPendingReaderInvite(
+      // Say so when there is a pending invite: Continue accepts a reader
+      // one, Accept and continue an editor or admin one. A failed lookup only
+      // drops the sentence.
+      const invite = await findPendingInvite(
         prisma,
         userId,
         site.id,
+        INVITABLE_ROLES,
       ).catch(() => null);
       return confirmPage({
         joining: invite
@@ -205,11 +225,20 @@ async function handshake(
       });
     }
   } else {
-    // Confirmed: accept a pending viewer or commenter invite to this site for
-    // the account's email, so an invited reader is let straight in. Only
-    // reader invites, never editor or admin (see the helper); any refusal
-    // just means no auto-accept.
-    await acceptPendingReaderInvite(prisma, userId, site.id);
+    // Confirmed: accept a pending invite to this site for the account's
+    // email, so an invitee is let straight in. A plain Continue accepts only
+    // a viewer or commenter invite; an editor or admin one only when the page
+    // said "Accept and continue" (`accept=<role>`), and only for the role the
+    // page named, so a stale page never accepts a re-sent invite for another
+    // role. Any refusal just means no accept.
+    const shown = params.get('accept');
+    const accepted = INVITABLE_ROLES.find((r) => r === shown);
+    await acceptPendingInvite(
+      prisma,
+      userId,
+      site.id,
+      accepted && !isReaderRole(accepted) ? [accepted] : undefined,
+    );
   }
 
   // The code only redeems on the host it is sent to.
@@ -234,7 +263,7 @@ async function handshake(
  * relative path.
  * The code goes out silently only to an existing member (or the owner) on the
  * site's subdomain; otherwise this answers with a confirm page whose form
- * POSTs here. A pending reader invite is accepted only on that POST.
+ * POSTs here. A pending invite is accepted only on that POST.
  * Not signed in: go to login, then come back here. No valid `state` (a
  * bookmark, an account switch): restart at the site's own signin.
  */
@@ -254,10 +283,11 @@ export async function GET(
 }
 
 /**
- * POST /api/sites/id/:siteId/owner/authorize  (cloud host; form: return, state, host)
+ * POST /api/sites/id/:siteId/owner/authorize  (cloud host; form: return, state, host, accept)
  *
- * The confirm page's **Continue**. Runs the same checks as GET, accepts a
- * pending viewer or commenter invite for the account's email, then issues the
+ * The confirm page's **Continue** (or **Accept and continue**). Runs the same
+ * checks as GET, accepts a pending viewer or commenter invite for the
+ * account's email (with `accept=<role>`, an editor or admin invite of that role), then issues the
  * code and answers 303 to the callback. Only from a page on the cloud host:
  * the session cookie is SameSite=Lax, which stops cross-site POSTs, but sibling
  * `*.flowershow.app` hosts are same-site and would carry it. The Origin check
@@ -274,7 +304,7 @@ export async function POST(
   const fields = new URLSearchParams();
   try {
     const form = await request.formData();
-    for (const name of ['return', 'state', 'host']) {
+    for (const name of ['return', 'state', 'host', 'accept']) {
       const value = form.get(name);
       if (typeof value === 'string') fields.set(name, value);
     }

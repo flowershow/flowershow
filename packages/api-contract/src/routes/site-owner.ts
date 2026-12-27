@@ -121,7 +121,7 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
     operationId: 'siteOwnerCallback',
     summary: 'Finish sign-in (site host)',
     description:
-      'Requires `state` to match the state cookie set by `/_flowershow/site/signin` on this host, redeems the one-time code, sets the host-only, HttpOnly `__Host-fs_site_owner` cookie (7 days; identity only), clears the state cookie, then redirects to `return`. Only on the site’s own host.',
+      'Requires `state` to match the state cookie set by `/_flowershow/site/signin` on this host, redeems the one-time code, sets the host-only, HttpOnly `__Host-fs_site_owner` cookie (7 days; identity only), clears the state cookie, then redirects to `return`. If the state or the code does not check out (a link opened late or in another browser), it sets no site cookie and restarts sign-in on this host once (`/_flowershow/site/signin?retry=1`); a second failure answers 400. Only on the site’s own host.',
     tags: ['Site Access'],
     security: [],
     request: {
@@ -129,10 +129,13 @@ export function registerSiteOwnerRoutes(registry: OpenAPIRegistry) {
       query: returnQuery.extend({ code: z.string(), state }),
     },
     responses: {
-      '303': { description: 'Signed in; redirect to the return path' },
+      '303': {
+        description:
+          'Signed in, redirect to the return path; or not signed in, redirect to start sign-in again',
+      },
       '400': {
         description:
-          'State missing or mismatched, code expired, used, for another site, or wrong host',
+          'Wrong host, or the restarted sign-in failed too (state missing or mismatched; code expired, used or for another site)',
       },
     },
   });

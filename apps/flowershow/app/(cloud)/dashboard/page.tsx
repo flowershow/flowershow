@@ -1,8 +1,11 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import CreateSiteButton from '@/components/dashboard/create-site-button';
 import DashboardEmptyState from '@/components/dashboard/dashboard-empty-state';
+import FirstSiteCard from '@/components/dashboard/first-site-card';
 import InviteBanner from '@/components/dashboard/invite-banner';
+import { planLine } from '@/components/dashboard/plan-line';
 import SiteCard from '@/components/dashboard/site-card';
 import {
   type BlobCounts,
@@ -11,6 +14,10 @@ import {
   loadBlobCountsBySite,
 } from '@/lib/site-analytics/people-by-site';
 import { roleAllows } from '@/lib/site-authz';
+import {
+  getCoveringAccountPlan,
+  reconcileOnDashboardVisit,
+} from '@/lib/site-plans';
 import type { DashboardSite } from '@/server/api/routers/user';
 import { getSession } from '@/server/auth';
 import { api } from '@/trpc/server';
@@ -57,8 +64,14 @@ export default async function AllSites() {
     redirect('/login');
   }
 
-  const sites = await api.user.getSites.query({});
+  // Before loading sites, so a plan granted in the DB shows on this visit.
+  await reconcileOnDashboardVisit(session.user.id);
+  const [sites, accountPlan] = await Promise.all([
+    api.user.getSites.query({}),
+    getCoveringAccountPlan(session.user.id),
+  ]);
   const owned = sites.filter((s) => s.role === 'owner');
+  const plan = owned.length > 0 ? planLine(accountPlan, owned) : null;
   const shared = sites.filter((s) => s.role !== 'owner');
   // Reader numbers are analytics, which only admins and the owner may see.
   const ids = sites
@@ -78,13 +91,36 @@ export default async function AllSites() {
         <DashboardEmptyState />
       ) : (
         <>
-          <div className="flex justify-end pt-6">
-            <CreateSiteButton />
+          <div className="flex flex-wrap items-end justify-between gap-4 pt-6">
+            <div className="space-y-1">
+              <h1 className="font-dashboard-heading text-2xl">Your sites</h1>
+              {plan && (
+                <p
+                  data-testid="plan-line"
+                  className="text-sm text-stone-600 dark:text-zinc-400"
+                >
+                  {plan.text}
+                  {plan.cta && (
+                    <>
+                      {' · '}
+                      <Link
+                        href={plan.cta.href}
+                        className="font-medium text-stone-900 underline underline-offset-2 dark:text-zinc-100"
+                      >
+                        {plan.cta.label} →
+                      </Link>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+            {owned.length > 0 && <CreateSiteButton />}
           </div>
-          {shared.length > 0 && owned.length > 0 && (
-            <h2 className="my-0 text-lg font-semibold">Your sites</h2>
+          {owned.length > 0 ? (
+            <SiteCards sites={owned} numbers={numbers} />
+          ) : (
+            <FirstSiteCard />
           )}
-          <SiteCards sites={owned} numbers={numbers} />
           {shared.length > 0 && (
             <>
               <h2 className="my-0 text-lg font-semibold">Shared with me</h2>

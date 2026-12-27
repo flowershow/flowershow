@@ -20,29 +20,41 @@ Flowershow is a product of [Datopian](https://datopian.com) - dedicated to democ
 
 Just login in the website and you can publish in seconds by drag and drop, from Obsidian (plugin), from Github and more.
 
-### Command line (for AI)
+### With an AI agent (recommended)
+
+Paste this to Claude Code, Codex, Cursor or any agent with a terminal:
+
+```text
+Set up Flowershow here, following
+https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md
+```
+
+That file is the Flowershow skill: the complete steps to install, publish, configure and connect a domain. To install it, see https://flowershow.app/docs/agents. That page also covers Claude and ChatGPT chats.
+
+### Command line
 
 The CLI is a single binary called `fl`.
 
 ```bash
-# Install (macOS / Linux)
+# Install (macOS / Linux). To avoid sudo, first run: export FL_INSTALL_DIR="$HOME/.local/bin"
 curl -fsSL https://raw.githubusercontent.com/flowershow/flowershow/main/apps/cli/install.sh | sh
 
-# Log in and publish a folder or file
+# Try it without an account: live for 7 days, with a claim link to keep it
+fl --anon ./my-notes
+
+# Or log in and publish a folder or file to your account
 fl login
 fl ./my-notes
 ```
 
 Windows: download `fl_windows_amd64.zip` from the [latest release](https://github.com/flowershow/flowershow/releases/latest) and put `fl.exe` on your `PATH`. Full details: [CLI reference](https://flowershow.app/docs/reference/cli).
 
-Using an AI agent (Claude, ChatGPT, Codex, Cursor)? See https://flowershow.app/docs/agents.
-
 ---
 ---
 
 # For Developers (contributing to Flowershow itself)
 
-**You do not need anything below to use Flowershow.** To install and publish, see [Install and publish](#install-and-publish) above. This section is only for people developing the Flowershow platform from source.
+**You do not need anything below to use Flowershow.** To install and publish, see [Publish](#publish) above. This section is only for people developing the Flowershow platform from source.
 
 ## Monorepo Structure
 

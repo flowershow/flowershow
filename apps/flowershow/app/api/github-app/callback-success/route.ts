@@ -1,4 +1,7 @@
-import { GitHubAppCallbackSuccessQuerySchema } from '@flowershow/api-contract';
+import {
+  type GitHubAppCallbackError,
+  GitHubAppCallbackSuccessQuerySchema,
+} from '@flowershow/api-contract';
 import { NextResponse } from 'next/server';
 import { env } from '@/env.mjs';
 
@@ -16,13 +19,21 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const parsedQuery = GitHubAppCallbackSuccessQuerySchema.safeParse({
     setup_action: searchParams.get('setup_action') ?? undefined,
+    error: searchParams.get('error') ?? undefined,
   });
   const setupAction = parsedQuery.success
     ? (parsedQuery.data.setup_action ?? 'install')
     : 'install';
+  const error = parsedQuery.success ? parsedQuery.data.error : undefined;
+
+  if (error) {
+    return new NextResponse(noticeHtml(errorNotices[error]), {
+      headers: { 'Content-Type': 'text/html' },
+    });
+  }
 
   if (setupAction === 'request') {
-    return new NextResponse(requestSentHtml(), {
+    return new NextResponse(noticeHtml(requestSentNotice), {
       headers: { 'Content-Type': 'text/html' },
     });
   }
@@ -137,19 +148,65 @@ export async function GET(request: Request) {
   });
 }
 
+interface Notice {
+  title: string;
+  icon: string; // HTML entity
+  paragraphs: string[]; // trusted static HTML only
+}
+
 /**
  * Shown when an org member who is not an owner requested the app
- * (setup_action=request). Nothing is installed yet, so we don't notify the
- * opener (which would refresh as if it had succeeded) and don't auto-close.
+ * (setup_action=request). Nothing is installed yet.
  */
-function requestSentHtml() {
+const requestSentNotice: Notice = {
+  title: 'Request sent',
+  icon: '&#9203;',
+  paragraphs: [
+    'Only a GitHub organization owner can install the Flowershow GitHub App. GitHub has sent them your request.',
+    'Once an owner approves it, come back to Flowershow and connect your repository again.',
+  ],
+};
+
+/** Shown when the callback refused to link an installation. */
+const errorNotices: Record<GitHubAppCallbackError, Notice> = {
+  unverified_installation: {
+    title: 'Could not connect',
+    icon: '&#9888;',
+    paragraphs: [
+      'We could not confirm that your GitHub account has access to this installation, so we have not connected it to your Flowershow account.',
+      'If you installed the app on an organization, approve the Flowershow authorization step on GitHub when asked, then try again. If you still see this, ask an organization owner to connect it, or sign in to Flowershow with the GitHub account that installed it.',
+    ],
+  },
+  session_mismatch: {
+    title: 'Could not connect',
+    icon: '&#9888;',
+    paragraphs: [
+      'This GitHub connection was started from a different Flowershow account, or you are no longer signed in.',
+      'Sign in to Flowershow with the account you want to connect, then start again from Flowershow.',
+    ],
+  },
+  state_expired: {
+    title: 'Could not connect',
+    icon: '&#9888;',
+    paragraphs: [
+      'This GitHub connection link has expired, was already used, or was started in another browser or tab.',
+      'Go back to Flowershow and start connecting GitHub again.',
+    ],
+  },
+};
+
+/**
+ * A page that does not notify the opener (which would refresh as if the
+ * install had succeeded) and does not auto-close.
+ */
+function noticeHtml({ title, icon, paragraphs }: Notice) {
   return `
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Request sent</title>
+  <title>${title}</title>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -181,10 +238,9 @@ function requestSentHtml() {
 </head>
 <body>
   <div class="container">
-    <div class="icon">&#9203;</div>
-    <h1>Request sent</h1>
-    <p>Only a GitHub organization owner can install the Flowershow GitHub App. GitHub has sent them your request.</p>
-    <p>Once an owner approves it, come back to Flowershow and connect your repository again.</p>
+    <div class="icon">${icon}</div>
+    <h1>${title}</h1>
+    ${paragraphs.map((p) => `<p>${p}</p>`).join('\n    ')}
     <button id="close" type="button">Close</button>
   </div>
   <script>

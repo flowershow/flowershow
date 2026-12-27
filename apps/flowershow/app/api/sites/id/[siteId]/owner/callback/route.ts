@@ -1,17 +1,19 @@
-import { type NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { escapeHtml } from '@/lib/escape-html';
+import { isSiteOwnHost } from '@/lib/site-host';
 import { consumeOwnerCode } from '@/lib/site-owner-code';
 import {
   ownerCookieAttributes,
   ownerCookieName,
+  RETRY_STATE_PREFIX,
   readStateCookie,
-  safeReturnPath,
   SITE_PATHS,
   STATE_PATTERN,
+  safeReturnPath,
   signOwnerToken,
   stateCookieAttributes,
   stateCookieName,
 } from '@/lib/site-owner-session';
-import { isSiteOwnHost } from '@/lib/site-host';
 import prisma from '@/server/db';
 
 const NO_STORE = {
@@ -40,19 +42,46 @@ function clearStateCookie() {
   return serializeCookie(stateCookieName(), '', stateCookieAttributes(0));
 }
 
+function signinPath(returnPath: string) {
+  return `${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`;
+}
+
+/** The dead end: sign-in failed and starting again by itself won't help. */
 function failed(returnPath: string, opts: { clearState?: boolean } = {}) {
-  const retry = `${SITE_PATHS.signin}?return=${encodeURIComponent(returnPath)}`;
   const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
     ...NO_STORE,
   });
   if (opts.clearState) headers.append('Set-Cookie', clearStateCookie());
   return new Response(
-    `<!doctype html><meta charset="utf-8"><title>Sign-in link expired</title>` +
-      `<p>This sign-in link has expired or was already used.</p>` +
-      `<p><a href="${retry.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">Try again</a></p>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign-in didn't finish</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#18181b;background:#fff}h1{font-size:1.25rem}a{display:inline-block;padding:.5rem 1rem;border-radius:.375rem;color:#fff;background:#18181b;text-decoration:none}@media(prefers-color-scheme:dark){body{color:#f4f4f5;background:#09090b}a{color:#18181b;background:#f4f4f5}}</style></head><body>` +
+      `<h1>Sign-in didn't finish</h1>` +
+      `<p>This can happen if you took more than 10 minutes, or if your browser blocks cookies for this site. Sign in again. If you end up back here, allow cookies or try another browser.</p>` +
+      `<p><a href="${escapeHtml(signinPath(returnPath))}">Sign in</a></p></body></html>`,
     { status: 400, headers },
   );
+}
+
+/**
+ * The callback can't be used here (no matching state cookie, or a spent code):
+ * start sign-in again on this host. It sets no site cookie and uses nothing
+ * from the failed attempt, so it is the same as following a link to signin: the
+ * browser ends up signed in as its own Flowershow account, never the one a
+ * planted callback link was made for. Once only: see RETRY_STATE_PREFIX.
+ */
+function restart(
+  returnPath: string,
+  state: string | null,
+  opts: { clearState?: boolean } = {},
+) {
+  if (state?.startsWith(RETRY_STATE_PREFIX)) return failed(returnPath, opts);
+  const headers = new Headers({
+    // Relative: stays on this host whatever `return` said.
+    Location: `${signinPath(returnPath)}&retry=1`,
+    ...NO_STORE,
+  });
+  if (opts.clearState) headers.append('Set-Cookie', clearStateCookie());
+  return new Response(null, { status: 303, headers });
 }
 
 /** Constant-time string equality (runtime-agnostic: no node:crypto). */
@@ -79,6 +108,8 @@ function stateMatches(request: NextRequest, state: string | null): boolean {
  * (the `state` matches the state cookie set by signin on this host), redeem the
  * one-time code and set the site cookie on this host only. The cookie
  * identifies the account for any role, or none: access is decided per request.
+ * If the check fails (a link opened late or in another browser), sign-in starts
+ * again here once, then stops at an error page.
  */
 export async function GET(
   request: NextRequest,
@@ -100,10 +131,11 @@ export async function GET(
   // not stay redeemable elsewhere. The code only matches on the host it was
   // issued for (see createOwnerCode).
   const userId = await consumeOwnerCode(params.get('code'), site.id, host);
+  const state = params.get('state');
   // A callback link opened in a browser that did not start sign-in sets nothing.
-  if (!stateMatches(request, params.get('state'))) return failed(returnPath);
+  if (!stateMatches(request, state)) return restart(returnPath, state);
   // From here the state has matched: clear it whatever happens next.
-  if (!userId) return failed(returnPath, { clearState: true });
+  if (!userId) return restart(returnPath, state, { clearState: true });
 
   const token = await signOwnerToken({ siteId: site.id, userId, host });
   const headers = new Headers({

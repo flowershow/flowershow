@@ -16,7 +16,7 @@ import {
 // `/_login` on the custom domain marks the domain live).
 test.describe.configure({ mode: 'default' });
 
-const SIGNIN_LINK = { name: 'Sign in', exact: true } as const;
+const SIGNIN_LINK = { name: 'Sign in or sign up', exact: true } as const;
 
 /**
  * Sign in to the site on the custom domain the way a reader does: open the

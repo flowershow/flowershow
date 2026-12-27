@@ -34,7 +34,7 @@ npx tsx scripts/test-env/browse.ts te-ultra /settings/billing         # screensh
 
 Output goes to `test-results/test-env/` (gitignored), including the login file. `browse.ts` maps `*.flowershow.local` to 127.0.0.1 inside Chromium, so no `/etc/hosts` changes are needed. To use your own browser instead, add `127.0.0.1 cloud.flowershow.local my.flowershow.local` to `/etc/hosts`.
 
-Account plans are on under `next dev` only (`ACCOUNT_PLANS_LIVE` in `lib/account-plans.ts`); every deployed build keeps them off until launch.
+Account plans are on everywhere (`ACCOUNT_PLANS_LIVE` in `lib/account-plans.ts`, the kill switch).
 
 ## Checks
 

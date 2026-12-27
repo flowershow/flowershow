@@ -23,7 +23,7 @@ vi.mock('@/server/db', () => ({ db: {}, default: {} }));
 vi.mock('@/lib/stripe', () => ({
   FLOWERSHOW_PLATFORM: 'flowershow',
   stripe: {
-    checkout: { sessions: { create: vi.fn() } },
+    checkout: { sessions: { create: vi.fn(), list: vi.fn(() => []) } },
     prices: { retrieve: vi.fn() },
     coupons: { retrieve: vi.fn() },
     customers: { retrieve: vi.fn() },
@@ -75,14 +75,19 @@ function makeDb(
     accountSubscription?: unknown;
     site?: unknown;
     siteSubscription?: unknown;
+    accountPlanGrant?: string;
   } = {},
 ) {
   return {
+    $transaction: vi.fn((fn: any) =>
+      fn({ $queryRaw: async () => [{ locked: true }] }),
+    ),
     user: {
       findUnique: vi.fn().mockResolvedValue({
         id: 'user-1',
         email: 'ada@example.com',
         stripeCustomerId: null,
+        accountPlanGrant: opts.accountPlanGrant ?? null,
       }),
     },
     accountSubscription: {
@@ -164,7 +169,10 @@ describe('stripe.createAccountCheckoutSession', () => {
     expect(args.line_items).toEqual([
       { price: 'price_ultra_year_test', quantity: 1 },
     ]);
-    expect(args.metadata).toEqual(metadata);
+    expect(args.metadata).toEqual({
+      ...metadata,
+      offer: 'price_ultra_year_test:',
+    });
     expect(args.subscription_data.metadata).toEqual(metadata);
     expect(args).not.toHaveProperty('discounts');
     expect(args.success_url).toMatch(
@@ -202,6 +210,18 @@ describe('stripe.createAccountCheckoutSession', () => {
       code: 'BAD_REQUEST',
       message: 'You already have an account plan. Change it from Billing.',
     });
+    expect(mockCreateSession).not.toHaveBeenCalled();
+  });
+
+  it('is BAD_REQUEST when the account has a granted plan', async () => {
+    vi.mocked(accountPlansEnabled).mockReturnValue(true);
+    const caller = createCaller(makeDb({ accountPlanGrant: 'UNLIMITED' }));
+    await expect(
+      caller.stripe.createAccountCheckoutSession({
+        plan: 'ULTRA',
+        interval: 'month',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(mockCreateSession).not.toHaveBeenCalled();
   });
 
@@ -352,6 +372,7 @@ function makeAccountDb(
     account?: unknown;
     siteCount?: number;
     stripeCustomerId?: string | null;
+    grant?: string;
   } = {},
 ) {
   const db: any = {
@@ -369,6 +390,7 @@ function makeAccountDb(
       findUnique: vi.fn().mockResolvedValue({
         stripeCustomerId:
           opts.stripeCustomerId === undefined ? 'cus_1' : opts.stripeCustomerId,
+        accountPlanGrant: opts.grant ?? null,
       }),
     },
   };
@@ -424,6 +446,28 @@ describe('stripe.getSiteBillingStatus', () => {
       'owner-1',
     ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
     expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: null });
+  });
+
+  it('gives the owner a granted plan with no subscription', async () => {
+    const db = makeDb({ site: siteRow(), accountPlanGrant: 'UNLIMITED' });
+    const result = await createCaller(
+      db,
+      'owner-1',
+    ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
+    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'UNLIMITED' });
+  });
+
+  it('names a covering paid plan over a grant', async () => {
+    const db = makeDb({
+      site: siteRow(),
+      accountSubscription: { plan: 'ULTRA', status: 'active' },
+      accountPlanGrant: 'UNLIMITED',
+    });
+    const result = await createCaller(
+      db,
+      'owner-1',
+    ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
+    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'ULTRA' });
   });
 
   it('denies a stranger', async () => {
@@ -508,6 +552,43 @@ describe('stripe.getAccountPlan', () => {
       expect(result.creditBalanceCents).toBe(500);
     },
   );
+
+  it('reports a granted plan as live, with nothing to manage', async () => {
+    const result = await createCaller(
+      makeAccountDb({ account: null, grant: 'UNLIMITED', siteCount: 4 }),
+    ).stripe.getAccountPlan();
+    expect(result).toMatchObject({
+      plan: 'UNLIMITED',
+      granted: true,
+      live: true,
+      status: 'active',
+      interval: null,
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      siteCount: 4,
+    });
+  });
+
+  it('shows a live paid plan over a grant, so it can still be managed', async () => {
+    const result = await createCaller(
+      makeAccountDb({ grant: 'UNLIMITED' }),
+    ).stripe.getAccountPlan();
+    expect(result).toMatchObject({ plan: 'ULTRA', granted: false, live: true });
+  });
+
+  it('shows a grant over a lapsed paid plan', async () => {
+    const result = await createCaller(
+      makeAccountDb({
+        account: { ...liveUltra, status: 'canceled' },
+        grant: 'UNLIMITED',
+      }),
+    ).stripe.getAccountPlan();
+    expect(result).toMatchObject({
+      plan: 'UNLIMITED',
+      granted: true,
+      live: true,
+    });
+  });
 
   it('has no plan and is not live without an account row', async () => {
     const result = await createCaller(

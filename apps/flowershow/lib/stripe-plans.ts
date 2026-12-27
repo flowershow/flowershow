@@ -92,7 +92,7 @@ export const PLANS: Record<PlanType, Plan> = {
         stripePriceId: env.NEXT_PUBLIC_STRIPE_PREMIUM_MONTHLY_PRICE_ID,
       },
       year: {
-        amount: 50,
+        amount: 36,
         currency: 'USD',
         stripePriceId: env.NEXT_PUBLIC_STRIPE_PREMIUM_YEARLY_PRICE_ID,
       },

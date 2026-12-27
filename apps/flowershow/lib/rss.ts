@@ -1,7 +1,9 @@
+import { isNotFoundPageFile } from '@flowershow/core';
 import { isDraft } from '@/lib/listing/rules';
 import { safeDate } from './utils';
 
 export interface RssBlob {
+  path?: string;
   appPath: string | null;
   updatedAt: Date;
   permalink: string | null;
@@ -35,7 +37,12 @@ function textOf(value: unknown): string {
 export function filterRssBlobs(blobs: RssBlob[]): RssBlob[] {
   return blobs.filter((blob) => {
     const metadata = blob.metadata;
-    return metadata?.publish !== false && !isDraft(metadata) && metadata?.date;
+    return (
+      metadata?.publish !== false &&
+      !isDraft(metadata) &&
+      metadata?.date &&
+      !(blob.path && isNotFoundPageFile(blob.path))
+    );
   });
 }
 

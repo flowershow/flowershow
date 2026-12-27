@@ -84,6 +84,7 @@ import { getServerSession } from 'next-auth';
 import { consumeOwnerCode, createOwnerCode } from '@/lib/site-owner-code';
 import {
   ownerCookieName,
+  RETRY_STATE_PREFIX,
   signOwnerToken,
   stateCookieName,
 } from '@/lib/site-owner-session';
@@ -282,7 +283,9 @@ describe('GET owner/authorize (cloud)', () => {
     // Replayed on the subdomain with a matching state cookie: refused.
     const replay = `/_flowershow/site/callback?code=${encodeURIComponent(code)}&state=${STATE}&return=%2F`;
     const res = await callback(get(SITE_HOST, replay, STATE_COOKIE), params());
-    expect(res.status).toBe(400);
+    expect(res.headers.get('location')).toBe(
+      '/_flowershow/site/signin?return=%2F&retry=1',
+    );
     expect(
       res.headers.getSetCookie().filter((c) => c.startsWith(ownerCookieName())),
     ).toEqual([]);
@@ -435,9 +438,18 @@ describe('GET owner/authorize (cloud)', () => {
       );
       // Bound to that host: redeems there and nowhere else.
       const replay = `/_flowershow/site/callback?code=${encodeURIComponent(to.searchParams.get('code')!)}&state=${STATE}&return=%2F`;
+      const elsewhere = await callback(
+        get(SITE_HOST, replay, STATE_COOKIE),
+        params(),
+      );
+      expect(elsewhere.headers.get('location')).toBe(
+        '/_flowershow/site/signin?return=%2F&retry=1',
+      );
       expect(
-        (await callback(get(SITE_HOST, replay, STATE_COOKIE), params())).status,
-      ).toBe(400);
+        elsewhere.headers
+          .getSetCookie()
+          .filter((c) => c.startsWith(ownerCookieName())),
+      ).toEqual([]);
       expect(
         (
           await callback(
@@ -561,7 +573,7 @@ describe('GET owner/authorize (cloud)', () => {
       expect(inviteDb.invites).toHaveLength(1);
     });
 
-    it('the confirm page names the pending invite (escaped) only when one would be accepted', async () => {
+    it('the confirm page names the pending invite (escaped) only when there is one for this account', async () => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
         projectName: 'Notes <b>&</b>',
@@ -681,6 +693,127 @@ describe('GET owner/authorize (cloud)', () => {
       expect(inviteDb.members).toEqual([]);
     });
 
+    it('the confirm page offers to accept a pending EDITOR or ADMIN invite', async () => {
+      for (const [role, label] of [
+        ['EDITOR', 'an editor'],
+        ['ADMIN', 'an admin'],
+      ]) {
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        const html = await expectConfirmPage(
+          await authorize(get(CLOUD, path), params()),
+          SITE_HOST,
+        );
+        expect(html).toMatch(new RegExp(`ll join notes as ${label}\\.`));
+        expect(html).toContain('>Accept and continue</button>');
+        expect(html).toContain(
+          `<input type="hidden" name="accept" value="${role}">`,
+        );
+        // GET never accepts, even with accept in the query.
+        const withAccept = await authorize(
+          get(CLOUD, `${path}&accept=${role}`),
+          params(),
+        );
+        expect(withAccept.status).toBe(200);
+        expect(inviteDb.members).toEqual([]);
+      }
+      // A reader invite keeps the plain Continue and no accept field.
+      inviteDb.invites = [readerInvite()];
+      const html = await expectConfirmPage(
+        await authorize(get(CLOUD, path), params()),
+        SITE_HOST,
+      );
+      expect(html).toContain('>Continue</button>');
+      expect(html).not.toContain('name="accept"');
+    });
+
+    it('Accept and continue joins as the invited EDITOR or ADMIN, before the code is issued', async () => {
+      for (const role of ['EDITOR', 'ADMIN']) {
+        inviteDb.members = [];
+        inviteDb.invites = [readerInvite({ role })];
+        signInAda();
+        createCode.mockClear();
+        const res = await confirm(
+          postConfirm({
+            return: '/notes/draft',
+            state: STATE,
+            host: SITE_HOST,
+            accept: role,
+          }),
+          params(),
+        );
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe(callbackOn(SITE_HOST));
+        expect(inviteDb.members).toEqual([
+          { siteId: 'site-1', userId: 'ada-1', role, invitedBy: 'owner-1' },
+        ]);
+        expect(inviteDb.invites).toEqual([]);
+        const create = prisma.siteMember.create as ReturnType<typeof vi.fn>;
+        expect(create.mock.invocationCallOrder.at(-1)).toBeLessThan(
+          createCode.mock.invocationCallOrder[0]!,
+        );
+      }
+    });
+
+    it('Accept and continue accepts only the role the page showed', async () => {
+      // The page said editor; the owner re-invited as admin since.
+      inviteDb.invites = [readerInvite({ role: 'ADMIN' })];
+      signInAda();
+      const res = await confirm(
+        postConfirm({
+          return: '/notes/draft',
+          state: STATE,
+          host: SITE_HOST,
+          accept: 'EDITOR',
+        }),
+        params(),
+      );
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      // A made-up value accepts nothing beyond a plain Continue.
+      inviteDb.invites = [readerInvite({ role: 'EDITOR' })];
+      await confirm(
+        postConfirm({
+          return: '/notes/draft',
+          state: STATE,
+          host: SITE_HOST,
+          accept: 'OWNER',
+        }),
+        params(),
+      );
+      expect(inviteDb.members).toEqual([]);
+    });
+
+    it('Accept and continue still refuses another email or an unverified one', async () => {
+      const acceptOn = () =>
+        confirm(
+          postConfirm({
+            return: '/notes/draft',
+            state: STATE,
+            host: SITE_HOST,
+            accept: 'EDITOR',
+          }),
+          params(),
+        );
+      inviteDb.invites = [
+        readerInvite({ role: 'EDITOR', email: 'eve@example.com' }),
+      ];
+      signInAda();
+      let res = await acceptOn();
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+
+      inviteDb.invites = [readerInvite({ role: 'EDITOR' })];
+      signInAda(false);
+      res = await acceptOn();
+      expect(res.status).toBe(303);
+      expect(inviteDb.members).toEqual([]);
+      expect(inviteDb.invites).toHaveLength(1);
+    });
+
     it('an invitee signing in on the custom domain confirms, then joins', async () => {
       siteFind.mockImplementation(async () => ({
         ...PAID_SITE,
@@ -746,6 +879,7 @@ describe('GET owner/authorize (cloud)', () => {
 
 describe('GET owner/callback (site host)', () => {
   const path = `/_flowershow/site/callback?code=the-code&state=${STATE}&return=%2Fnotes`;
+  const RESTART = '/_flowershow/site/signin?return=%2Fnotes&retry=1';
 
   it('callback sets the site cookie for any account and clears the state cookie', async () => {
     for (const userId of ['owner-1', 'ed-1', 'stranger']) {
@@ -779,7 +913,8 @@ describe('GET owner/callback (site host)', () => {
     ];
     for (const [p, cookie] of cases) {
       const res = await callback(get(SITE_HOST, p, cookie), params());
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(RESTART);
       expect(res.headers.getSetCookie()).toEqual([]);
     }
     // The presented code is spent anyway (see the next test).
@@ -797,11 +932,13 @@ describe('GET owner/callback (site host)', () => {
       get(SITE_HOST, p, `${stateCookieName()}=other-state-0123456789`),
       params(),
     );
-    expect(mismatched.status).toBe(400);
+    expect(mismatched.headers.getSetCookie()).toEqual([]);
 
     // ... and replays it with a matching state cookie: nothing.
     const retry = await callback(get(SITE_HOST, p, STATE_COOKIE), params());
-    expect(retry.status).toBe(400);
+    expect(retry.headers.get('location')).toBe(
+      '/_flowershow/site/signin?return=%2F&retry=1',
+    );
     expect(
       retry.headers
         .getSetCookie()
@@ -812,7 +949,7 @@ describe('GET owner/callback (site host)', () => {
   it('rejects an expired, used or wrong-site code, and still spends the matched state', async () => {
     consumeCode.mockResolvedValue(null);
     const res = await callback(get(SITE_HOST, path, STATE_COOKIE), params());
-    expect(res.status).toBe(400);
+    expect(res.headers.get('location')).toBe(RESTART);
     const cookies = res.headers.getSetCookie();
     expect(cookies).toHaveLength(1);
     expect(cookies[0]).toMatch(new RegExp(`^${stateCookieName()}=;`));
@@ -845,10 +982,53 @@ describe('GET owner/callback (site host)', () => {
     expect(consumeCode).not.toHaveBeenCalled();
   });
 
-  it('offers a retry that starts sign-in again', async () => {
-    const res = await callback(get(SITE_HOST, path), params());
-    expect(await res.text()).toContain(
-      'href="/_flowershow/site/signin?return=%2Fnotes"',
+  it('restarts sign-in once, then shows a page with a Sign in button', async () => {
+    const first = await callback(get(SITE_HOST, path), params());
+    expect(first.status).toBe(303);
+    expect(first.headers.get('location')).toBe(RESTART);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+
+    // The restarted flow's state says so: with cookies blocked it stops here
+    // rather than looping between the hosts.
+    const second = await callback(
+      get(SITE_HOST, path.replace(STATE, `${RETRY_STATE_PREFIX}${STATE}`)),
+      params(),
+    );
+    expect(second.status).toBe(400);
+    expect(second.headers.get('location')).toBeNull();
+    expect(second.headers.getSetCookie()).toEqual([]);
+    const html = await second.text();
+    expect(html).toContain('href="/_flowershow/site/signin?return=%2Fnotes"');
+    expect(html).toContain('>Sign in</a>');
+  });
+
+  it('a restarted flow that matches signs in as usual', async () => {
+    consumeCode.mockResolvedValue('ed-1');
+    const state = `${RETRY_STATE_PREFIX}${STATE}`;
+    const res = await callback(
+      get(
+        SITE_HOST,
+        path.replace(STATE, state),
+        `${stateCookieName()}=${state}`,
+      ),
+      params(),
+    );
+    expect(res.headers.get('location')).toBe('/notes');
+    expect(res.headers.getSetCookie()[0]).toMatch(
+      new RegExp(`^${ownerCookieName()}=`),
+    );
+  });
+
+  it('never restarts to another host, whatever `return` says', async () => {
+    const res = await callback(
+      get(
+        SITE_HOST,
+        `/_flowershow/site/callback?code=c&state=${STATE}&return=%2F%2Fevil.com`,
+      ),
+      params(),
+    );
+    expect(res.headers.get('location')).toBe(
+      '/_flowershow/site/signin?return=%2F&retry=1',
     );
   });
 

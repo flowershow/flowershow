@@ -54,9 +54,8 @@ const options = [
   {
     id: 'paste' as const,
     title: 'Paste Markdown',
-    description: 'Paste markdown content and publish it instantly.',
+    description: 'Paste Markdown or plain text and publish it instantly.',
     icon: FileTextIcon,
-    beta: true,
   },
 ];
 
@@ -134,11 +133,6 @@ export default function WelcomeContent({
                 }}
                 className="relative flex flex-col items-center rounded-lg border border-stone-200 bg-white dark:border-zinc-700 dark:bg-zinc-950 p-6 text-center transition-all hover:border-stone-400 dark:hover:border-zinc-500 hover:shadow-md"
               >
-                {'beta' in option && option.beta && (
-                  <span className="absolute right-2 top-2 rounded-full bg-purple-100 dark:bg-purple-900/40 px-2 py-0.5 text-xs font-medium text-purple-700 dark:text-purple-400">
-                    Experimental
-                  </span>
-                )}
                 <option.icon className="h-8 w-8 text-stone-600 dark:text-zinc-300" />
                 <h3 className="mt-3 text-sm font-semibold text-stone-900 dark:text-zinc-100">
                   {option.title}

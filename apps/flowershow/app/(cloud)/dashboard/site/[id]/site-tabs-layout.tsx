@@ -1,9 +1,9 @@
-import { roleAllows, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import SiteTabs from '@/components/dashboard/site-tabs';
 import { lapsedReadersMessage } from '@/lib/settings-sections';
 import { getUmamiClient } from '@/lib/site-analytics/umami-client';
-import SiteTabs from '@/components/dashboard/site-tabs';
+import { roleAllows, siteAuthzSelect, siteRole } from '@/lib/site-authz';
 import { fullSiteSelect } from '@/server/api/types';
 import { getSession } from '@/server/auth';
 import prisma from '@/server/db';
@@ -11,7 +11,7 @@ import SiteSettingsHeader from './settings/header';
 
 /**
  * Shared by the site tab layouts: role check, header, tabs. Settings,
- * Analytics and Members need admin; History and Annotations need publish.
+ * Analytics and Access need admin; History and Annotations need publish.
  */
 export default async function SiteTabsLayout({
   params,

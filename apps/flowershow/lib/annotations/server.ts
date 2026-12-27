@@ -1,9 +1,9 @@
 import type { AnnotationSettings } from '@flowershow/api-contract';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { unstable_cache } from 'next/cache';
+import { siteCache } from '@/lib/site-cache';
+import { readConfigFile } from '@/lib/site-config-file';
 import type { NextRequest } from 'next/server';
 import type { SiteConfig } from '@/components/types';
-import { fetchFile } from '@/lib/content-store';
 import { getSiteUrl } from '@/lib/get-site-url';
 import { hasSiteAccess, siteAccessSelect } from '@/lib/site-access';
 import { resolveSiteConfig } from '@/lib/site-config';
@@ -30,39 +30,32 @@ type SiteForUrl = Pick<
   'projectName' | 'customDomain' | 'subdomain' | 'user'
 >;
 
-async function readResolvedSiteConfig(
-  siteId: string,
-  configJson: Prisma.JsonValue | null,
-): Promise<SiteConfig> {
-  let fileConfig: SiteConfig | null = null;
-  try {
-    const raw = await fetchFile({ projectId: siteId, path: 'config.json' });
-    if (raw) fileConfig = JSON.parse(raw) as SiteConfig;
-  } catch {
-    // missing or invalid config.json: fall back to the dashboard config
-  }
-  return resolveSiteConfig(
-    (configJson ?? null) as SiteConfig | null,
-    fileConfig,
-  );
-}
-
 /**
  * Dashboard config merged with config.json (file wins), as the page renderer
- * sees it. Cached like the page's `site.getConfig` (60 s, tags `siteId` and
- * `${siteId}-config`), so a visitor read or write doesn't fetch config.json
- * from R2 every time. Pass `fresh` right after changing the config.
+ * sees it. Cached like the page's `site.getConfig`, so a visitor read or write
+ * doesn't fetch config.json from R2 every time. Pass `fresh` right after
+ * changing the config.
  */
-export function loadResolvedSiteConfig(
+export async function loadResolvedSiteConfig(
   site: { id: string; configJson: Prisma.JsonValue | null },
   opts: { fresh?: boolean } = {},
 ): Promise<SiteConfig> {
-  const read = () => readResolvedSiteConfig(site.id, site.configJson ?? null);
-  if (opts.fresh) return read();
-  return unstable_cache(read, ['annotations-site-config', site.id], {
-    revalidate: 60,
-    tags: [site.id, `${site.id}-config`],
-  })();
+  const configJson = (site.configJson ?? null) as SiteConfig | null;
+  const read = async () =>
+    resolveSiteConfig(configJson, await readConfigFile(site.id));
+  try {
+    if (opts.fresh) return await read();
+    return await siteCache(read, {
+      siteId: site.id,
+      name: 'annotations-site-config',
+      deps: [configJson],
+      tags: [`${site.id}-config`],
+    });
+  } catch (error) {
+    // Storage is unreachable: the dashboard config alone, for this request.
+    console.error('Could not read config.json', { siteId: site.id, error });
+    return resolveSiteConfig(configJson, null);
+  }
 }
 
 export function pageUrl(
@@ -95,7 +88,7 @@ export async function annotationSettingsFor(
   db: Pick<PrismaClient, 'annotation'>,
   site: { id: string; configJson: Prisma.JsonValue | null },
   opts: { fresh?: boolean } = {},
-): Promise<AnnotationSettings> {
+): Promise<Omit<AnnotationSettings, 'privacyMode'>> {
   const [config, openAnnotations] = await Promise.all([
     loadResolvedSiteConfig(site, opts),
     db.annotation.count({ where: { siteId: site.id, status: 'open' } }),

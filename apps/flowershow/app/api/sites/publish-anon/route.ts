@@ -4,31 +4,24 @@ import {
 } from '@flowershow/api-contract';
 import { isFilePagePath, onlyFilePageSlug } from '@flowershow/core';
 import { NextRequest, NextResponse } from 'next/server';
-import { env } from '@/env.mjs';
+import { hashIp } from '@/lib/anon-rate-limit';
+import { createAnonSite } from '@/lib/anon-site';
 import {
-  ANONYMOUS_USER_ID,
+  ANONYMOUS_TOKEN_KEY,
   generateOwnershipToken,
-  isValidAnonymousUserId,
+  resolveAnonymousOwner,
 } from '@/lib/anonymous-user';
 import { startPublishFinalizerWorkflow } from '@/lib/cloudflare-worker';
 import {
   generatePresignedUploadUrl,
   getContentType,
 } from '@/lib/content-store';
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { getClientIp } from '@/lib/rate-limit';
 import PostHogClient from '@/lib/server-posthog';
-import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
-import { buildSubdomain } from '@/lib/site-subdomain';
-import { createSiteCollection } from '@/lib/typesense';
 import prisma from '@/server/db';
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB
 const MAX_FILES = 5;
-
-const isSecure =
-  env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
-  env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
-const protocol = isSecure ? 'https' : 'http';
 
 interface FileUploadInfo {
   fileName: string;
@@ -41,12 +34,12 @@ interface FileUploadInfo {
  * Create an anonymous site without authentication.
  * Returns presigned upload URLs for the client to upload files directly to R2.
  *
- * No authentication required (rate-limited by IP).
+ * No authentication required (limited per network, see createAnonSite).
  *
  * Request body: {
- *   files: Array<{ fileName: string, fileSize: number, sha: string }>,
- *   anonymousUserId: string  // Client-generated persistent browser ID
+ *   files: Array<{ fileName: string, fileSize: number, sha: string }>
  * }
+ * The browser's ownership token is read from its cookie, if it has one.
  *
  * Response: {
  *   siteId: string,
@@ -54,7 +47,8 @@ interface FileUploadInfo {
  *   publishId: string,
  *   files: Array<{ fileName: string, uploadUrl: string }>,
  *   liveUrl: string,  // Absolute URL to the published site (or to the PDF's page when it is the only page)
- *   ownershipToken: string  // For claiming the site later
+ *   ownershipToken: string,  // For claiming the site later
+ *   anonymousUserId: string  // The browser ID the token is for
  * }
  *
  * Limitations:
@@ -64,15 +58,6 @@ interface FileUploadInfo {
  */
 export async function POST(request: NextRequest) {
   try {
-    // Rate limiting
-    const clientIp = getClientIp(request.headers);
-    if (!checkRateLimit(clientIp, 10, 3600000)) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded. Please try again later.' },
-        { status: 429 },
-      );
-    }
-
     // Parse request
     const parsedBody = AnonPublishRequestSchema.safeParse(await request.json());
     if (!parsedBody.success) {
@@ -82,15 +67,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { files, anonymousUserId } = parsedBody.data;
+    const { files } = parsedBody.data;
 
-    // Validate anonymousUserId
-    if (!anonymousUserId || !isValidAnonymousUserId(anonymousUserId)) {
-      return NextResponse.json(
-        { error: 'Valid anonymousUserId is required' },
-        { status: 400 },
-      );
-    }
+    // One token covers all sites published from the same browser.
+    const owner = resolveAnonymousOwner(
+      request.cookies.get(ANONYMOUS_TOKEN_KEY)?.value,
+    );
+    const { anonymousUserId } = owner;
 
     // Validate files array
     if (files.length > MAX_FILES) {
@@ -172,32 +155,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Generate unique project name
-    const randomPart = Math.random().toString(36).substring(2, 10);
-    const projectName = randomPart;
-
-    // Create anonymous site with client's persistent anonymous user ID
-    // Temporary sites expire in 7 days if not claimed
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    const site = await prisma.site.create({
-      data: {
-        projectName,
-        subdomain: buildSubdomain(projectName, 'anon'),
-        userId: ANONYMOUS_USER_ID,
-        anonymousOwnerId: anonymousUserId,
-        isTemporary: true,
-        expiresAt,
-        configJson: SITE_CONFIG_DEFAULTS,
-      },
+    // Same per-network limit and off switch as the CLI. The browser's own ID
+    // owns the site, so its ownership token (below) can claim it.
+    const created = await createAnonSite({
+      bucket: hashIp(getClientIp(request.headers)),
+      rateLimitedMessage:
+        'Too many sites published from this network in the last hour. Try again later, or sign in to publish from your account.',
+      anonymousUserId,
     });
-
-    await createSiteCollection(site.id);
+    if (!created.ok) {
+      return NextResponse.json(
+        { error: created.message },
+        { status: created.status },
+      );
+    }
+    const { siteId, projectName, liveUrl: siteUrl } = created.site;
 
     // Create Publish record for lifecycle tracking (fixes missing history for anon publishes)
     const publish = await prisma.publish.create({
       data: {
-        siteId: site.id,
+        siteId,
         source: 'anonymous',
       },
     });
@@ -223,7 +200,7 @@ export async function POST(request: NextRequest) {
 
       // Generate presigned upload URL — embed publishId so the queue consumer
       // can credit this publish when the file is processed
-      const s3Key = `${site.id}/main/raw/${file.fileName}`;
+      const s3Key = `${siteId}/main/raw/${file.fileName}`;
       const contentType = getContentType(extension);
       const uploadUrl = await generatePresignedUploadUrl(
         s3Key,
@@ -240,7 +217,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      await startPublishFinalizerWorkflow(publish.id, site.id);
+      await startPublishFinalizerWorkflow(publish.id, siteId);
     } catch (lifecycleErr) {
       console.error(
         'Failed to start lifecycle workflow for anon publish:',
@@ -251,31 +228,32 @@ export async function POST(request: NextRequest) {
     // Construct live URL. A PDF never becomes the home page, so with no other
     // page the link goes to the PDF's own page.
     const filePageSlug = onlyFilePageSlug(files.map((f) => f.fileName));
-    const liveUrl = `${protocol}://${site.subdomain}.${env.NEXT_PUBLIC_SITE_DOMAIN}${filePageSlug}`;
+    const liveUrl = `${siteUrl}${filePageSlug}`;
 
     // Track analytics
     const posthog = PostHogClient();
     posthog.capture({
-      distinctId: site.id,
+      distinctId: siteId,
       event: 'content_published',
       properties: {
         publish_method: 'drag_drop_anon',
-        site_id: site.id,
+        site_id: siteId,
       },
     });
     await posthog.shutdown();
 
     // Generate ownership token for claiming later
     // Token is reusable across all sites for this browser
-    const ownershipToken = generateOwnershipToken(anonymousUserId);
+    const ownershipToken = generateOwnershipToken(owner);
 
     const response: AnonPublishResponse = {
-      siteId: site.id,
+      siteId,
       projectName,
       publishId: publish.id,
       files: fileUploads,
       liveUrl,
       ownershipToken,
+      anonymousUserId,
     };
 
     return NextResponse.json(response);

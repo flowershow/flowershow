@@ -17,7 +17,6 @@ import {
   accountBillingUrl,
   accountPlanForPriceId,
   accountPlansEnabled,
-  accountPlansLiveIn,
   isCoveringAccountStatus,
   isLiveSiteStatus,
   isManualSite,
@@ -73,18 +72,6 @@ describe('account plans', () => {
 
   it('is disabled while the live flag is false, even with all ids set', () => {
     expect(accountPlansEnabled(false)).toBe(false);
-  });
-
-  it('is live only under local next dev, never on Vercel or in production', () => {
-    expect(accountPlansLiveIn({ nodeEnv: 'development' })).toBe(true);
-    expect(accountPlansLiveIn({ nodeEnv: 'development', vercel: '1' })).toBe(
-      false,
-    );
-    expect(accountPlansLiveIn({ nodeEnv: 'production' })).toBe(false);
-    expect(accountPlansLiveIn({ nodeEnv: 'production', vercel: '1' })).toBe(
-      false,
-    );
-    expect(accountPlansLiveIn({ nodeEnv: 'test' })).toBe(false);
   });
 
   it('is enabled when live and all four ids are set', () => {
@@ -208,7 +195,7 @@ describe('stripeMode', () => {
 });
 
 describe('shipped constants', () => {
-  it('has test ids for every plan and Premium, and no live ids yet', () => {
+  it('has test and live ids for every plan and Premium', () => {
     expect(ACCOUNT_PRICE_IDS.test.UNLIMITED.year).toBe(
       'price_1Uk1WCCymwsModW3LzoVGwcm',
     );
@@ -216,8 +203,10 @@ describe('shipped constants', () => {
       'price_1Uk1WDCymwsModW3c6LnJAR4',
     );
     expect(PREMIUM_PRICE_IDS.test.month).toBe('price_1Uk1WACymwsModW3K1btidTR');
-    expect(ACCOUNT_PRICE_IDS.live.ULTRA).toEqual({ month: null, year: null });
-    expect(PREMIUM_PRICE_IDS.live).toEqual({ month: null, year: null });
+    expect(ACCOUNT_PRICE_IDS.live.ULTRA.year).toBe(
+      'price_1UlG4PCymwsModW3kduMkuRY',
+    );
+    expect(PREMIUM_PRICE_IDS.live.year).toBe('price_1UlG4MCymwsModW31Jz7EmGI');
   });
 });
 
@@ -236,14 +225,18 @@ describe('premiumPriceId', () => {
     expect(premiumPriceId('year', false)).toBe('price_yearly');
   });
 
-  it('falls back to the env ids while the live code ids are null', () => {
+  it('uses the live code ids in live mode, and still accepts the env ids', () => {
     (env as any).STRIPE_SECRET_KEY = 'sk_live_x';
-    expect(premiumPriceId('month', true)).toBe('price_monthly');
-    expect(premiumPriceId('year', true)).toBe('price_yearly');
-    expect([...premiumPriceIds()].sort()).toEqual([
-      'price_monthly',
-      'price_yearly',
-    ]);
+    expect(premiumPriceId('month', true)).toBe(PREMIUM_PRICE_IDS.live.month);
+    expect(premiumPriceId('year', true)).toBe(PREMIUM_PRICE_IDS.live.year);
+    expect([...premiumPriceIds()].sort()).toEqual(
+      [
+        PREMIUM_PRICE_IDS.live.month,
+        PREMIUM_PRICE_IDS.live.year,
+        'price_monthly',
+        'price_yearly',
+      ].sort(),
+    );
   });
 });
 

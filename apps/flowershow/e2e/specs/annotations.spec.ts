@@ -1,6 +1,9 @@
 import { devices, type Page } from '@playwright/test';
 import { expect, test } from '../helpers/fixtures';
 
+// In order, on one shard: the phone tests read notes that earlier tests post.
+test.describe.configure({ mode: 'default' });
+
 const PAGE = '/annotations-demo';
 const HINT = 'Select text to comment';
 const PANEL = { name: 'Comments' } as const;
@@ -243,7 +246,10 @@ test('An anonymous visitor is not the owner and is offered owner sign-in', async
     `${basePath}/_flowershow/owner/callback?code=made-up&return=%2F`,
     { maxRedirects: 0 },
   );
-  expect(callback.status()).toBe(400);
+  expect(callback.status()).toBe(303);
+  expect(callback.headers().location).toBe(
+    '/_flowershow/site/signin?return=%2F&retry=1',
+  );
   expect(callback.headers()['set-cookie']).toBeUndefined();
 
   await page.goto(`${basePath}${PAGE}`);

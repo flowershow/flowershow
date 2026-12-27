@@ -67,7 +67,7 @@ func init() {
 	rootCmd.Flags().BoolVar(&publishYes, "yes", false, "Skip the new-site confirmation prompt (for scripts and CI)")
 	rootCmd.Flags().BoolVar(&publishOverwrite, "overwrite", false, "Allow publishing an unlinked path into an existing site with the same name, replacing its content")
 	rootCmd.Flags().BoolVar(&publishAnon, "anon", false, "Publish without an account. The site expires in 7 days unless claimed; prints a claim link.")
-	rootCmd.Flags().BoolVar(&publishAnnotations, "annotations", false, "Turn annotations on (or off with --annotations=false): anyone with the link can select text and leave a note")
+	rootCmd.Flags().BoolVar(&publishAnnotations, "annotations", false, "Turn annotations on (or off with --annotations=false): readers can select text and leave a note (on an invited-people-only site, commenters and above)")
 	rootCmd.Flags().BoolVar(&publishOverwriteGitHubSync, "overwrite-github-sync", false, overwriteGitHubSyncUsage)
 	rootCmd.Flags().BoolVar(&publishJSON, "json", false, "Print the result as JSON on stdout (url, siteId, claimUrl, expiresAt, ...); progress goes to stderr. Implies --yes. For scripts and agents.")
 	rootCmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -182,6 +182,15 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		}
 	}
 
+	// Checked before anything changes, here or on the server.
+	var siteCfg *siteconfig.Config
+	if isFolderMode {
+		var err error
+		if siteCfg, err = siteconfig.Read(folderPath); err != nil {
+			return fail(err.Error())
+		}
+	}
+
 	// Read local config (folder mode only)
 	var localCfg *localconfig.Config
 	if isFolderMode {
@@ -247,12 +256,18 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
 	if isFolderMode {
-		discovered = siteconfig.ApplyVisibility(discovered, folderPath)
+		discovered = siteconfig.ApplyVisibility(discovered, siteCfg)
 	}
 
 	if err := files.ValidateFiles(discovered); err != nil {
 		sp.Fail("Validation failed")
 		return fail(err.Error())
+	}
+	if isFolderMode {
+		if err := files.CheckFolder(folderPath, discovered); err != nil {
+			sp.Fail("Validation failed")
+			return fail(err.Error())
+		}
 	}
 	sp.Succeed(fmt.Sprintf("Found %d file(s)", len(discovered)))
 
@@ -451,7 +466,8 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	sp.Succeed("Site created")
 	recordSite(site, siteName)
 
-	if err := uploadNewSite(site, discovered); err != nil {
+	publishID, err := uploadNewSite(site, discovered)
+	if err != nil {
 		return err
 	}
 	// Write config only after a fully successful upload in folder mode
@@ -459,7 +475,7 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		_ = linkFolder(folderPath, site, siteName)
 	}
 
-	failed := waitForProcessing(site.ID)
+	processed := ui.WaitForSync(site.ID, publishID, site.URL, nil)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -468,7 +484,7 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 	})
 	ui.PrintPublishSuccess(site.URL)
 	reportAnnotations(site.ID)
-	return processingError(failed)
+	return processingError(processed)
 }
 
 // adoptAnonSite handles a logged-in publish of a folder linked to an
@@ -642,8 +658,9 @@ func publishToSharedSite(owner, name string, localCfg *localconfig.Config, overw
 	return doSync(site, ref, discovered, sp, startTime)
 }
 
-// uploadNewSite uploads all discovered files to a freshly created site.
-func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
+// uploadNewSite uploads all discovered files to a freshly created site and
+// returns the ID of that publish.
+func uploadNewSite(site api.Site, discovered []files.FileInfo) (string, error) {
 	var fileMetadata []api.FileMetadata
 	for _, f := range discovered {
 		fileMetadata = append(fileMetadata, api.FileMetadata{
@@ -654,7 +671,7 @@ func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
 	}
 	syncPlan, err := api.SyncFiles(site.ID, fileMetadata, false)
 	if err != nil {
-		return failWith(err)
+		return "", failWith(err)
 	}
 
 	allToUpload := append(syncPlan.ToUpload, syncPlan.ToUpdate...)
@@ -684,33 +701,37 @@ func uploadNewSite(site api.Site, discovered []files.FileInfo) error {
 		for _, f := range failedUploads {
 			fmt.Printf("  %s %s\n", ui.Yellow("-"), f)
 		}
-		return fail(fmt.Sprintf("%d file(s) failed to upload to %s. Re-run the same command to retry.", len(failedUploads), site.URL))
+		return "", fail(fmt.Sprintf("%d file(s) failed to upload to %s. Re-run the same command to retry.", len(failedUploads), site.URL))
 	}
 	fmt.Printf("%s Uploaded %d file(s)\n", ui.Green("✓"), len(discovered))
-	return nil
+	return syncPlan.PublishId, nil
 }
 
-// waitForProcessing polls the site's status until files are processed (or
-// 30 seconds pass) and warns about slow processing. It returns the number of
-// files that failed to process; pass it to processingError once the rest of
-// the publish output has been printed.
-func waitForProcessing(siteID string) int {
-	result := ui.WaitForSync(siteID, 30)
-	if result.Timeout {
-		ui.PrintWarning("Some files are still processing after 30 seconds.\n" +
-			"Your site is available but some pages may not be ready yet.\n" +
-			"Check back in a moment.")
+// processingError makes a publish whose changes aren't all confirmed exit
+// non-zero, so it never reports plain success while pages are missing
+// (flowershow-hi1, flowershow-uh6q). Call it once the rest of the publish
+// output has been printed.
+func processingError(r ui.SyncResult) error {
+	var problems []string
+	if n := len(r.Errors); n > 0 {
+		problems = append(problems, fmt.Sprintf("%d file(s) failed to process and may be missing from your site (see errors above). Fix them and publish again.", n))
 	}
-	return len(result.Errors)
-}
-
-// processingError makes failed file processing exit non-zero, so a publish
-// never reports plain success while pages are missing (flowershow-hi1).
-func processingError(failed int) error {
-	if failed == 0 {
+	if n := len(r.Pending); n > 0 {
+		problems = append(problems, fmt.Sprintf("%d file(s) were uploaded but not confirmed as published (listed above). If a page is still missing in a few minutes, publish again.", n))
+	}
+	if n := len(r.Overtaken); n > 0 {
+		problems = append(problems, fmt.Sprintf("%d file(s) aren't confirmed, because another publish or a deletion overtook them (listed above). Check your site before you publish again, so that you don't put an older version back.", n))
+	}
+	if n := len(r.NotDeleted); n > 0 {
+		problems = append(problems, fmt.Sprintf("%d file(s) could not be deleted and are still on your site (listed above). Publish again to retry.", n))
+	}
+	if r.Unknown {
+		problems = append(problems, "Your files were uploaded, but their status couldn't be read, so the publish isn't confirmed. If a page is still missing in a few minutes, publish again.")
+	}
+	if len(problems) == 0 {
 		return nil
 	}
-	return fail(fmt.Sprintf("%d file(s) failed to process and may be missing from your site (see errors above). Fix them and publish again.", failed))
+	return fail(strings.Join(problems, "\n"))
 }
 
 // runAnonPublish publishes discovered files without an account. If saved (a
@@ -726,7 +747,7 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 		api.SetTokenOverride(saved.ClaimToken)
 		site := api.Site{ID: saved.SiteID, URL: saved.LiveURL}
 		lastResult.ClaimURL, lastResult.ExpiresAt = saved.ClaimURL, saved.ExpiresAt
-		failed, err := syncToSite(site, "anonymous site", discovered, sp, startTime, false)
+		processed, err := syncToSite(site, "anonymous site", discovered, sp, startTime, false)
 		if err != nil {
 			var httpErr *api.HTTPError
 			if errors.As(err, &httpErr) {
@@ -744,8 +765,8 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 			}
 			return failWith(err)
 		}
-		printAnonSuccess(saved.LiveURL, saved.ClaimURL, saved.ExpiresAt)
-		return processingError(failed)
+		printAnonResult(processed, saved.LiveURL, saved.ClaimURL, saved.ExpiresAt)
+		return processingError(processed)
 	}
 	if saved != nil && canLink {
 		// Linked to an anonymous site whose claim token isn't on this
@@ -795,12 +816,13 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 	}
 
 	site := api.Site{ID: created.SiteID, ProjectName: created.ProjectName, URL: created.LiveURL}
-	if err := uploadNewSite(site, discovered); err != nil {
+	publishID, err := uploadNewSite(site, discovered)
+	if err != nil {
 		// The site exists; never lose its claim link.
 		fmt.Printf("Claim link for this site: %s\n", created.ClaimURL)
 		return err
 	}
-	failed := waitForProcessing(site.ID)
+	processed := ui.WaitForSync(site.ID, publishID, site.URL, nil)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -808,20 +830,20 @@ func runAnonPublish(saved *localconfig.Config, isFolderMode, canLink bool, folde
 		"duration_ms": time.Since(startTime).Milliseconds(),
 		"anon":        true,
 	})
-	printAnonSuccess(created.LiveURL, created.ClaimURL, created.ExpiresAt)
+	printAnonResult(processed, created.LiveURL, created.ClaimURL, created.ExpiresAt)
 	switch {
 	case !isFolderMode:
 		fmt.Println(anonNotLinkableNote)
 	case !canLink:
 		fmt.Println("This folder's .flowershow still links it to your account site, so this anonymous site can't be updated from here.")
 	}
-	return processingError(failed)
+	return processingError(processed)
 }
 
-// printAnonSuccess prints the live URL and the claim link, each in full on
+// printAnonResult prints the live URL and the claim link, each in full on
 // its own line (agents relay the claim link to the user).
-func printAnonSuccess(liveURL, claimURL, expiresAt string) {
-	fmt.Printf("\n%s Published (no account): %s\n", ui.Green("✓"), liveURL)
+func printAnonResult(processed ui.SyncResult, liveURL, claimURL, expiresAt string) {
+	fmt.Printf("\n%s: %s\n", ui.PublishHeading(processed, ui.Green("✓")+" Published (no account)"), liveURL)
 	fmt.Printf("Claim it to keep it (expires %s): %s\n\n", formatExpiry(expiresAt), claimURL)
 }
 
@@ -865,18 +887,18 @@ func isAnonGoneStatus(status int) bool {
 
 // doSync performs a delta sync to an existing site with already-discovered files.
 func doSync(site api.Site, siteName string, discovered []files.FileInfo, sp *ui.Spinner, startTime time.Time) error {
-	failed, err := syncToSite(site, siteName, discovered, sp, startTime, true)
+	processed, err := syncToSite(site, siteName, discovered, sp, startTime, true)
 	if err != nil {
 		return err
 	}
 	reportAnnotations(site.ID)
-	return processingError(failed)
+	return processingError(processed)
 }
 
 // syncToSite is doSync. If reportPlanErr is false, an error from the sync
 // request itself is returned unprinted, so the caller can explain it. It
-// returns the number of files that failed to process (see waitForProcessing).
-func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp *ui.Spinner, startTime time.Time, reportPlanErr bool) (int, error) {
+// returns how processing went (see processingError).
+func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp *ui.Spinner, startTime time.Time, reportPlanErr bool) (ui.SyncResult, error) {
 	if lastResult.Anon {
 		lastResult.URL, lastResult.SiteID = site.URL, site.ID
 	} else {
@@ -898,18 +920,19 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 	if err != nil {
 		sp.Fail("Failed to analyze changes")
 		if !reportPlanErr {
-			return 0, err
+			return ui.SyncResult{}, err
 		}
-		return 0, failWith(err)
+		return ui.SyncResult{}, failWith(err)
 	}
 	sp.Stop()
+	printExcluded(syncPlan)
 
 	// Nothing to do
-	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 {
+	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 && len(syncPlan.DeleteFailed) == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
-		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
+		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), syncPlan.Summary.Unchanged)
 		fmt.Printf("%s Site: %s\n", ui.Gray(""), ui.Cyan(site.URL))
-		return 0, nil
+		return ui.SyncResult{}, nil
 	}
 
 	displaySyncSummary(syncPlan, siteName, false)
@@ -942,7 +965,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 			for _, f := range failedUploads {
 				fmt.Printf("  - %s\n", f)
 			}
-			return 0, fail(fmt.Sprintf("%d file(s) failed to upload to %s. Re-run the same command to retry.", len(failedUploads), site.URL))
+			return ui.SyncResult{}, fail(fmt.Sprintf("%d file(s) failed to upload to %s. Re-run the same command to retry.", len(failedUploads), site.URL))
 		} else {
 			if syncPlan.Summary.ToUpload > 0 {
 				fmt.Printf("%s Uploaded %d new file(s)\n", ui.Green("✓"), syncPlan.Summary.ToUpload)
@@ -957,7 +980,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		fmt.Printf("%s Deleted %d file(s)\n", ui.Green("✓"), len(syncPlan.Deleted))
 	}
 
-	failed := waitForProcessing(site.ID)
+	processed := ui.WaitForSync(site.ID, syncPlan.PublishId, site.URL, syncPlan.DeleteFailed)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "publish",
@@ -965,7 +988,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		"duration_ms": time.Since(startTime).Milliseconds(),
 	})
 
-	fmt.Printf("\n%s Publish complete!\n", ui.Green("✅"))
+	fmt.Printf("\n%s\n", ui.PublishHeading(processed, ui.Green("✅")+" Publish complete!"))
 	fmt.Printf("   Site: %s\n", ui.Cyan(site.URL))
 	fmt.Printf("   %s\n", ui.Gray(fmt.Sprintf(
 		"New: %d | Updated: %d | Deleted: %d | Unchanged: %d",
@@ -974,7 +997,7 @@ func syncToSite(site api.Site, siteName string, discovered []files.FileInfo, sp 
 		syncPlan.Summary.Deleted,
 		syncPlan.Summary.Unchanged,
 	)))
-	return failed, nil
+	return processed, nil
 }
 
 func pathExists(p string) bool {

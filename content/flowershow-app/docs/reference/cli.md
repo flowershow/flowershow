@@ -31,7 +31,7 @@ Check it worked:
 fl --version
 ```
 
-**Using an AI agent?** Install the [Flowershow skill](/docs/agents/skills) and your agent can install and run `fl` for you. See [Supported agents](/docs/agents/supported-agents).
+**Using an AI agent?** The recommended way is the [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md): one file with the complete steps to install `fl`, publish and configure. [Install it](/docs/agents/skills), or have the agent read it and follow it. See [Supported agents](/docs/agents/supported-agents).
 
 ### Manual installation
 
@@ -243,7 +243,7 @@ Older `fl` versions show the same explanation but have no flag to publish anyway
 
 ## Exit codes
 
-Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors), so you can rely on it in scripts, CI and AI agents.
+Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors, files that fail to process or aren't confirmed as published), so you can rely on it in scripts, CI and AI agents. Run one publish per site at a time: if another one overtakes yours, `fl` lists the files it can't confirm and exits non-zero (`fl` 2.13.0 or later).
 
 ### `fl sync` (deprecated)
 
@@ -287,9 +287,43 @@ fl settings                  # uses the .flowershow file in the current folder
 fl settings --name <site-name>
 ```
 
+### Create a site from a GitHub repository
+
+Create a site that syncs from GitHub without opening the dashboard (requires `fl` 2.13.0 or later):
+
+```bash
+fl create --from-github octocat/notes
+fl create --from-github octocat/app --branch main --root-dir docs --name app-docs
+```
+
+If Flowershow can't read the repository yet, `fl` prints a link. Open it, give the Flowershow GitHub App access to the repository, and run the same command again. See [Publishing a GitHub repo](/docs/guides/publish-github-repo#from-the-command-line-or-api) for `--json` output and the API.
+
+### Custom domain
+
+Connect your own domain without opening the dashboard (requires `fl` 2.13.0 or later and a Premium site):
+
+```bash
+fl domain set docs.example.com --name <site-name>   # save it and print the DNS records to add
+fl domain status --name <site-name>                 # check it now
+fl domain remove --name <site-name>
+```
+
+Add the records at your DNS provider, then run `fl domain status` until it says `active`. See [Custom domain](/docs/reference/custom-domain#from-the-command-line-or-api) for `--json` output and the API.
+
+### Upgrade
+
+Get a payment link for a paid plan (requires `fl` 2.13.0 or later):
+
+```bash
+fl upgrade --name <site-name>    # Premium for one site
+fl upgrade --plan unlimited      # every site in your account
+```
+
+`fl` never charges you. Open the link, check the price on Stripe's page and confirm there, then run the command again to see that the plan is on. Add `--interval year` to pay yearly and `--json` for scripts and agents. The API is `POST https://cloud.flowershow.app/api/billing/checkout` with `{"plan": "premium", "interval": "month", "siteId": "…"}`.
+
 ## Annotations
 
-With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note.
+With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate.
 
 ```bash
 fl --annotations ./my-draft         # publish and turn annotations on for the site
@@ -303,7 +337,7 @@ fl annotations delete <id> [<id>...]
 fl annotations delete --all --yes   # --yes is required without a terminal
 ```
 
-`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON — anyone with this link can annotate` while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
+`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON` and who can annotate while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
 
 ## Troubleshooting
 

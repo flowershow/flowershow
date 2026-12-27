@@ -4,6 +4,7 @@ import {
   normalizeAuthors,
   normalizeFrontmatterTags,
   tagMatches,
+  isNotFoundPageFile,
 } from '@flowershow/core';
 import {
   dirOf,
@@ -117,6 +118,7 @@ const basename = (p: string) =>
 
 export function isListedRow(row: ListingRow, folder: string): boolean {
   if (!row.appPath || !MARKDOWN_RE.test(row.path)) return false;
+  if (isNotFoundPageFile(row.path)) return false;
   if (folder && !row.path.startsWith(`${folder}/`)) return false;
   if (dirOf(row.path) === folder && isFolderIndexPath(row.path)) return false;
   return !isUnpublished(row.metadata) && !isDraft(row.metadata);

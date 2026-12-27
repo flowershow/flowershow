@@ -1,3 +1,5 @@
+import { headers } from 'next/headers';
+import { normalizeHost } from '@/lib/site-host';
 import prisma from '@/server/db';
 
 /**
@@ -24,7 +26,9 @@ export function customDomainRedirect(
 
 /**
  * Records that a request reached the site through its custom domain, which
- * turns on the redirect from its Flowershow address. A no-op once recorded.
+ * turns on the redirect from its Flowershow address. A no-op once recorded, and
+ * for a request on the domain's www/bare twin (see fetchSiteByDomain in
+ * middleware.ts): that says nothing about where the domain itself points.
  */
 export async function markCustomDomainLive(site: {
   id: string;
@@ -32,6 +36,8 @@ export async function markCustomDomainLive(site: {
   customDomainLiveAt: Date | null;
 }): Promise<void> {
   if (!site.customDomain || site.customDomainLiveAt) return;
+  const host = normalizeHost((await headers()).get('host'));
+  if (host !== normalizeHost(site.customDomain)) return;
   await prisma.site.updateMany({
     // Matching the domain too: a domain changed since this lookup stays pending.
     where: {

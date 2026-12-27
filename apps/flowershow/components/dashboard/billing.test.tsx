@@ -179,4 +179,21 @@ describe('Billing (site settings)', () => {
       screen.getByRole('button', { name: 'Manage Subscription' }),
     ).toBeTruthy();
   });
+
+  it("shows the subscriber's own price, not today's Premium price", () => {
+    render(
+      <Billing
+        {...base}
+        planSource="SITE"
+        subscription={{
+          status: 'active',
+          interval: 'year',
+          discountPercent: 0,
+          ownPrice: { amount: 77, currency: 'USD' },
+        }}
+      />,
+    );
+    expect(screen.getByText('$77')).toBeTruthy();
+    expect(screen.queryByText('$96')).toBeNull();
+  });
 });

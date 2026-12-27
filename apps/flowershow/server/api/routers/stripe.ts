@@ -2,7 +2,6 @@ import type { AccountPlan } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { env } from '@/env.mjs';
-import { getOrCreateStripeCustomer } from '@/lib/account-billing';
 import {
   ACCOUNT_PLAN_VISIT_ALLOWANCE,
   ACCOUNT_PORTAL_CONFIG_IDS,
@@ -12,13 +11,22 @@ import {
   isCoveringAccountStatus,
   isLiveSiteStatus,
   premiumPriceId,
-  premiumPriceIds,
   stripeMode,
 } from '@/lib/account-plans';
+import {
+  type CheckoutErrorCode,
+  type CheckoutResult,
+  startAccountCheckout,
+  startSiteCheckout,
+} from '@/lib/checkout';
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import { canAdminSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
-import { FLOWERSHOW_PLATFORM, stripe } from '@/lib/stripe';
-import type { BundleTierId } from '@/lib/stripe-plans';
+import { stripe } from '@/lib/stripe';
+import {
+  cachedStripeMeta,
+  getPriceAmount,
+  getTierPercentOff,
+} from '@/lib/stripe-prices';
 import { BUNDLE_TIERS, getBundleTierId } from '@/lib/stripe-plans';
 import { createTRPCRouter, protectedProcedure } from '../trpc';
 
@@ -28,63 +36,25 @@ const protocol =
 const cloudBase = `${protocol}${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
 const returnURLBase = `${cloudBase}/site`;
 
-// Maps each bundle tier id to its configured Stripe coupon ID. The discount
-// percentage itself lives on the coupon in Stripe — the code only knows which
-// coupon backs which tier. Undefined = tier not configured -> full price.
-const TIER_COUPON_IDS: Record<BundleTierId, string | undefined> = {
-  A: env.STRIPE_BUNDLE_COUPON_A,
-  B: env.STRIPE_BUNDLE_COUPON_B,
-};
+const CHECKOUT_ERROR_TRPC_CODE = {
+  already_premium: 'BAD_REQUEST',
+  subscription_exists: 'BAD_REQUEST',
+  payment_received: 'BAD_REQUEST',
+  checkout_busy: 'CONFLICT',
+  invalid_price: 'BAD_REQUEST',
+  plan_unavailable: 'PRECONDITION_FAILED',
+  user_not_found: 'NOT_FOUND',
+} as const satisfies Record<CheckoutErrorCode, string>;
 
-// Small in-process TTL cache so we don't hit Stripe for coupon/price metadata
-// on every settings-page load. Coupons and prices change rarely; a few minutes
-// of staleness is fine. Keyed by a caller-supplied string.
-const STRIPE_META_TTL_MS = 5 * 60 * 1000;
-const stripeMetaCache = new Map<string, { value: unknown; expires: number }>();
-
-async function cachedStripeMeta<T>(
-  key: string,
-  fetcher: () => Promise<T>,
-): Promise<T> {
-  const hit = stripeMetaCache.get(key);
-  if (hit && hit.expires > Date.now()) {
-    return hit.value as T;
+/** The link for the client, or the matching tRPC error. */
+function checkoutUrl(result: CheckoutResult): { url: string | null } {
+  if (!result.ok) {
+    throw new TRPCError({
+      code: CHECKOUT_ERROR_TRPC_CODE[result.code],
+      message: result.message,
+    });
   }
-  const value = await fetcher();
-  stripeMetaCache.set(key, { value, expires: Date.now() + STRIPE_META_TTL_MS });
-  return value;
-}
-
-// Reads a coupon's live percent_off from Stripe (0 if unconfigured/missing).
-async function getTierPercentOff(tierId: BundleTierId): Promise<number> {
-  const couponId = TIER_COUPON_IDS[tierId];
-  if (!couponId) return 0;
-  return cachedStripeMeta(`coupon:${couponId}`, async () => {
-    try {
-      const coupon = await stripe.coupons.retrieve(couponId);
-      return coupon.percent_off ?? 0;
-    } catch {
-      return 0;
-    }
-  });
-}
-
-// Reads a Stripe price's live amount (major units) and currency.
-async function getPriceAmount(
-  priceId: string,
-): Promise<{ amount: number; currency: string } | null> {
-  return cachedStripeMeta(`price:${priceId}`, async () => {
-    try {
-      const price = await stripe.prices.retrieve(priceId);
-      if (price.unit_amount == null) return null;
-      return {
-        amount: price.unit_amount / 100,
-        currency: (price.currency ?? 'usd').toUpperCase(),
-      };
-    } catch {
-      return null;
-    }
-  });
+  return { url: result.url };
 }
 
 export const stripeRouter = createTRPCRouter({
@@ -153,86 +123,7 @@ export const stripeRouter = createTRPCRouter({
         });
       }
 
-      // Only the Premium prices may be bought per site; a client-supplied
-      // account price must never end up attached to a single site.
-      if (!premiumPriceIds().has(input.priceId)) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'Invalid price',
-        });
-      }
-
-      // Dark until account plans launch: today's MANUAL sites keep their
-      // upgrade button, as before.
-      if (
-        accountPlansEnabled() &&
-        site.plan === 'PREMIUM' &&
-        (site.planSource === 'ACCOUNT' || site.planSource === 'MANUAL')
-      ) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'This site is already Premium through your account plan.',
-        });
-      }
-
-      // Check if site already has an active subscription
-      const existingSubscription = await ctx.db.subscription.findUnique({
-        where: { siteId: input.siteId },
-      });
-
-      if (existingSubscription && existingSubscription.status === 'active') {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'Site already has an active subscription',
-        });
-      }
-
-      // Multi-site bundle discount: the more active subscriptions the user
-      // already has, the cheaper their next site. The coupon is permanent
-      // (duration: forever) and stays attached to this Stripe subscription, so
-      // it is grandfathered even if other sites are later cancelled.
-      const existingActiveSites = await ctx.db.subscription.count({
-        where: { status: 'active', site: { userId: ctx.session.user.id } },
-      });
-      const tierId = getBundleTierId(existingActiveSites);
-      // Account plans replace the bundle ladder; only retired when enabled so
-      // turning the flag off is a true rollback.
-      const couponId =
-        tierId && !accountPlansEnabled() ? TIER_COUPON_IDS[tierId] : undefined;
-
-      const checkoutSession = await stripe.checkout.sessions.create({
-        client_reference_id: input.siteId,
-        customer_email: site.user?.email ?? undefined,
-        mode: 'subscription',
-        payment_method_types: ['card'],
-        line_items: [
-          {
-            price: input.priceId,
-            quantity: 1,
-          },
-        ],
-        ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
-        metadata: {
-          siteId: input.siteId,
-          // Shared Stripe account: mark this session as ours so the webhook can
-          // tell it apart from other products' checkout sessions.
-          platform: FLOWERSHOW_PLATFORM,
-        },
-        // Propagate the platform marker onto the subscription Stripe creates.
-        // Checkout metadata does NOT flow through to the subscription, and
-        // customer.subscription.* webhook events only carry the subscription's
-        // own metadata — this is what lets the webhook identify our subs.
-        subscription_data: {
-          metadata: {
-            siteId: input.siteId,
-            platform: FLOWERSHOW_PLATFORM,
-          },
-        },
-        success_url: `${returnURLBase}/${input.siteId}/settings?upgrade_success=true`,
-        cancel_url: `${returnURLBase}/${input.siteId}/settings?upgrade_cancelled=true`,
-      });
-
-      return { url: checkoutSession.url };
+      return checkoutUrl(await startSiteCheckout(ctx.db, site, input.priceId));
     }),
 
   // Account-level plan (Unlimited / Ultra). Dark until accountPlansEnabled().
@@ -244,69 +135,16 @@ export const stripeRouter = createTRPCRouter({
         interval: z.enum(['month', 'year']),
       }),
     )
-    .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
-
-      if (!accountPlansEnabled()) {
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'Account plans are not available yet',
-        });
-      }
-
-      const priceId = accountPriceId(input.plan, input.interval);
-      if (!priceId) {
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'This plan is not available',
-        });
-      }
-
-      // Any account subscription that is not over for good (including
-      // `incomplete`, e.g. 3DS pending) blocks a second checkout.
-      const existing = await ctx.db.accountSubscription.findUnique({
-        where: { userId },
-        select: { status: true },
-      });
-      if (existing && isLiveSiteStatus(existing.status)) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'You already have an account plan. Change it from Billing.',
-        });
-      }
-
-      const user = await ctx.db.user.findUnique({
-        where: { id: userId },
-        select: { id: true, email: true, stripeCustomerId: true },
-      });
-      if (!user) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
-      }
-
-      const customer = await getOrCreateStripeCustomer(user);
-
-      // Metadata goes on both the session and the subscription: checkout
-      // metadata does not flow to the subscription, and subscription webhooks
-      // only carry the subscription's own metadata.
-      const metadata = {
-        platform: FLOWERSHOW_PLATFORM,
-        kind: 'account',
-        userId,
-      };
-      const checkoutSession = await stripe.checkout.sessions.create({
-        customer,
-        mode: 'subscription',
-        payment_method_types: ['card'],
-        client_reference_id: userId,
-        line_items: [{ price: priceId, quantity: 1 }],
-        metadata,
-        subscription_data: { metadata },
-        success_url: `${cloudBase}/settings/billing?upgrade_success=true`,
-        cancel_url: `${cloudBase}/settings/billing?upgrade_cancelled=true`,
-      });
-
-      return { url: checkoutSession.url };
-    }),
+    .mutation(async ({ ctx, input }) =>
+      checkoutUrl(
+        await startAccountCheckout(
+          ctx.db,
+          ctx.session.user.id,
+          input.plan,
+          input.interval,
+        ),
+      ),
+    ),
 
   // Everything the billing page needs about the account plan. Amounts are read
   // live from Stripe; the credit is the customer's balance (negative = credit).
@@ -316,7 +154,7 @@ export const stripeRouter = createTRPCRouter({
       ctx.db.accountSubscription.findUnique({ where: { userId } }),
       ctx.db.user.findUnique({
         where: { id: userId },
-        select: { stripeCustomerId: true },
+        select: { stripeCustomerId: true, accountPlanGrant: true },
       }),
       ctx.db.site.count({ where: { userId, isTemporary: false } }),
     ]);
@@ -351,15 +189,20 @@ export const stripeRouter = createTRPCRouter({
         })(),
       ]);
 
+    // Same predicate checkout uses: a lapsed plan is bought again, not managed.
+    const paidLive = !!account && isLiveSiteStatus(account.status);
+    // A plan granted by hand has nothing in Stripe to show or manage. A live
+    // paid plan wins, so its owner can still manage or cancel it.
+    const grant = paidLive ? null : (user?.accountPlanGrant ?? null);
     return {
       enabled: accountPlansEnabled(),
-      plan: account?.plan ?? null,
-      interval: account?.interval ?? null,
-      status: account?.status ?? null,
-      // Same predicate checkout uses: a lapsed plan is bought again, not managed.
-      live: !!account && isLiveSiteStatus(account.status),
-      cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
-      currentPeriodEnd: account?.currentPeriodEnd ?? null,
+      plan: grant ?? account?.plan ?? null,
+      granted: grant !== null,
+      interval: grant ? null : (account?.interval ?? null),
+      status: grant ? ('active' as const) : (account?.status ?? null),
+      live: paidLive || grant !== null,
+      cancelAtPeriodEnd: grant ? false : (account?.cancelAtPeriodEnd ?? false),
+      currentPeriodEnd: grant ? null : (account?.currentPeriodEnd ?? null),
       visitAllowance: ACCOUNT_PLAN_VISIT_ALLOWANCE,
       creditBalanceCents,
       prices: {
@@ -493,16 +336,25 @@ export const stripeRouter = createTRPCRouter({
       }
       if (!isSiteOwner(userId, site)) return null;
 
-      const account = await ctx.db.accountSubscription.findUnique({
-        where: { userId },
-        select: { plan: true, status: true },
-      });
+      const [account, user] = await Promise.all([
+        ctx.db.accountSubscription.findUnique({
+          where: { userId },
+          select: { plan: true, status: true },
+        }),
+        ctx.db.user.findUnique({
+          where: { id: userId },
+          select: { accountPlanGrant: true },
+        }),
+      ]);
       return {
         planSource: site.planSource,
+        // A covering paid plan first, as on the Billing page.
         accountPlan:
-          account && isCoveringAccountStatus(account.status)
+          (account && isCoveringAccountStatus(account.status)
             ? account.plan
-            : null,
+            : null) ??
+          user?.accountPlanGrant ??
+          null,
       };
     }),
 
@@ -564,6 +416,12 @@ export const stripeRouter = createTRPCRouter({
         }
       }
 
-      return { ...site.subscription, discountPercent };
+      // The price this subscriber actually pays, which can be an older one
+      // than today's Premium price (e.g. a legacy yearly price).
+      const ownPrice = site.subscription.stripePriceId
+        ? await getPriceAmount(site.subscription.stripePriceId)
+        : null;
+
+      return { ...site.subscription, discountPercent, ownPrice };
     }),
 });

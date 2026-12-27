@@ -25,8 +25,6 @@ After your next publish, your index is at:
 https://your-site-url/llms.txt
 ```
 
-You can see a live one at [flowershow.app/llms.txt](https://flowershow.app/llms.txt).
-
 ## What's in it
 
 ```markdown

@@ -10,6 +10,7 @@ import {
   isLegacyPublishClient,
 } from '@/lib/cli-auth';
 import { startPublishFinalizerWorkflow } from '@/lib/cloudflare-worker';
+import { applyContentSettings } from '@/lib/content-settings';
 import {
   deleteFile,
   generatePresignedUploadUrl,
@@ -28,7 +29,7 @@ import {
 } from '@/lib/publish-limits';
 import PostHogClient from '@/lib/server-posthog';
 import { authorizeSiteRequest } from '@/lib/site-auth';
-import { loadServerFileState } from '@/lib/site-file-state';
+import { loadFailedPaths, loadServerFileState } from '@/lib/site-file-state';
 import { noteStorageOverLimit } from '@/lib/storage-limits';
 import prisma from '@/server/db';
 
@@ -43,6 +44,9 @@ import prisma from '@/server/db';
  * - Deletes files that no longer exist from R2 (mode "replace", the default),
  *   or only the paths listed in `delete` (mode "merge")
  * - Identifies unchanged files
+ *
+ * Files that the site's Content Include / Content Exclude settings leave out are
+ * treated as not sent, and listed in `excluded`.
  *
  * `files` is the whole manifest, so its size is not capped (beyond the request
  * body limit); the per-request upload caps apply to new and changed files.
@@ -91,7 +95,7 @@ export async function POST(
     }
 
     const body = await request.json();
-    const { files } = body as { files: FileMetadata[] };
+    let { files } = body as { files: FileMetadata[] };
 
     if (!Array.isArray(files)) {
       return NextResponse.json(
@@ -148,7 +152,26 @@ export async function POST(
     const existingBlobMap = new Map(
       existingBlobs.map((blob) => [blob.path, blob]),
     );
+
+    // Anonymous sites have no settings.
+    let excluded: string[] = [];
+    if (access.kind === 'user') {
+      const applied = await applyContentSettings(
+        siteId,
+        files,
+        existingBlobMap,
+        { replacing: mode === 'replace', deleting: deleteList },
+      );
+      if (!applied.ok) return applied.error;
+      ({ files, excluded } = applied);
+    }
     const localFileMap = new Map(files.map((file) => [file.path, file]));
+    const failedPaths = await loadFailedPaths(
+      siteId,
+      files
+        .filter((f) => existingBlobMap.get(f.path)?.sha === f.sha)
+        .map((f) => f.path),
+    );
 
     const toUpload: FileMetadata[] = [];
     const toUpdate: FileMetadata[] = [];
@@ -161,7 +184,8 @@ export async function POST(
         toUpload.push(file);
       } else if (
         existingBlob.sha !== file.sha ||
-        inFlightPaths.has(file.path)
+        inFlightPaths.has(file.path) ||
+        failedPaths.has(file.path)
       ) {
         toUpdate.push(file);
       } else {
@@ -417,6 +441,7 @@ export async function POST(
         deleteFailed: toDelete.filter((p) => !deletedPaths.includes(p)),
       }),
       unchanged,
+      ...(excluded.length > 0 && { excluded }),
       summary: {
         toUpload: uploadUrls.length,
         toUpdate: updateUrls.length,

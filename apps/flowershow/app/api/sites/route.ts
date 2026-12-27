@@ -5,18 +5,14 @@ import {
   type ListSitesResponse,
 } from '@flowershow/api-contract';
 import { NextRequest, NextResponse } from 'next/server';
-import { SiteCreatedEmail } from '@/emails/site-created';
 import {
   checkCliVersion,
   getClientInfo,
   validateAccessToken,
 } from '@/lib/cli-auth';
-import { sendEmail } from '@/lib/email';
 import PostHogClient from '@/lib/server-posthog';
-import {
-  SITE_CREATE_LIMIT_MESSAGE,
-  siteCreateAllowed,
-} from '@/lib/site-create-limit';
+import { createUserSite } from '@/lib/create-site';
+import { SITE_CREATE_LIMIT_MESSAGE } from '@/lib/site-create-limit';
 import {
   PUBLISH_ROLES,
   restRole,
@@ -24,11 +20,9 @@ import {
   siteAuthzSelect,
   siteRole,
 } from '@/lib/site-authz';
-import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
-import { reconcileAfterSiteChange } from '@/lib/site-plans';
-import { buildSubdomain, ensureUniqueSubdomain } from '@/lib/site-subdomain';
 import { createSiteCollection, deleteSiteCollection } from '@/lib/typesense';
 import { validateSiteName } from '@/lib/validate-site-name';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
 import { githubSyncConflict } from '@/lib/github-sync-guard';
 
@@ -147,69 +141,27 @@ export async function POST(request: NextRequest) {
           projectName: true,
           subdomain: true,
           customDomain: true,
+          customDomainLiveAt: true,
           userId: true,
           createdAt: true,
         },
       });
     } else {
-      const subdomain = await ensureUniqueSubdomain(
-        buildSubdomain(siteName, username),
-        (candidate) =>
-          prisma.site
-            .findFirst({
-              where: { subdomain: candidate },
-              select: { id: true },
-            })
-            .then(Boolean),
+      site = await createUserSite(
+        { id: auth.userId, username, email: user.email, name: user.name },
+        siteName,
       );
-      if (!(await siteCreateAllowed(auth.userId))) {
+      if (!site) {
         return NextResponse.json(
           { error: 'rate_limited', message: SITE_CREATE_LIMIT_MESSAGE },
           { status: 429 },
         );
       }
-      site = await prisma.site.create({
-        data: {
-          projectName: siteName,
-          subdomain,
-          userId: auth.userId,
-          configJson: SITE_CONFIG_DEFAULTS,
-        },
-        select: {
-          id: true,
-          projectName: true,
-          subdomain: true,
-          customDomain: true,
-          userId: true,
-          createdAt: true,
-        },
-      });
     }
 
-    // Generate site URL (prefer custom domain for premium sites)
-    const siteUrl = site.customDomain
-      ? `https://${site.customDomain}`
-      : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
+    const siteUrl = siteApiUrl(site);
 
-    await createSiteCollection(site.id);
-
-    if (isNewSite) {
-      await reconcileAfterSiteChange(auth.userId, site.id);
-    }
-
-    // Send site-created email for new sites
-    if (isNewSite && user.email) {
-      const userName = user.name?.split(' ')[0] || 'there';
-      await sendEmail({
-        to: user.email,
-        subject: `Your site "${siteName}" is live!`,
-        react: SiteCreatedEmail({
-          userName,
-          siteUrl,
-          projectName: siteName,
-        }),
-      });
-    }
+    if (!isNewSite) await createSiteCollection(site.id);
 
     const response: CreateSiteResponse = {
       site: {
@@ -323,6 +275,7 @@ export async function GET(request: NextRequest) {
         projectName: true,
         subdomain: true,
         customDomain: true,
+        customDomainLiveAt: true,
         createdAt: true,
         updatedAt: true,
         _count: {
@@ -343,9 +296,7 @@ export async function GET(request: NextRequest) {
           id: site.id,
           projectName: site.projectName,
           subdomain: site.subdomain,
-          url: site.customDomain
-            ? `https://${site.customDomain}`
-            : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`,
+          url: siteApiUrl(site),
           fileCount: site._count.blobs,
           updatedAt: site.updatedAt.toISOString(),
           createdAt: site.createdAt.toISOString(),

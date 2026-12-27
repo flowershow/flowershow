@@ -1,0 +1,40 @@
+# Flowershow
+
+> Flowershow turns a folder of Markdown or HTML into a website. No build step, no project to set up. Publish from the terminal, GitHub, Obsidian, or Claude and ChatGPT. Free to start, open source.
+
+To set up or publish a site, read the skill first. It is one Markdown file covering install, publishing, configuration and custom domains:
+
+- [Flowershow skill](https://raw.githubusercontent.com/flowershow/skills/main/SKILL.md): instructions for AI agents, start here
+
+Quick start (macOS and Linux, no sudo, no account):
+
+    curl -fsSL https://flowershow.app/install.sh | FL_INSTALL_DIR="$HOME/.local/bin" sh
+    ~/.local/bin/fl --anon --yes ./my-folder
+
+It prints a live URL that lasts 7 days and a claim link to keep the site. With an account, run `fl login`, then `fl --yes ./my-folder`.
+
+## Docs
+
+- [Docs index](https://flowershow.app/docs/sitemap.md): every docs page with its description. Add `.md` to a docs URL for Markdown (`/README.md` for a section page).
+- [Getting started](https://flowershow.app/docs/getting-started/README.md): ways to publish
+- [CLI reference](https://flowershow.app/docs/reference/cli.md): every `fl` command and option
+- [config.json](https://flowershow.app/docs/reference/config-file.md): every site setting
+- [Custom domain](https://flowershow.app/docs/reference/custom-domain.md): connect your own domain (Premium)
+- [Publish from GitHub](https://flowershow.app/docs/getting-started/from-github.md): each push updates the site
+- [Publish from Obsidian](https://flowershow.app/docs/getting-started/from-obsidian.md): the Flowershow plugin
+- [Claude and ChatGPT connector](https://flowershow.app/docs/agents/mcp.md): publish from a chat, MCP server at https://flowershow.app/api/mcp
+- [Publishing HTML](https://flowershow.app/docs/agents/html.md): HTML pages served as written
+- [Listing pages](https://flowershow.app/docs/reference/listings.md): blog indexes, grids and team pages
+- [Themes](https://flowershow.app/docs/reference/themes.md) and [custom styles](https://flowershow.app/docs/reference/custom-styles.md)
+
+## What people publish
+
+- [Publish with your AI](https://flowershow.app/ai.md), [from the terminal](https://flowershow.app/cli.md), [from GitHub](https://flowershow.app/github.md) and [from Obsidian](https://flowershow.app/obsidian.md)
+- [Docs sites](https://flowershow.app/uses/docs.md), [blogs](https://flowershow.app/uses/blogs.md), [websites](https://flowershow.app/uses/websites.md), [product sites](https://flowershow.app/uses/product-sites.md), [wikis](https://flowershow.app/uses/wikis.md), [digital gardens](https://flowershow.app/uses/digital-gardens.md) and [changelogs](https://flowershow.app/uses/changelogs.md)
+
+## Optional
+
+- [Pricing](https://flowershow.app/pricing.md): what Free and Premium include
+- [Changelog](https://flowershow.app/changelog/README.md): what's new
+- [Blog](https://flowershow.app/blog/README.md)
+- [All pages](https://flowershow.app/sitemap.xml)

@@ -103,16 +103,19 @@ export function hasPaginatingBlock(content: string): boolean {
   return found;
 }
 
-/** The page body as mdast (frontmatter and Obsidian `%% comments %%` removed), as both pipelines see it. */
-function parseBody(content: string) {
-  let body = content;
+export function withoutFrontmatter(content: string): string {
   try {
-    body = matter(content).content;
+    return matter(content).content;
   } catch {
     // malformed frontmatter: scan the raw text
+    return content;
   }
+}
+
+/** The page body as mdast (frontmatter and Obsidian `%% comments %%` removed), as both pipelines see it. */
+export function parseBody(content: string) {
   const processor = unified().use(remarkParse).use(remarkObsidianComments);
-  return processor.runSync(processor.parse(body));
+  return processor.runSync(processor.parse(withoutFrontmatter(content)));
 }
 
 /**

@@ -38,7 +38,7 @@ describe('SiteTabs', () => {
       'Analytics',
       'History',
       'Annotations',
-      'Members',
+      'Access',
     ]);
   });
 });

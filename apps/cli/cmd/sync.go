@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/flowershow/publish/internal/api"
@@ -47,6 +49,16 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		"cli_version": config.Version,
 	})
 	defer func() { telemetry.Flush() }()
+
+	// Checked before anything changes, here or on the server.
+	var siteCfg *siteconfig.Config
+	if absPath, err := filepath.Abs(inputPath); err == nil { // "" is the current folder
+		if info, err := os.Stat(absPath); err == nil && info.IsDir() {
+			if siteCfg, err = siteconfig.Read(absPath); err != nil {
+				return fail(err.Error())
+			}
+		}
+	}
 
 	// A folder published with --anon is linked to an anonymous site, which
 	// `fl sync` (account sites only) can't update.
@@ -116,9 +128,13 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 	}
 	// Apply config.json's contentInclude/contentExclude, matching the
 	// visibility rules the GitHub-sync build applies to the same config.json.
-	discovered = siteconfig.ApplyVisibility(discovered, absPath)
+	discovered = siteconfig.ApplyVisibility(discovered, siteCfg)
 
 	if err := files.ValidateFiles(discovered); err != nil {
+		sp.Fail("Validation failed")
+		return fail(err.Error())
+	}
+	if err := files.CheckFolder(absPath, discovered); err != nil {
 		sp.Fail("Validation failed")
 		return fail(err.Error())
 	}
@@ -162,11 +178,12 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		return fail(err.Error())
 	}
 	sp.Stop()
+	printExcluded(syncPlan)
 
 	// Check for changes
-	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 {
+	if syncPlan.Summary.ToUpload == 0 && syncPlan.Summary.ToUpdate == 0 && syncPlan.Summary.Deleted == 0 && len(syncPlan.DeleteFailed) == 0 {
 		fmt.Printf("\n%s Already in sync!\n", ui.Green("✅"))
-		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), len(discovered))
+		fmt.Printf("%s All %d file(s) are up to date.\n", ui.Gray(""), syncPlan.Summary.Unchanged)
 		fmt.Printf("%s Site: https://my.flowershow.app/@%s/%s\n", ui.Gray(""), userInfo.DisplayName(), projectName)
 		return nil
 	}
@@ -223,7 +240,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		fmt.Printf("%s Deleted %d file(s)\n", ui.Green("✓"), len(syncPlan.Deleted))
 	}
 
-	failed := waitForProcessing(existingSite.Site.ID)
+	processed := ui.WaitForSync(existingSite.Site.ID, syncPlan.PublishId, existingSite.Site.URL, syncPlan.DeleteFailed)
 
 	telemetry.Capture("command_succeeded", map[string]interface{}{
 		"command":     "sync",
@@ -231,7 +248,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		"duration_ms": time.Since(startTime).Milliseconds(),
 	})
 
-	fmt.Printf("\n%s Publish complete!\n", ui.Green("✅"))
+	fmt.Printf("\n%s\n", ui.PublishHeading(processed, ui.Green("✅")+" Publish complete!"))
 	fmt.Printf("   Site: %s\n", ui.Cyan(fmt.Sprintf("https://my.flowershow.app/@%s/%s", userInfo.DisplayName(), projectName)))
 	fmt.Printf("   %s\n", ui.Gray(fmt.Sprintf(
 		"New: %d | Updated: %d | Deleted: %d | Unchanged: %d",
@@ -240,7 +257,23 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		syncPlan.Summary.Deleted,
 		syncPlan.Summary.Unchanged,
 	)))
-	return processingError(failed)
+	return processingError(processed)
+}
+
+// printExcluded lists the files the site's own settings keep off the site.
+func printExcluded(plan *api.SyncFilesResponse) {
+	if len(plan.Excluded) == 0 {
+		return
+	}
+	fmt.Printf("\n%s %d file(s) not published, because of the site's Content Include / Content Exclude settings:\n", ui.Yellow("⚠️"), len(plan.Excluded))
+	for _, p := range plan.Excluded {
+		fmt.Printf("    %s %s\n", ui.Yellow("-"), p)
+	}
+	for _, f := range append(slices.Clone(plan.ToUpload), plan.ToUpdate...) {
+		if f.Path == siteconfig.FileName {
+			fmt.Println("  config.json changed in this publish. If its own rules allow these files, run the command again to publish them.")
+		}
+	}
 }
 
 func displaySyncSummary(plan *api.SyncFilesResponse, projectName string, verbose bool) {

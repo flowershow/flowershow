@@ -78,7 +78,6 @@ function createSql(respond = () => undefined, log = []) {
     if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
     return [];
   };
-  sql.begin = async (fn) => fn(sql);
   return { sql, queries };
 }
 

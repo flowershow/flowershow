@@ -3,13 +3,13 @@ import { CLOUD, signInAs } from '../helpers/auth';
 import { expect, test } from '../helpers/fixtures';
 import {
   getPrisma,
-  resetRolesSiteMembers,
   ROLES_ADMIN,
   ROLES_ADMIN_2,
   ROLES_ADMIN_PAT,
   ROLES_EDITOR,
   ROLES_EDITOR_PAT,
   ROLES_SITE,
+  resetRolesSiteMembers,
   TEST_USER,
 } from '../helpers/seed';
 import { trpcMutation } from '../helpers/trpc';
@@ -54,7 +54,7 @@ test.describe('as an editor', () => {
     await signInAs(context, ROLES_EDITOR);
   });
 
-  test('sees History and Annotations, not Settings or Members', async ({
+  test('sees History and Annotations, not Settings or Access', async ({
     page,
   }) => {
     await page.goto(`${SITE_PATH}/history`);
@@ -69,19 +69,19 @@ test.describe('as an editor', () => {
       tabs.getByRole('link', { name: 'Settings', exact: true }),
     ).toHaveCount(0);
     await expect(
-      tabs.getByRole('link', { name: 'Members', exact: true }),
+      tabs.getByRole('link', { name: 'Access', exact: true }),
     ).toHaveCount(0);
-    for (const tab of ['settings', 'members', 'analytics']) {
+    for (const tab of ['settings', 'access', 'analytics']) {
       await expect(
         page.locator(`a[href="/site/${ROLES_SITE.id}/${tab}"]`),
       ).toHaveCount(0);
     }
   });
 
-  test('settings, members and analytics pages are not found', async ({
+  test('settings, access and analytics pages are not found', async ({
     page,
   }) => {
-    for (const tab of ['settings', 'members', 'analytics']) {
+    for (const tab of ['settings', 'access', 'members', 'analytics']) {
       await page.goto(`${SITE_PATH}/${tab}`);
       await expect(page.getByText(/not found|404/i).first()).toBeVisible();
       await expect(siteTabs(page)).toHaveCount(0);
@@ -153,7 +153,7 @@ test.describe('as an admin', () => {
   });
 
   test('sees role dropdowns for editors only', async ({ page }) => {
-    await page.goto(`${SITE_PATH}/members`);
+    await page.goto(`${SITE_PATH}/access`);
     await expect(roleSelect(page, ROLES_EDITOR.username)).toBeVisible();
     await expect(page.getByText(ROLES_ADMIN_2.username).first()).toBeVisible();
     await expect(roleSelect(page, ROLES_ADMIN_2.username)).toHaveCount(0);
@@ -161,7 +161,7 @@ test.describe('as an admin', () => {
   });
 
   test('promotes an editor to admin from the dropdown', async ({ page }) => {
-    await page.goto(`${SITE_PATH}/members`);
+    await page.goto(`${SITE_PATH}/access`);
     await roleSelect(page, ROLES_EDITOR.username).selectOption('ADMIN');
     await expect(page.getByText('Role changed').first()).toBeVisible();
     await expect.poll(() => memberRole(ROLES_EDITOR.id)).toBe('ADMIN');
@@ -272,7 +272,9 @@ test.describe('as the owner', () => {
   });
 
   test('demotes an admin to editor', async ({ page }) => {
+    // The old Members address lands on Access.
     await page.goto(`${SITE_PATH}/members`);
+    await expect(page).toHaveURL(/\/access$/);
     await roleSelect(page, ROLES_ADMIN_2.username).selectOption('EDITOR');
     await expect(page.getByText('Role changed').first()).toBeVisible();
     await expect.poll(() => memberRole(ROLES_ADMIN_2.id)).toBe('EDITOR');

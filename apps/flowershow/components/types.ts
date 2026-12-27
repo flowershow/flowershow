@@ -85,6 +85,11 @@ export interface SiteConfig {
   /** BCP 47 tag for listing dates, e.g. "de-DE". Default en-US. */
   locale?: string;
   image?: string;
+  /**
+   * Which part of `image` a social card keeps when it crops the picture to
+   * its column: like CSS `object-position` ("left bottom", "30% 70%").
+   */
+  imagePosition?: string;
   logo?: string;
   /** `false` hides the navbar logo, including the default Flowershow logo. */
   showLogo?: boolean;
@@ -115,6 +120,11 @@ export interface SiteConfig {
    * Off by default; a page can override it with `showReadingTime` in frontmatter.
    */
   showReadingTime?: boolean;
+  /**
+   * Show "Updated <date>" in the page header. Off by default; a page can
+   * override it with `showLastUpdated`, and state the date with `updated`.
+   */
+  showLastUpdated?: boolean;
   /**
    * `false` hides the site navbar on every page. A page can override it with
    * `showNavbar` in frontmatter.

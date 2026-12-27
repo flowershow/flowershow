@@ -45,6 +45,19 @@ describe('rehypeZoomableJsxImages', () => {
     expect(code).toMatch(/width: 200/);
   });
 
+  it('passes an HTML class on as className', async () => {
+    const code = await compileMdx('<img class="hero" src="/a.png" alt="A" />');
+
+    expect(code).toContain('className: "hero"');
+    expect(code).not.toMatch(/\bclass:/);
+  });
+
+  it('leaves the class of other JSX elements as written', async () => {
+    const code = await compileMdx('<div class="scene">text</div>');
+
+    expect(code).toMatch(/\bclass: "scene"/);
+  });
+
   it('leaves other JSX elements alone', async () => {
     const code = await compileMdx('<video src="/a.mp4" />');
 

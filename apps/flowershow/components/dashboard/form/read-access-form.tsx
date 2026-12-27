@@ -1,11 +1,12 @@
 'use client';
 import clsx from 'clsx';
 import { ExternalLinkIcon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import LoadingDots from '@/components/icons/loading-dots';
-import { isMembersOnly } from '@/lib/privacy-mode';
+import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
 import { api } from '@/trpc/react';
 import { PasswordInput } from '../password-input';
 
@@ -14,7 +15,7 @@ type ReadMode = 'PUBLIC' | 'PASSWORD' | 'MEMBERS';
 const PASSWORD_PATTERN = /^(?=.{8,128}$)[!-~](?:[ -~]*[!-~])?$/;
 
 /**
- * The Who can read control. The server (`site.setReadAccess`) enforces the
+ * Everyone else: what someone who isn't invited can do (Who can read). The server (`site.setReadAccess`) enforces the
  * role and the plan; this only renders. An unpaid site may always pick
  * Anyone, so a site restricted before Premium lapsed can still be opened.
  */
@@ -31,6 +32,7 @@ export default function ReadAccessForm({
     refetch,
   } = api.site.getById.useQuery({ id: siteId });
 
+  const router = useRouter();
   const dbMode = site?.privacyMode as ReadMode | undefined;
   const [mode, setMode] = useState<ReadMode>('PUBLIC');
   const [newPassword, setNewPassword] = useState('');
@@ -51,9 +53,11 @@ export default function ReadAccessForm({
 
   const setReadAccess = api.site.setReadAccess.useMutation({
     onSuccess: async () => {
-      toast.success('Who can read updated.');
+      toast.success('Access updated.');
       setNewPassword('');
       await refetch();
+      // The people list on the same page depends on the mode.
+      router.refresh();
     },
     onError: (error) => {
       toast.error(error.message);
@@ -71,15 +75,15 @@ export default function ReadAccessForm({
     label: string;
     disabled: boolean;
   }> = [
-    { value: 'PUBLIC', label: 'Anyone', disabled: false },
+    { value: 'PUBLIC', label: 'Can read', disabled: false },
     {
       value: 'PASSWORD',
-      label: 'Anyone with the password',
+      label: 'Can read with a password',
       disabled: !features.password,
     },
     {
       value: 'MEMBERS',
-      label: 'Only invited people',
+      label: 'Can’t read',
       disabled: !features.invited,
     },
   ];
@@ -110,16 +114,12 @@ export default function ReadAccessForm({
         className="relative flex flex-col space-y-4 p-5 sm:p-10"
         disabled={pending}
       >
-        <legend
-          id="readAccess"
-          className="mb-2 scroll-mt-24 font-dashboard-heading text-xl"
-        >
-          Who can read
-        </legend>
+        {/* The visible heading is the page's, beside People with access. */}
+        <legend className="sr-only">Everyone else</legend>
 
         {(!features.password || !features.invited) && (
           <p className="text-sm text-stone-500 dark:text-zinc-400">
-            Invited readers and the password need Premium
+            Closing your site or adding a password needs Premium.
           </p>
         )}
 
@@ -138,7 +138,8 @@ export default function ReadAccessForm({
                   type="radio"
                   name="readAccess"
                   value={option.value}
-                  checked={mode === option.value}
+                  // Nothing selected until the site's own mode has loaded.
+                  checked={!!dbMode && mode === option.value}
                   disabled={option.disabled}
                   onChange={() => setMode(option.value)}
                   className="h-4 w-4 border-stone-300 text-indigo-600 focus:ring-indigo-600 dark:border-zinc-600"
@@ -162,12 +163,36 @@ export default function ReadAccessForm({
                 </div>
               )}
 
+              {option.value === mode &&
+                mode === 'PUBLIC' &&
+                !!dbMode &&
+                isRestricted(dbMode) && (
+                  <p
+                    role="status"
+                    className="pl-7 text-sm text-amber-700 dark:text-amber-400"
+                  >
+                    This makes the whole site public.
+                  </p>
+                )}
+
               {option.value === mode && isMembersOnly(mode) && (
                 <p className="pl-7 text-sm text-stone-500 dark:text-zinc-400">
-                  Only people you invite on the Members tab can read. Giscus
-                  comments are off on a private site.
+                  Only the people above can open the site. Giscus comments are
+                  off on a private site.
                 </p>
               )}
+
+              {option.value === mode &&
+                isMembersOnly(mode) &&
+                dbMode === 'PASSWORD' && (
+                  <p
+                    role="status"
+                    className="pl-7 text-sm text-amber-700 dark:text-amber-400"
+                  >
+                    Everyone using the password will lose access. Invite the
+                    people who should keep it.
+                  </p>
+                )}
             </div>
           ))}
         </div>

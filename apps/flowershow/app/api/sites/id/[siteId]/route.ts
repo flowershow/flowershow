@@ -13,12 +13,17 @@ import {
   validateAccessToken,
 } from '@/lib/cli-auth';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
-import { deleteProject } from '@/lib/content-store';
-import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
+import { deleteRow } from '@/lib/delete-row';
+import {
+  deleteSiteContent,
+  finishSiteDeletion,
+} from '@/lib/delete-site-content';
 import PostHogClient from '@/lib/server-posthog';
-import { deleteSiteCollection } from '@/lib/typesense';
-import { env } from '@/env.mjs';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
+
+// Releasing a custom domain can wait for a change in progress (lib/custom-domain.ts).
+export const maxDuration = 60;
 
 /**
  * GET /api/sites/id/:siteId
@@ -53,6 +58,7 @@ export async function GET(
         ghRepository: true,
         ghBranch: true,
         customDomain: true,
+        customDomainLiveAt: true,
         subdomain: true,
         rootDir: true,
         privacyMode: true,
@@ -93,9 +99,7 @@ export async function GET(
     const totalSize = site.blobs.reduce((sum, blob) => sum + blob.size, 0);
 
     // Determine site URL
-    const siteUrl = site.customDomain
-      ? `https://${site.customDomain}`
-      : `https://${site.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
+    const siteUrl = siteApiUrl(site);
 
     const siteConfigJson = (site.configJson ?? {}) as unknown as SiteConfig &
       typeof SITE_CONFIG_DEFAULTS;
@@ -193,43 +197,14 @@ export async function DELETE(
 
     const deletedFiles = site._count.blobs;
 
-    // Delete from R2 storage
-    try {
-      await deleteProject(siteId);
-    } catch (storageError) {
-      console.error('Error deleting from storage:', storageError);
-      const posthog = PostHogClient();
-      posthog.captureException(storageError, 'system', {
-        route: 'DELETE /api/sites/id/[siteId]',
-        siteId,
-        operation: 'delete_from_r2',
-      });
-      await posthog.shutdown();
-      // Continue with database deletion even if storage deletion fails
-    }
-
-    // Delete Typesense search collection
-    try {
-      await deleteSiteCollection(siteId);
-    } catch (typesenseError) {
-      console.error('Error deleting Typesense collection:', typesenseError);
-      // Continue with database deletion even if Typesense deletion fails
-    }
+    // Before the row, so a failure (500 below) can be retried
+    await deleteSiteContent(siteId);
 
     // Delete from database (cascades to blobs)
-    await prisma.site.delete({
-      where: { id: siteId },
-    });
-
-    if (site.customDomain && env.NEXT_PUBLIC_VERCEL_ENV === 'production') {
-      try {
-        await removeDomainAndVariantFromVercelProject(site.customDomain);
-      } catch (domainError) {
-        console.error('Error removing custom domain from Vercel:', domainError);
-      }
-    }
+    await deleteRow(() => prisma.site.delete({ where: { id: siteId } }));
 
     const posthogDel = PostHogClient();
+    await finishSiteDeletion(site, posthogDel);
     const { client_type, client_version } = getClientInfo(request);
     posthogDel.capture({
       distinctId: auth.userId,

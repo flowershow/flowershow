@@ -1,4 +1,5 @@
 import type { SiteConfig } from '@/components/types';
+import { parseImagePosition } from '@/lib/social-card-style';
 import { type CardImage, resolveCardImage } from '@/lib/social-preview';
 import { api } from '@/trpc/server';
 
@@ -14,7 +15,10 @@ export async function loadCardImages(a: {
   blob: { path: string; metadata: unknown } | null;
   siteConfig: SiteConfig | null;
 }): Promise<{ pageImage: CardImage | null; siteImage: CardImage | null }> {
-  const metadata = (a.blob?.metadata ?? null) as { image?: unknown } | null;
+  const metadata = (a.blob?.metadata ?? null) as {
+    image?: unknown;
+    imagePosition?: unknown;
+  } | null;
   const rawPage = metadata?.image;
   const rawSite = a.siteConfig?.image;
   if (!rawPage && !rawSite) return { pageImage: null, siteImage: null };
@@ -32,9 +36,21 @@ export async function loadCardImages(a: {
     files: files ?? [],
     dimensions: dimensions ?? {},
   };
+  // `imagePosition`: the page's applies to whichever picture its card shows;
+  // the site's to the site picture on pages that don't set one.
+  const pageFocus = parseImagePosition(metadata?.imagePosition);
+  const siteFocus =
+    pageFocus ?? parseImagePosition(a.siteConfig?.imagePosition);
+  const withFocus = (img: CardImage | null, focus: typeof pageFocus) =>
+    img && focus ? { ...img, focus } : img;
   return {
-    pageImage:
+    pageImage: withFocus(
       rawPage && a.blob ? resolveCardImage(rawPage, a.blob.path, ctx) : null,
-    siteImage: rawSite ? resolveCardImage(rawSite, 'config.json', ctx) : null,
+      pageFocus,
+    ),
+    siteImage: withFocus(
+      rawSite ? resolveCardImage(rawSite, 'config.json', ctx) : null,
+      siteFocus,
+    ),
   };
 }

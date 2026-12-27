@@ -1,4 +1,3 @@
-import { isRestricted } from './lib/privacy-mode';
 import { CONTENT_TYPE_EXTENSIONS } from '@flowershow/core';
 import { jwtVerify } from 'jose';
 import { type NextRequest, NextResponse } from 'next/server';
@@ -6,10 +5,14 @@ import { getToken } from 'next-auth/jwt';
 import type { PostHog } from 'posthog-node';
 import { env } from '@/env.mjs';
 import { ANON_PAGE_CSP } from './lib/anon-site-safety';
+import { signedInLoginTarget } from './lib/auth-redirect';
 import { SITE_ACCESS_COOKIE_NAME } from './lib/const';
 import type { InternalSite } from './lib/db/internal';
+import { getDomainVariant } from './lib/domains';
 import { getSiteUrl } from './lib/get-site-url';
 import { oauthEnabled } from './lib/oauth/config';
+import { RENDER_PAGE_HEADER } from './lib/page-like-file';
+import { isRestricted } from './lib/privacy-mode';
 import { resolveSiteAlias } from './lib/resolve-site-alias';
 import PostHogClient from './lib/server-posthog';
 import { roleAllows, type SiteRole } from './lib/site-authz';
@@ -18,8 +21,9 @@ import { normalizeHost } from './lib/site-host';
 import {
   OWNER_PATHS,
   ownerCookieName,
-  safeReturnPath,
+  RETRY_STATE_PREFIX,
   SITE_PATHS,
+  safeReturnPath,
   stateCookieAttributes,
   stateCookieName,
 } from './lib/site-owner-session';
@@ -136,12 +140,23 @@ export default async function middleware(req: NextRequest) {
     if (pathname === '/login') {
       if (session) {
         return withPHBootstrapCookie(
-          NextResponse.redirect(new URL('/', req.url)),
+          NextResponse.redirect(
+            signedInLoginTarget({
+              params: req.nextUrl.searchParams,
+              baseUrl: new URL(req.url).origin,
+              allowedHosts: [
+                env.NEXT_PUBLIC_HOME_DOMAIN,
+                env.NEXT_PUBLIC_CLOUD_DOMAIN,
+                env.NEXT_PUBLIC_ROOT_DOMAIN,
+              ],
+            }),
+          ),
           phBootstrap,
         );
       }
       return withPHBootstrapCookie(
-        NextResponse.rewrite(new URL(`/login`, req.url)),
+        // With the query: the page names the site in `callbackUrl`.
+        NextResponse.rewrite(new URL(`/login${req.nextUrl.search}`, req.url)),
         phBootstrap,
       );
     }
@@ -320,15 +335,16 @@ export default async function middleware(req: NextRequest) {
   }
 
   // Look up site
-  const site = await fetchSite(req, `/api/sites/_domain/${hostname}`, hostname);
-  if (!site) return rewrite(`/not-found`, req, phBootstrap);
+  const found = await fetchSiteByDomain(req, hostname);
+  if (!found) return rewrite(`/not-found`, req, phBootstrap);
+  const { site, domain } = found;
 
   const ownerRoute = siteOwnerRouteIfNeeded(req, site, phBootstrap, hostname);
   if (ownerRoute) return ownerRoute;
 
   // Per-site login page
   if (pathname === '/_login') {
-    const res = rewrite(`/site-access/_domain/${hostname}`, req, phBootstrap);
+    const res = rewrite(`/site-access/_domain/${domain}`, req, phBootstrap);
     res.headers.set('X-Robots-Tag', 'noindex');
     return res;
   }
@@ -336,7 +352,7 @@ export default async function middleware(req: NextRequest) {
   // Social card images also bypass the gate (crawlers have no cookies).
   const socialCard = rewriteSocialCardIfNeeded(
     path,
-    `/api/og/_domain/${hostname}`,
+    `/api/og/_domain/${domain}`,
     req,
     phBootstrap,
   );
@@ -347,17 +363,17 @@ export default async function middleware(req: NextRequest) {
   if (guard) return guard;
 
   // Per-site sitemap.xml, rss.xml and llms.txt. For custom domains:
-  // username "_domain", project = hostname
-  const searchPath = searchRoute(pathname, `_domain/${hostname}`);
+  // username "_domain", project = domain
+  const searchPath = searchRoute(pathname, `_domain/${domain}`);
   if (searchPath) return rewrite(searchPath, req, phBootstrap);
 
-  const siteFile = siteFileRoute(pathname, `_domain/${hostname}`);
+  const siteFile = siteFileRoute(pathname, `_domain/${domain}`);
   if (siteFile) return rewrite(siteFile, req, phBootstrap);
 
   // Raw files (images included) served after the password gate.
   const raw = rewriteRawIfNeeded(
     path,
-    `/api/raw/_domain/${hostname}`,
+    `/api/raw/_domain/${domain}`,
     req,
     phBootstrap,
   );
@@ -365,7 +381,7 @@ export default async function middleware(req: NextRequest) {
 
   // Render custom-domain site (path already includes search params)
   return withPHBootstrapCookie(
-    NextResponse.rewrite(new URL(`/site/_domain/${hostname}${path}`, req.url)),
+    NextResponse.rewrite(new URL(`/site/_domain/${domain}${path}`, req.url)),
     phBootstrap,
   );
 }
@@ -498,7 +514,9 @@ export function siteOwnerRouteIfNeeded(
         env.NEXT_PUBLIC_VERCEL_ENV === 'production' ||
         env.NEXT_PUBLIC_VERCEL_ENV === 'preview';
       const cloud = `${secure ? 'https' : 'http'}://${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
-      const state = newSignInState();
+      const state =
+        (searchParams.get('retry') === '1' ? RETRY_STATE_PREFIX : '') +
+        newSignInState();
       const res = NextResponse.redirect(
         `${cloud}${api}/authorize?return=${encodeURIComponent(returnPath)}` +
           `&state=${state}&host=${encodeURIComponent(normalizeHost(hostname))}`,
@@ -547,6 +565,16 @@ export async function fetchSite(
   apiPath: string,
   hostname: string,
 ): Promise<LookedUpSite | null> {
+  const site = await lookUpSite(req, apiPath, hostname);
+  return site === 'not_found' ? null : site;
+}
+
+/** As fetchSite, but tells a site that doesn't exist from a failed lookup (null). */
+async function lookUpSite(
+  req: NextRequest,
+  apiPath: string,
+  hostname: string,
+): Promise<LookedUpSite | 'not_found' | null> {
   try {
     const apiOrigin = `${req.nextUrl.protocol}//${env.NEXT_PUBLIC_ROOT_DOMAIN}`;
     const headers = new Headers();
@@ -559,12 +587,36 @@ export async function fetchSite(
       cache: 'no-store',
       headers,
     });
+    if (res.status === 404) return 'not_found';
     if (!res.ok) throw new Error('Site fetch failed');
     const site = await res.json();
     return (site as LookedUpSite) ?? null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The site served on a custom domain, and the domain it is saved under. Right
+ * after a site switches between www and bare, requests still arrive on the old
+ * name until Vercel's redirect for it is live. They get the site too, instead
+ * of a 404. Not a redirect: Vercel may still send the new name to the old one.
+ */
+export async function fetchSiteByDomain(
+  req: NextRequest,
+  hostname: string,
+): Promise<{ site: LookedUpSite; domain: string } | null> {
+  for (const domain of [hostname, getDomainVariant(hostname)]) {
+    const site = await lookUpSite(
+      req,
+      `/api/sites/_domain/${domain}`,
+      hostname,
+    );
+    // After a failure the twin could be someone else's site.
+    if (site === null) return null;
+    if (site !== 'not_found') return { site, domain };
+  }
+  return null;
 }
 
 /**
@@ -671,6 +723,9 @@ export function rewriteRawIfNeeded(
   ph: PHBootstrap,
   allowedExtensions: Set<string> = KNOWN_FILE_EXTENSIONS,
 ) {
+  // /api/raw found no such file, but a page with this address
+  if (req.headers.has(RENDER_PAGE_HEADER)) return null;
+
   // Split the pathname from the query string. The query must not influence
   // extension detection or the blob key — it only rides along on the final URL
   // so browser caching / tracking params (?utm_source=, ?cb=) survive (#1345).

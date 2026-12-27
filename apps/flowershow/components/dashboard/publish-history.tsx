@@ -37,6 +37,7 @@ interface PublishEntry {
   source: PublishSource;
   gitCommitSha: string | null;
   gitCommitMessage: string | null;
+  note: string | null;
   publishedBy?: string | null;
   isInProgress: boolean;
   legacy: boolean;
@@ -229,11 +230,35 @@ function PublishRow({
         </div>
       </button>
 
+      {entry.note && (
+        <p
+          className={clsx(
+            'break-words px-4 pb-3 pl-11 text-xs',
+            entry.note.includes('removed from your site')
+              ? 'text-amber-700 dark:text-amber-400'
+              : 'text-stone-500 dark:text-zinc-400',
+          )}
+        >
+          {entry.note}{' '}
+          <a
+            href="https://flowershow.app/docs/reference/content-filtering#skipped-files"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            How to publish them
+          </a>
+        </p>
+      )}
+
       {expanded && hasFiles && (
         <div className="max-h-64 overflow-y-auto border-t border-stone-100 bg-stone-50 px-4 py-2 dark:border-zinc-800 dark:bg-zinc-950">
           <ul className="divide-y divide-stone-100 dark:divide-zinc-800">
             {entry.files.map((file) => (
-              <li key={file.id} className="flex items-center gap-2 py-1.5">
+              <li
+                key={file.id}
+                className="flex flex-wrap items-center gap-2 py-1.5"
+              >
                 <FileStatusDot status={file.status} />
                 <ChangeTypeBadge changeType={file.changeType} />
                 <span className="min-w-0 flex-1 break-all font-mono text-xs text-stone-600 dark:text-zinc-300">
@@ -244,12 +269,12 @@ function PublishRow({
                     canceled
                   </span>
                 )}
-                {file.error && (
-                  <span
-                    className="ml-2 shrink-0 max-w-xs truncate text-xs text-red-500 dark:text-red-400"
-                    title={file.error}
-                  >
-                    {file.error}
+                {(file.error || file.status === 'error') && (
+                  <span className="min-w-0 basis-full break-words pl-3.5 text-xs text-red-600 dark:text-red-400">
+                    {file.error ??
+                      (file.changeType === 'deleted'
+                        ? "This file couldn't be deleted. Publish again to retry."
+                        : 'This file failed to publish.')}
                   </span>
                 )}
               </li>
