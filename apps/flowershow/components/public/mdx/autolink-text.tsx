@@ -1,95 +1,54 @@
 'use client';
 
-import LinkifyIt from 'linkify-it';
+import { LinkifyIt } from 'linkify-it';
 import React from 'react';
 
-export const baseViewLinkStyle: React.CSSProperties = {
+const baseViewLinkStyle: React.CSSProperties = {
   color: '#1976d2',
   textDecoration: 'none',
 };
 
-export const handleBaseViewLinkMouseEnter = (
+const handleBaseViewLinkMouseEnter = (
   e: React.MouseEvent<HTMLAnchorElement>,
 ) => {
   e.currentTarget.style.textDecoration = 'underline';
 };
 
-export const handleBaseViewLinkMouseLeave = (
+const handleBaseViewLinkMouseLeave = (
   e: React.MouseEvent<HTMLAnchorElement>,
 ) => {
   e.currentTarget.style.textDecoration = 'none';
 };
 
-const linkifier = new LinkifyIt({
-  fuzzyLink: true,
-  fuzzyEmail: true,
-  fuzzyIP: false,
-})
+const linkifier = new LinkifyIt({ fuzzyLink: true, urlAuth: true })
   .add('//', null)
   .add('ftp:', null);
 
-const isSupportedMatch = (match: LinkifyIt.Match): boolean => {
-  if (
-    match.schema === 'http:' ||
-    match.schema === 'https:' ||
-    match.schema === 'mailto:'
-  ) {
-    return true;
-  }
-  // Restrict bare domain matching to `www.` so content filenames such as
-  // `dune.md` or `README.md` (`.md` is Moldova's ccTLD) are never linked.
-  return match.schema === '' && /^www\./i.test(match.text);
-};
+// A list property arrives as one string (`https://a.com/x,https://b.com/y`, or
+// JSON in the list view). Commas and quotes are legal in a URL path, so split
+// there first or the whole list becomes one broken link.
+const LIST_SEPARATORS = /("|,(?=https?:\/\/|www\.|[^\s,/@]+@))/i;
 
-const toSafeHref = (match: LinkifyIt.Match): string | null => {
-  const href =
-    match.schema === '' ? match.url.replace(/^http:/i, 'https:') : match.url;
-
-  if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
-    return href;
-  }
-  return null;
-};
-
-/**
- * Converts HTTP(S) URLs, bare `www.` URLs, and email addresses inside plain
- * text into clickable links while leaving surrounding text intact.
- */
-export function autolinkText(value: string): React.ReactNode {
-  if (!value) {
-    return value;
-  }
-
-  const rawMatches = linkifier.match(value);
-  if (!rawMatches || rawMatches.length === 0) {
-    return value;
-  }
-
-  const matches = rawMatches.filter(isSupportedMatch);
-  if (matches.length === 0) {
-    return value;
-  }
-
+const linkifySegment = (text: string, keyPrefix: number): React.ReactNode[] => {
   const nodes: React.ReactNode[] = [];
   let cursor = 0;
 
-  for (const match of matches) {
-    const href = toSafeHref(match);
-    if (!href) {
-      continue;
-    }
+  for (const match of linkifier.match(text) ?? []) {
+    // Only `www.` counts as a bare domain, so `dune.md` (`.md` is Moldova's
+    // ccTLD) and `e.g. foo.com` stay text.
+    const isBareDomain = match.schema === '';
+    if (isBareDomain && !/^www\./i.test(match.text)) continue;
 
-    if (match.index > cursor) {
-      nodes.push(value.slice(cursor, match.index));
-    }
+    const href = isBareDomain ? `https://${match.text}` : match.url;
+    const isEmail = match.schema === 'mailto:';
 
-    const isExternalWebUrl = /^https?:\/\//i.test(href);
     nodes.push(
+      text.slice(cursor, match.index),
       <a
-        key={`${match.index}-${match.lastIndex}`}
+        key={`${keyPrefix}-${match.index}`}
         href={href}
-        target={isExternalWebUrl ? '_blank' : undefined}
-        rel={isExternalWebUrl ? 'noopener noreferrer' : undefined}
+        target={isEmail ? undefined : '_blank'}
+        rel={isEmail ? undefined : 'noopener noreferrer'}
         style={baseViewLinkStyle}
         onMouseEnter={handleBaseViewLinkMouseEnter}
         onMouseLeave={handleBaseViewLinkMouseLeave}
@@ -97,17 +56,17 @@ export function autolinkText(value: string): React.ReactNode {
         {match.text}
       </a>,
     );
-
     cursor = match.lastIndex;
   }
 
-  if (nodes.length === 0) {
-    return value;
-  }
+  nodes.push(text.slice(cursor));
+  return nodes;
+};
 
-  if (cursor < value.length) {
-    nodes.push(value.slice(cursor));
-  }
-
-  return <>{nodes}</>;
+/**
+ * Turns http(s) URLs, bare `www.` URLs and email addresses inside plain text
+ * into links, leaving the surrounding text intact.
+ */
+export function autolinkText(value: string): React.ReactNode {
+  return <>{value.split(LIST_SEPARATORS).flatMap(linkifySegment)}</>;
 }

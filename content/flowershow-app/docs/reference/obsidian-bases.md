@@ -56,6 +56,8 @@ description: Detailed reference for Obsidian Bases syntax, including filters, fo
 
 ### View Types
 
+Web addresses (`https://…` or `www.…`) and email addresses in property values are clickable in every view.
+
 - ✅ **Table View** - Display files as rows with property columns
   - ✅ Built-in summaries (Average, Sum, Min, Max, Median, Stddev, Range)
   - ✅ Date summaries (Earliest, Latest, Range)

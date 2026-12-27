@@ -257,67 +257,76 @@ export const ObsidianBaseCards: React.FC<ObsidianBaseCardsProps> = (props) => {
             )
             .filter((node) => node !== null);
           const hasMetadata = metadataNodes.length > 0;
-          const hasCardActionBody = Boolean(image) || titleNode !== null;
 
           return (
             <Card
               key={`${row.path}-${index}`}
               sx={{
+                position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
                 boxShadow: 'none',
                 border: '1px solid #ebebeb',
               }}
             >
-              {hasCardActionBody && (
-                <CardActionArea
-                  component={Link}
-                  href={linkUrl}
-                  sx={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'stretch',
-                    justifyContent: 'flex-start',
-                    flexGrow: hasMetadata ? undefined : 1,
-                  }}
-                >
-                  {image && (
-                    <Box
-                      sx={{
-                        position: 'relative',
-                        width: '100%',
-                        aspectRatio: `1 / ${imageAspectRatio}`,
-                        bgcolor: isHexColor ? image : 'grey.100',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {!isHexColor && (
-                        <Image
-                          src={image}
-                          alt={getFieldValue(row, 'file.name')}
-                          fill
-                          sizes={cardImageSizes(cardSize)}
-                          fetchPriority={isPriorityImage ? 'high' : 'auto'}
-                          style={{
-                            objectFit: imageFit,
-                          }}
-                        />
-                      )}
-                    </Box>
-                  )}
-                  {titleNode && (
-                    <CardContent
-                      sx={{
-                        p: 2,
-                        pb: hasMetadata ? 0 : undefined,
-                        flexGrow: hasMetadata ? undefined : 1,
-                      }}
-                    >
-                      {titleNode}
-                    </CardContent>
-                  )}
-                </CardActionArea>
-              )}
+              {/* The link's ::after covers the whole card, so the metadata
+                  stays clickable without nesting its links inside this one. */}
+              <CardActionArea
+                component={Link}
+                href={linkUrl}
+                aria-label={
+                  titleNode ? undefined : getFieldValue(row, 'file.name')
+                }
+                sx={{
+                  position: 'static',
+                  '&::after': {
+                    content: '""',
+                    position: 'absolute',
+                    inset: 0,
+                  },
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  justifyContent: 'flex-start',
+                  flexGrow: hasMetadata ? undefined : 1,
+                }}
+              >
+                {image && (
+                  <Box
+                    sx={{
+                      position: 'relative',
+                      width: '100%',
+                      aspectRatio: `1 / ${imageAspectRatio}`,
+                      bgcolor: isHexColor ? image : 'grey.100',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {!isHexColor && (
+                      <Image
+                        src={image}
+                        alt={getFieldValue(row, 'file.name')}
+                        fill
+                        sizes={cardImageSizes(cardSize)}
+                        fetchPriority={isPriorityImage ? 'high' : 'auto'}
+                        style={{
+                          objectFit: imageFit,
+                        }}
+                      />
+                    )}
+                  </Box>
+                )}
+                {titleNode && (
+                  <CardContent
+                    sx={{
+                      p: 2,
+                      pb: hasMetadata ? 0 : undefined,
+                      flexGrow: hasMetadata ? undefined : 1,
+                    }}
+                  >
+                    {titleNode}
+                  </CardContent>
+                )}
+              </CardActionArea>
               {hasMetadata && (
                 <CardContent
                   sx={{
@@ -325,6 +334,7 @@ export const ObsidianBaseCards: React.FC<ObsidianBaseCardsProps> = (props) => {
                     px: 2,
                     pt: titleNode ? 0 : 2,
                     '&:last-child': { pb: 2 },
+                    '& a': { position: 'relative', zIndex: 1 },
                   }}
                 >
                   {metadataNodes}

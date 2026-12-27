@@ -80,6 +80,43 @@ describe('autolinkText', () => {
   });
 });
 
+describe('autolinkText edge cases', () => {
+  const hrefs = (value: string) => {
+    const { container } = render(<div>{autolinkText(value)}</div>);
+    expect(container.textContent).toBe(value);
+    return Array.from(container.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href'),
+    );
+  };
+
+  it('links each item of a list property separately', () => {
+    const urls = ['https://a.com/x', 'https://b.com/y'];
+    expect(hrefs(String(urls))).toEqual(urls);
+    expect(hrefs(JSON.stringify(urls))).toEqual(urls);
+    expect(hrefs('a@b.com,c@d.com')).toEqual([
+      'mailto:a@b.com',
+      'mailto:c@d.com',
+    ]);
+    expect(hrefs('https://maps.example.com/@52.5,13.4,15z')).toEqual([
+      'https://maps.example.com/@52.5,13.4,15z',
+    ]);
+  });
+
+  it('never links unsafe schemes', () => {
+    expect(
+      hrefs(
+        'javascript:alert(1) data:text/html,x vbscript:x file:///etc ftp://x.com',
+      ),
+    ).toEqual([]);
+  });
+
+  it('stays fast on a very long value', () => {
+    const start = performance.now();
+    autolinkText('a@b.com '.repeat(16000));
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+});
+
 describe('ObsidianBaseTable autolinking', () => {
   const originalOffsetWidth = Object.getOwnPropertyDescriptor(
     HTMLElement.prototype,
@@ -246,6 +283,10 @@ describe('ObsidianBaseCards autolinking', () => {
 
     expect(container.querySelectorAll('a a')).toHaveLength(0);
 
+    // The card link's overlay covers the card; metadata links sit above it.
+    const cardLink = container.querySelector('.MuiCardActionArea-root')!;
+    expect(getComputedStyle(cardLink).position).toBe('static');
+
     const cardHeaderLink = container.querySelector('a[href="/books/dune"]');
     expect(cardHeaderLink).not.toBeNull();
 
@@ -294,6 +335,28 @@ describe('ObsidianBaseCards autolinking', () => {
 
     const dune = screen.getByRole('link', { name: 'dune' });
     expect(dune).toHaveAttribute('href', '/books/dune');
+  });
+});
+
+describe('ObsidianBaseCards without a title value', () => {
+  it('still links the card to its note', () => {
+    render(
+      <ObsidianBaseCards
+        rows={JSON.stringify([
+          {
+            path: 'books/dune.md',
+            appPath: '/books/dune',
+            metadata: { status: 'read' },
+          },
+        ])}
+        siteHostname="example.flowershow.app"
+        order={['missing', 'status']}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'dune' })).toHaveAttribute(
+      'href',
+      '/books/dune',
+    );
   });
 });
 
