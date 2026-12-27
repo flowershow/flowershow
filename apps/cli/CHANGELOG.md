@@ -10,6 +10,7 @@ Your own files are never touched, only the copies on the site.
 
 - **Folders of AI coding tools are no longer published:** `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.mcp.json` and similar. They can hold private notes, chat logs and keys. If your site already has some, your next publish removes them from it. If your only pages are in them, `fl` stops with an error and changes nothing. `CLAUDE.md`, `AGENTS.md` and a plain `skills/` folder are still published. To keep one, name it in `config.json`: `"contentInclude": ["/", "/.claude/skills"]`. If `config.json` already has a `contentInclude` list, just add the folder to it. If your list is in the dashboard, copy it into `config.json` and add the folder there; `"/"` would publish everything your list keeps off. If `fl` then says some files were left out, run it again.
 - **Files you name in `contentInclude` in `config.json` are now published even if `fl` normally skips them**, such as `/build`. Before, naming them had no effect. Skipped files inside a folder you name, such as `.env` or logs, stay out unless you name them too. So does anything listed in `.gitignore`.
+- **Lines starting with `!` in `.gitignore` now work more like they do in Git.** After `content/*`, the line `!content/public/` now publishes that folder; before, its files stayed out. A line such as `!build` no longer brings back `.env`, logs or other ignored files inside the folder. If you have a line such as `!.claude/`, that folder is still published, so remove the line if you don't want that.
 - **Content Include and Content Exclude in the dashboard now apply to `fl` too.** Pages they leave out are removed from the site when you next publish the folder, and `fl` lists them. If your `config.json` has the same setting, that one counts. This happens on our servers, so it applies to older versions of `fl` as well, but only this one tells you why.
 
 **Changed: check your scripts**
@@ -17,7 +18,7 @@ Your own files are never touched, only the copies on the site.
 - **`fl` now waits until your files are really published.** Most publishes still take seconds. If no file finishes for 4 minutes, `fl` stops waiting, lists the files that aren't confirmed and exits with an error. Before, it could report success too early. If your script has its own time limit, allow for a longer wait.
 - **Publish a site from one job at a time.** If two publishes of the same site overlap, the older one can now fail: `fl` lists the files it can't confirm and exits with an error. Before, it could show the other publish's result and hide a file of yours that failed.
 - **`fl` tells you when a file couldn't be deleted** from your site and exits with an error, instead of saying "Already in sync".
-- **A `config.json` that can't be read now stops the publish of a folder**, for example because of a missing comma, or a `contentInclude` that isn't a list. `fl` says what is wrong and changes nothing on your site. Before, it ignored the file and published everything, including files you had excluded.
+- **A `config.json` that can't be read now stops the publish of a folder**, for example because of a missing comma, or a `contentInclude` that isn't a list. `fl` says what is wrong and changes nothing on your site. Before, it ignored the file and published everything, including files you had excluded. Once you fix the file, your next publish removes any pages it excludes from the site.
 - **A folder called `create`, `domain` or `upgrade`** must now be published as `fl ./domain`, because these words are commands.
 
 **New**
@@ -25,7 +26,7 @@ Your own files are never touched, only the copies on the site.
 - **Create a site from a GitHub repository:** `fl create --from-github owner/repo`. The site then updates whenever you push. If Flowershow isn't allowed to read the repository yet, you get a link to allow it; then run the command again. Options: `--name`, `--branch` and `--root-dir`. For a private repository, add `--publish-private` to confirm that anyone may read the published files.
 - **Connect your own domain:** `fl domain set example.com` shows the exact DNS records to add, `fl domain status` tells you whether it works yet, and `fl domain remove` takes it off again. Setting another domain replaces the current one. The site must be on Premium, and only its owner can set or remove a domain.
 - **Get a payment link:** `fl upgrade` for Premium on one site, or `fl upgrade --plan unlimited` (or `ultra`) for all your sites. Add `--interval year` to pay yearly. The command never charges you: you see the price and confirm on Stripe's page.
-- **For scripts and AI agents:** these commands take `--json`. Errors come with a fixed code and, where a person has to do something, the link to open.
+- **For scripts and AI agents:** these commands take `--json`. Most errors come with a fixed code and, where a person has to do something, the link to open.
 
 **Better messages**
 
