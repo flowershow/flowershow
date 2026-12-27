@@ -7,7 +7,7 @@ Configure content filtering from the **Flowershow dashboard** under **Site Setti
 
 ## When changes apply
 
-Include and exclude rules apply each time your site is published: on a GitHub sync, with `fl`, from the Obsidian plugin, from a chat or from the dashboard. Changing a rule doesn't change the site by itself. On the next GitHub sync or full publish of your folder, files that are already on the site but no longer allowed are removed from it. For a site that syncs from GitHub, that is your next push.
+The rules in the dashboard apply each time your site is published: on a GitHub sync, with `fl`, from the Obsidian plugin, from a chat or from the dashboard. The rules in `config.json` are applied by GitHub sync and `fl`. Changing a rule doesn't change the site by itself. On the next GitHub sync or full publish of your folder, files that are already on the site but no longer allowed are removed from it. For a site that syncs from GitHub, that is your next push.
 
 Your own files are never touched: to bring a page back, change the rule and publish again.
 
@@ -105,6 +105,7 @@ For example, to publish a script your pages load from `node_modules`:
 
 - `/` means everything else. Without it, only that folder is published.
 - If you already have a `contentInclude` list, add only `"/node_modules/mermaid"`.
+- If you use Content Include in the dashboard, copy that list into `config.json` instead of `/`. The file replaces the dashboard's list, so `/` would publish everything the list keeps off your site.
 - Use the full path from the top of your site, such as `/docs/node_modules/mermaid`.
 
 Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
