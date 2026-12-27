@@ -117,7 +117,10 @@ type SyncFilesResponse struct {
 	// DeleteFailed files should have been deleted but are still on the site.
 	DeleteFailed []string `json:"deleteFailed,omitempty"`
 	Unchanged    []string `json:"unchanged"`
-	Summary      struct {
+	// Excluded files are left out by the site's Content Include / Content
+	// Exclude settings.
+	Excluded []string `json:"excluded,omitempty"`
+	Summary  struct {
 		ToUpload  int `json:"toUpload"`
 		ToUpdate  int `json:"toUpdate"`
 		Deleted   int `json:"deleted"`

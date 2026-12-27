@@ -1,12 +1,17 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
+import {
+  isPathVisible,
+  SKIPPED_BY_DEFAULT,
+  skippedByDefault,
+} from '@flowershow/core';
 import { getPostgresClient, getStorageClient } from './clients.js';
 import {
   fetchGitHubConfig,
   fetchGitHubFileStream,
   fetchGitHubRepoTree,
-  getGitHubInstallationToken,
   GitHubRateLimitError,
+  getGitHubInstallationToken,
   InvalidSiteConfigError,
 } from './github.js';
 import {
@@ -16,7 +21,6 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
-import { SKIPPED_BY_DEFAULT, skippedByDefault } from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -109,8 +113,41 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           }
           throw err;
         }
-        const includes = config.contentInclude ?? [];
-        const excludes = config.contentExclude ?? [];
+        // Content Include / Content Exclude in the site settings apply unless
+        // config.json sets the same key. Direct publishes: the app's
+        // lib/content-settings.ts.
+        const [site] = await sql`
+          SELECT config_json FROM "Site" WHERE id = ${siteId}
+        `;
+        const settings = site?.config_json ?? {};
+        const includes =
+          config.contentInclude ?? cleanRules(settings.contentInclude);
+        const excludes =
+          config.contentExclude ?? cleanRules(settings.contentExclude);
+        // Never empty a site over a setting that matches nothing (or
+        // everything). The same rules in config.json are taken as meant.
+        const leavesFiles = (inc, exc) =>
+          gitHubTree.tree.some(({ path, type }) => {
+            if (type === 'tree' || !path.startsWith(normalizedRoot)) {
+              return false;
+            }
+            const sitePath = path.replace(normalizedRoot, '');
+            return (
+              sitePath !== 'config.json' &&
+              sitePath !== 'custom.css' &&
+              isPublished(sitePath, inc, exc)
+            );
+          });
+        if (
+          !leavesFiles(includes, excludes) &&
+          leavesFiles(config.contentInclude ?? [], config.contentExclude ?? [])
+        ) {
+          return {
+            configError:
+              'Content Include and Content Exclude in the site settings leave out every file, so nothing was published. Change them under Settings → Content and push again.',
+            configErrorPath: 'Site settings',
+          };
+        }
         const existingBlobs = await sql`
           SELECT path, sha FROM "Blob" WHERE site_id = ${siteId}
         `;
@@ -167,7 +204,7 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         await step.do('record-config-error', async () => {
           await sql`
             INSERT INTO "PublishFile" (id, publish_id, path, change_type, status, error)
-            VALUES (${`${publishId}-config`}, ${publishId}, 'config.json', 'updated', 'error', ${counts.configError})
+            VALUES (${`${publishId}-config`}, ${publishId}, ${counts.configErrorPath ?? 'config.json'}, 'updated', 'error', ${counts.configError})
             ON CONFLICT (id) DO NOTHING
           `;
           await sql`
@@ -357,6 +394,15 @@ function normalizeRootDir(rootDir) {
   return rootDir ? `${rootDir.replace(/^(.?\/)+|\/+$/g, '')}/` : '';
 }
 
+/** Rules saved in the site settings; malformed or blank ones count as not set. */
+function cleanRules(rules) {
+  if (!Array.isArray(rules)) return [];
+  return rules
+    .filter((rule) => typeof rule === 'string')
+    .map((rule) => rule.trim())
+    .filter(Boolean);
+}
+
 function createBatches(items, batchSize) {
   const batches = [];
   for (let i = 0; i < items.length; i += batchSize) {
@@ -427,7 +473,7 @@ export function computeFilesToUpsert(
         // Match include/exclude patterns against the site-relative path (rootDir
         // stripped) — users write patterns relative to their site root ("/notes"),
         // not the repo root ("<rootDir>/notes").
-        isPathVisible(
+        isPublished(
           item.path.replace(normalizedRootDir, ''),
           includes,
           excludes,
@@ -466,7 +512,7 @@ export function computeFilesToDelete(
           item.type !== 'tree' &&
           item.path.startsWith(normalizedRootDir) &&
           // See computeFilesToUpsert: match patterns against the site-relative path.
-          isPathVisible(
+          isPublished(
             item.path.replace(normalizedRootDir, ''),
             includes,
             excludes,
@@ -491,7 +537,7 @@ function computeSkipped(gitHubTree, normalizedRootDir, includes, excludes) {
     if (
       name &&
       !UNMENTIONED.test(name) &&
-      isPathSelected(sitePath, includes, excludes)
+      isPathVisible(sitePath, includes, excludes)
     ) {
       skipped.add(name);
     }
@@ -499,32 +545,10 @@ function computeSkipped(gitHubTree, normalizedRootDir, includes, excludes) {
   return [...skipped];
 }
 
-function isPathVisible(p, includes, excludes) {
+/** Whether the rules let `p` through and the default list doesn't skip it. */
+function isPublished(p, includes, excludes) {
   return (
-    isPathSelected(p, includes, excludes) &&
+    isPathVisible(p, includes, excludes) &&
     skippedByDefault(p, includes) === null
   );
-}
-
-/** Whether contentInclude and contentExclude let `p` through. */
-function isPathSelected(p, includes, excludes) {
-  const normalized = normalizeUrlPath(p);
-  if (normalized === '/config.json' || normalized === '/custom.css')
-    return true;
-  if (isPathIncluded(p, excludes)) return false;
-  if (isPathIncluded(p, includes)) return true;
-  return !includes[0];
-}
-
-function normalizeUrlPath(p) {
-  const withLeading = p?.startsWith('/') ? p : `/${p}`;
-  return withLeading.replace(/\/$/, '');
-}
-
-function isPathIncluded(p, collection) {
-  p = normalizeUrlPath(p);
-  return collection.some((item) => {
-    item = normalizeUrlPath(item);
-    return item === p || p.startsWith(`${item}/`);
-  });
 }

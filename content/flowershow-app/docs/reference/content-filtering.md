@@ -5,6 +5,16 @@ description: Control which files and directories get published
 
 Configure content filtering from the **Flowershow dashboard** under **Site Settings → Content**, or using `config.json` if you prefer to version-control your settings or manage them via an automated workflow.
 
+## When changes apply
+
+The rules in the dashboard apply each time your site is published: on a GitHub sync, with `fl`, from the Obsidian plugin, from a chat or from the dashboard. The rules in `config.json` are applied by GitHub sync and `fl`. Changing a rule doesn't change the site by itself. On the next GitHub sync or full publish of your folder, files that are already on the site but no longer allowed are removed from it. For a site that syncs from GitHub, that is your next push.
+
+Your own files are never touched: to bring a page back, change the rule and publish again.
+
+If `config.json` sets `contentInclude` or `contentExclude`, it replaces the dashboard's setting of the same name. When you publish a changed `config.json` directly (not through GitHub), its new rules take full effect from the publish after that; until then, new files that the dashboard's rules leave out are held back. If the dashboard's rules would leave out every file, nothing is published and you get a message instead.
+
+Rules are paths to files or folders. Wildcards such as `*.md` are not supported.
+
 ## Include paths
 
 Go to **Settings → Content → Content Include** and enter an array of paths to include in your published site:
@@ -82,7 +92,7 @@ This applies in every folder. The **History** page of your site and the output o
 
 ### Publish a skipped file
 
-Name the file or folder in `contentInclude` in `config.json`. If you don't have that file, create it at the top of your site's folder, then push (or run `fl` again). For GitHub sync, use the file: the setting in the dashboard doesn't bring these back.
+Name the file or folder in `contentInclude` in `config.json`. If you don't have that file, create it at the top of your site's folder, then push (or run `fl` again). Use the file, not the dashboard: Content Include in the dashboard brings these back only for GitHub sync, not for `fl`.
 
 For example, to publish a script your pages load from `node_modules`:
 
@@ -92,6 +102,7 @@ For example, to publish a script your pages load from `node_modules`:
 
 - `/` means everything else. Without it, only that folder is published.
 - If you already have a `contentInclude` list, add only `"/node_modules/mermaid"`.
+- If you use Content Include in the dashboard, copy that list into `config.json` instead of `/`. The file replaces the dashboard's list, so `/` would publish everything the list keeps off your site.
 - Use the full path from the top of your site, such as `/docs/node_modules/mermaid`.
 
 Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
