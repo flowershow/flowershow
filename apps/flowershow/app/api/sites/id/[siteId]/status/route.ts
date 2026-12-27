@@ -6,6 +6,7 @@ import {
   SiteStatusQuerySchema,
   type StatusResponse,
 } from '@flowershow/api-contract';
+import { SKIPPED_BY_DEFAULT } from '@flowershow/core';
 import { NextRequest, NextResponse } from 'next/server';
 import { CLAIM_TOKEN_PREFIX } from '@/lib/anonymous-user';
 import { checkCliVersion, validateAccessToken } from '@/lib/cli-auth';
@@ -128,11 +129,14 @@ export async function GET(
       return emptyResponse(isAuthenticated);
     }
 
-    const publishFiles = await prisma.publishFile.findMany({
+    const rows = await prisma.publishFile.findMany({
       where: { publishId: publish.id },
       select: { id: true, path: true, status: true, error: true },
       orderBy: { path: 'asc' },
     });
+    // Skipped files are only a note for the history. They are written first, so
+    // counting them would report a sync complete before its uploads are listed.
+    const publishFiles = rows.filter((f) => f.error !== SKIPPED_BY_DEFAULT);
 
     if (publishFiles.length === 0) {
       if (publish.legacy) {

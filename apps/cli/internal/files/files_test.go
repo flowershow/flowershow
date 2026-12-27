@@ -184,3 +184,27 @@ func TestBrokenSymlinkIsSkipped(t *testing.T) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }
+
+func TestDefaultListCanBeBroughtBack(t *testing.T) {
+	dir := t.TempDir()
+	for _, p := range []string{"index.md", ".env", "own.log", "docs/build/a.md", "node_modules/a/x.js", "node_modules/b/x.js", "node_modules/loose.js", "drafts/a.log"} {
+		write(t, filepath.Join(dir, p), "x")
+	}
+	write(t, filepath.Join(dir, ".gitignore"), "own.log\n")
+
+	write(t, filepath.Join(dir, "config.json"), `{"contentExclude": ["/drafts"]}`)
+	ig := loadIgnore(dir)
+	if _, err := scanDirectory(dir, dir, ig); err != nil {
+		t.Fatal(err)
+	}
+	// own.log and drafts are the user's choice, and .gitignore is not worth a mention.
+	if want := []string{".env", "docs/build/", "node_modules/"}; !reflect.DeepEqual(ig.skipped, want) {
+		t.Fatalf("skipped %v want %v", ig.skipped, want)
+	}
+
+	write(t, filepath.Join(dir, "config.json"), `{"contentInclude": ["/", "/.env", "/docs/build", "/node_modules/a", "/own.log"]}`)
+	want := []string{".env", "config.json", "docs/build/a.md", "index.md", "node_modules/a/x.js"}
+	if got := discovered(t, dir); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}

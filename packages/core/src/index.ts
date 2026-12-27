@@ -18,6 +18,7 @@ export {
   pageSlugFromPath,
   parseDerivedUrlPath,
 } from './convertible';
+export { SKIPPED_BY_DEFAULT, skippedByDefault } from './default-skips';
 export { extractDescription, markdownToPlainText } from './description';
 export { isDraft } from './draft';
 export {

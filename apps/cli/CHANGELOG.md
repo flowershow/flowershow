@@ -12,6 +12,7 @@
 - `fl settings` shows a site that only invited people can open as private. Before, it said `public`.
 - `fl` and `fl settings` say who can annotate on a private site: people with the password, or invited commenters and above. Before, they said "anyone with this link" for every site.
 - `fl` reports the result of its own publish. Before, if another publish of the same site started while `fl` waited, it reported that one, so it could say everything was fine although one of your files had failed. Files that another publish overtook are listed, and `fl` exits non-zero.
+- `fl` says which files it skipped because of its default list (`.env`, `node_modules/`, `build/` and so on). To publish one, name it in `contentInclude` in `config.json`: `["/", "/build"]`.
 
 ## 2.12.0
 

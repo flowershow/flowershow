@@ -68,6 +68,36 @@ Hidden pages are still synced, published, and accessible by URL — they just wo
 | **In search** | No | No |
 | **Can be linked to** | No | Yes |
 
+## Skipped files
+
+GitHub sync and `fl` leave out files that are rarely meant for a site:
+
+- `.env`, `.env.*`, `*.log`
+- `node_modules`, `.cache`, `.next`, `.vercel`, `.turbo`, `.nyc_output`
+- `.git`, `.gitignore`, `.flowershow`, `.DS_Store`, `Thumbs.db`
+
+`fl` also leaves out `dist`, `build` and `coverage`, which are usually build output. GitHub sync publishes them: they were committed on purpose, and can be real pages.
+
+This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository.
+
+### Publish a skipped file
+
+Name the file or folder in `contentInclude` in `config.json`. If you don't have that file, create it at the top of your site's folder, then push (or run `fl` again). For GitHub sync, use the file: the setting in the dashboard doesn't bring these back.
+
+For example, to publish a script your pages load from `node_modules`:
+
+```json
+{ "contentInclude": ["/", "/node_modules/mermaid"] }
+```
+
+- `/` means everything else. Without it, only that folder is published.
+- If you already have a `contentInclude` list, add only `"/node_modules/mermaid"`.
+- Use the full path from the top of your site, such as `/docs/node_modules/mermaid`.
+
+Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
+
+`fl` also follows your `.gitignore`: it leaves out what is listed there, even if `contentInclude` names it, and a line such as `!build/` brings a folder back. GitHub sync only looks at `contentInclude`. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
+
 ## Page-level control
 
 Exclude a specific page using `publish: false` in its frontmatter:

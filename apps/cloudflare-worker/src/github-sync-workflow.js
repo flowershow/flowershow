@@ -16,6 +16,7 @@ import {
   uploadFile,
 } from './storage.js';
 import { captureError, generateId } from './utils.js';
+import { SKIPPED_BY_DEFAULT, skippedByDefault } from '@flowershow/core';
 
 const BATCH_SIZE = 20;
 // Same per-file cap as the publish API (MAX_FILE_SIZE in
@@ -132,6 +133,22 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           includes,
           excludes,
         ).map((blob) => blob.path);
+
+        const skipped = computeSkipped(
+          gitHubTree,
+          normalizedRoot,
+          includes,
+          excludes,
+        );
+        if (skipped.length > 0) {
+          // Shown in the publish history. Fixed ids: this step can run again.
+          await sql`
+            INSERT INTO "PublishFile" (id, publish_id, path, change_type, status, error)
+            SELECT ${publishId} || '-skipped-' || n, ${publishId}, path, 'added', 'canceled', ${SKIPPED_BY_DEFAULT}
+            FROM jsonb_array_elements_text(${JSON.stringify(skipped)}::text::jsonb) WITH ORDINALITY AS t(path, n)
+            ON CONFLICT (id) DO NOTHING
+          `;
+        }
 
         const upsertBatches = createBatches(toUpsert, BATCH_SIZE);
         const deleteBatches = createBatches(toDelete, BATCH_SIZE);
@@ -461,7 +478,36 @@ export function computeFilesToDelete(
   return existingBlobs.filter((b) => !visiblePaths.has(b.path));
 }
 
+// Never pages, and in most repositories: not worth a mention.
+const UNMENTIONED = /(^|\/)(\.gitignore|\.flowershow|\.DS_Store|Thumbs\.db)$/;
+
+/** What only the default list leaves out. A folder counts once (`a/node_modules/`). */
+function computeSkipped(gitHubTree, normalizedRootDir, includes, excludes) {
+  const skipped = new Set();
+  for (const { path, type } of gitHubTree.tree) {
+    if (type === 'tree' || !path.startsWith(normalizedRootDir)) continue;
+    const sitePath = path.replace(normalizedRootDir, '');
+    const name = skippedByDefault(sitePath, includes);
+    if (
+      name &&
+      !UNMENTIONED.test(name) &&
+      isPathSelected(sitePath, includes, excludes)
+    ) {
+      skipped.add(name);
+    }
+  }
+  return [...skipped];
+}
+
 function isPathVisible(p, includes, excludes) {
+  return (
+    isPathSelected(p, includes, excludes) &&
+    skippedByDefault(p, includes) === null
+  );
+}
+
+/** Whether contentInclude and contentExclude let `p` through. */
+function isPathSelected(p, includes, excludes) {
   const normalized = normalizeUrlPath(p);
   if (normalized === '/config.json' || normalized === '/custom.css')
     return true;

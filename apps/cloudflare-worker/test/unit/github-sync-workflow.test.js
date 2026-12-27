@@ -499,6 +499,55 @@ describe('GitHubSyncWorkflow', () => {
     expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
   });
 
+  it('skips the default list, removes what was published and records it', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('site/page.md', 's1'),
+        makeItem('site/.gitignore', 's2'),
+        makeItem('site/node_modules/a/README.md', 's3'),
+        makeItem('site/node_modules/b/README.md', 's4'),
+        makeItem('site/.env', 's5'),
+        makeItem('site/drafts/.env', 's6'),
+      ]),
+      blobs: [
+        { path: 'page.md', sha: 's1' },
+        { path: '.gitignore', sha: 's2' },
+        { path: '.env', sha: 's5' },
+      ],
+      bucketKeys: [
+        'site1/main/raw/page.md',
+        'site1/main/raw/.gitignore',
+        'site1/main/raw/.env',
+      ],
+      fetchConfig: async () => ({ contentExclude: ['/drafts'] }),
+      rootDir: 'site',
+    });
+    await run;
+
+    expect([...bucket.objects.keys()]).toEqual(['site1/main/raw/page.md']);
+    const recorded = queries.find((q) => q.text.includes("'canceled'"));
+    expect(recorded.values).toContain('["node_modules/",".env"]');
+  });
+
+  it('publishes build folders, and listed files that contentInclude names', async () => {
+    const { run, bucket, queries } = await runSync({
+      tree: makeTree([
+        makeItem('page.md', 's1'),
+        makeItem('.env', 's2'),
+        makeItem('build/index.md', 's3'),
+      ]),
+      fetchConfig: async () => ({ contentInclude: ['/', '/.env'] }),
+    });
+    await run;
+
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      'site1/main/raw/.env',
+      'site1/main/raw/build/index.md',
+      'site1/main/raw/page.md',
+    ]);
+    expect(queries.some((q) => q.text.includes("'canceled'"))).toBe(false);
+  });
+
   it('reads config.json from the root directory', async () => {
     const fetchConfig = vi.fn(async () => ({}));
     const tree = makeTree([makeItem('site/page.md', 's1')]);

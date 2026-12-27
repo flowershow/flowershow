@@ -2759,6 +2759,39 @@ describe('site router: publish vs admin', () => {
     ).resolves.toBeTruthy();
   });
 
+  it('getPublishHistory turns skipped files into one line, removed ones first', async () => {
+    const db = createMockDb({ site: editorSite() });
+    const row = (path: string, changeType: string, error: string | null) => ({
+      id: path,
+      path,
+      changeType,
+      status: error ? 'canceled' : 'success',
+      error,
+    });
+    const names = ['.env', 'a.log', 'b.log', 'c.log', 'd.log', 'node_modules/'];
+    (db.publish as any).findMany = vi.fn(async () => [
+      {
+        id: 'p1',
+        files: [
+          row('page.md', 'added', null),
+          row('node_modules/a/README.md', 'deleted', null),
+          ...names.map((name) => row(name, 'added', 'Skipped by default')),
+        ],
+      },
+    ]);
+    const [entry] = await createCallerAs(db, 'editor-2').site.getPublishHistory(
+      { id: 'site-1' },
+    );
+    expect(entry!.note).toBe(
+      'Skipped 6 by default: node_modules/ (removed from your site), .env, a.log, b.log, c.log and 1 more.',
+    );
+    expect(entry!.files.map((f) => f.path)).toEqual([
+      'page.md',
+      'node_modules/a/README.md',
+    ]);
+    expect(entry!.counts).toMatchObject({ added: 1, deleted: 1, canceled: 0 });
+  });
+
   it.each(['VIEWER', 'COMMENTER'])(
     '%s row reads no publish state and no site record',
     async (role) => {
