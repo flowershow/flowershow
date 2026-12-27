@@ -18,6 +18,7 @@ import { readOwnerCookie } from '@/lib/site-owner-session';
 import { getSiteViewer } from '@/lib/site-viewer';
 import { InternalSite, internalSiteSelect } from '@/lib/db/internal';
 import { validateAccessToken } from '@/lib/cli-auth';
+import { siteApiUrl } from '@/lib/site-host';
 import prisma from '@/server/db';
 import { ANONYMOUS_USER_ID } from '@/lib/anonymous-user';
 
@@ -124,6 +125,7 @@ export async function GET(
         ghRepository: true,
         ghBranch: true,
         customDomain: true,
+        customDomainLiveAt: true,
         subdomain: true,
         rootDir: true,
         plan: true,
@@ -153,9 +155,7 @@ export async function GET(
         0,
       );
 
-      const siteUrl = extendedSite.customDomain
-        ? `https://${extendedSite.customDomain}`
-        : `https://${extendedSite.subdomain}.${process.env.NEXT_PUBLIC_SITE_DOMAIN}`;
+      const siteUrl = siteApiUrl(extendedSite);
 
       return NextResponse.json(
         {

@@ -8,7 +8,7 @@
  * lookup.
  */
 import { MARKDOWN_LIKE_EXTENSIONS, tagMatches } from '@flowershow/core';
-import { unstable_cache } from 'next/cache';
+import { siteCache } from '@/lib/site-cache';
 import {
   cachedResolveAuthors,
   type ResolvedAuthor,
@@ -40,13 +40,13 @@ export async function folderTags(
   siteId: string,
   folder: string,
 ): Promise<Record<string, string[]>> {
-  return unstable_cache(
-    async (sid: string, dir: string) => {
+  return siteCache(
+    async () => {
       const rows = (await db.blob.findMany({
         where: {
-          siteId: sid,
+          siteId,
           extension: { in: [...MARKDOWN_LIKE_EXTENSIONS] },
-          path: { startsWith: `${dir}/` },
+          path: { startsWith: `${folder}/` },
           tags: { some: {} },
         },
         select: { path: true, tags: { select: { tag: true } } },
@@ -55,9 +55,8 @@ export async function folderTags(
         rows.map((r) => [r.path, (r.tags ?? []).map((t) => t.tag)]),
       );
     },
-    ['post-folder-tags'],
-    { revalidate: 60, tags: [siteId] },
-  )(siteId, folder);
+    { siteId, name: 'post-folder-tags', deps: [folder] },
+  );
 }
 
 export type PostFooterData = {

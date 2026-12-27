@@ -271,13 +271,18 @@ describe('realMcpDeps', () => {
     expect(err).toMatchObject({ status: 409, code: 'claimed' });
   });
 
-  it('polls status in-process with the claim token', async () => {
+  it('polls the status of the given publish in-process with the claim token', async () => {
     status.mockResolvedValue(NextResponse.json({ status: 'complete' }));
     expect(
-      await realMcpDeps().status('site-1', { claimToken: 'fs_claim_t' }),
+      await realMcpDeps().status(
+        'site-1',
+        { claimToken: 'fs_claim_t' },
+        'pub-1',
+      ),
     ).toEqual({
       status: 'complete',
     });
+    expect(status.mock.calls[0]?.[0].nextUrl.search).toBe('?publishId=pub-1');
     expect(status.mock.calls[0]?.[0].headers.get('authorization')).toBe(
       'Bearer fs_claim_t',
     );

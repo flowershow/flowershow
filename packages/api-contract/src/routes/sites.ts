@@ -13,6 +13,7 @@ import {
   PublicStatusResponseSchema,
   PublishFilesRequestSchema,
   PublishFilesResponseSchema,
+  SiteStatusQuerySchema,
   StatusResponseSchema,
   SyncRequestSchema,
   SyncResponseSchema,
@@ -451,13 +452,18 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
     operationId: 'getSiteStatus',
     summary: 'Get file processing status',
     description:
-      "Polling endpoint for file processing status. Returns the detailed status to the site owner's CLI/PAT token or to a site-scoped claim token (`fs_claim_…`) for an anonymous site; unauthenticated callers get the public status. Files with status `expired` (never received in storage before the publish timed out) count as failed, like `error`.",
+      "Polling endpoint for file processing status. Returns the detailed status to the site owner's CLI/PAT token or to a site-scoped claim token (`fs_claim_…`) for an anonymous site; unauthenticated callers get the public status. It reports the publish given in `publishId` (as returned by the publish endpoints; needs a token), or the site's newest publish without it. Files with status `expired` (never received in storage before the publish timed out) count as failed, like `error`.",
     tags: ['Sites'],
     security: [{ bearerToken: [] }, {}],
     request: {
       params: z.object({ siteId: z.string() }),
+      query: SiteStatusQuerySchema,
     },
     responses: {
+      '400': {
+        description: 'Invalid query',
+        content: { 'application/json': { schema: ErrorResponse } },
+      },
       '200': {
         description: 'Processing status',
         content: {
@@ -467,7 +473,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         },
       },
       '401': {
-        description: 'Invalid claim token',
+        description: 'Invalid claim token, or `publishId` without a valid token',
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '403': {
@@ -475,7 +481,7 @@ export function registerSitesRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '404': {
-        description: 'Resource not found',
+        description: 'Site not found, or it has no such publish',
         content: { 'application/json': { schema: ErrorResponse } },
       },
       '409': {

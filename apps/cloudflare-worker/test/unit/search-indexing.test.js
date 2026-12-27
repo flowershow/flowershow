@@ -86,7 +86,6 @@ function createRecordingSql(rows = {}) {
     if (text.startsWith('DELETE FROM "Blob"')) return rows.deleted ?? [];
     return [];
   };
-  sql.begin = async (fn) => fn(sql);
   return { sql, queries };
 }
 
@@ -223,7 +222,7 @@ test.each([
 
     await handleMessage({
       msg,
-      storage: null,
+      storage: { type: 'r2', client: { head: async () => null } },
       sql,
       typesense: getTypesenseClient(env),
       env,

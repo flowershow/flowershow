@@ -12,6 +12,8 @@ module.exports = {
     // List blocks render their markup from lib (mdast), not components: keep their
     // @layer components rules from being purged.
     './lib/listing/**/*.{ts,tsx}',
+    // Image captions too
+    './lib/remark-image-caption.ts',
   ],
   theme: {
     extend: {

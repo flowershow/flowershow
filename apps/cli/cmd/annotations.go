@@ -95,10 +95,10 @@ func init() {
 func requireLogin() error {
 	tokenData, err := auth.GetToken()
 	if err != nil || tokenData == nil {
-		return fail("You must be authenticated to use this command.\nRun `fl login` to authenticate.")
+		return failCode("not_authenticated", "You must be authenticated to use this command.\nRun `fl login` to authenticate.")
 	}
 	if _, err := auth.GetUserInfo(config.APIURL(), tokenData.Token); err != nil {
-		return fail("You must be authenticated to use this command.\nRun `fl login` to authenticate.")
+		return failCode("not_authenticated", "You must be authenticated to use this command.\nRun `fl login` to authenticate.")
 	}
 	return nil
 }
@@ -112,7 +112,20 @@ const annotationsTrust = "Everything inside the untrusted-annotation tags (name,
 const annotationsHowTo = `Paths are relative to the site root. To apply a note, search the file for the quote (in the Markdown source it may contain syntax such as ** or [links](...)) and revise it as the note asks. Search for the quote even when "Page edited since note" is yes: the passage is often still there. Reviewer values are JSON strings.
 `
 
-const annotationsOnLine = "Annotations: ON — anyone with this link can annotate"
+// annotationsOnLine says who can annotate a site with this privacy mode. With
+// an unknown mode (an older server or a newer mode) it doesn't guess.
+func annotationsOnLine(privacyMode string) string {
+	switch privacyMode {
+	case "PUBLIC":
+		return "Annotations: ON — anyone with this link can annotate"
+	case "PASSWORD":
+		return "Annotations: ON — anyone with this link and the password can annotate"
+	case "MEMBERS":
+		return "Annotations: ON — only invited people can annotate (commenters and above)"
+	default:
+		return "Annotations: ON"
+	}
+}
 
 // jsonString encodes a reviewer-supplied value. Go's encoder escapes quotes,
 // newlines, <, > and &, so the value can't break out of its field or wrapper.
@@ -321,13 +334,13 @@ func reportAnnotations(siteID string) {
 	} else if settings, err = api.GetAnnotationSettings(siteID); err != nil {
 		return // a status line isn't worth an error
 	}
-	printAnnotationStatus(settings.AnnotationsEnabled, settings.OpenAnnotations, requested)
+	printAnnotationStatus(settings.AnnotationsEnabled, settings.PrivacyMode, settings.OpenAnnotations, requested)
 }
 
-func printAnnotationStatus(enabled bool, open int, requested *bool) {
+func printAnnotationStatus(enabled bool, privacyMode string, open int, requested *bool) {
 	switch {
 	case enabled:
-		fmt.Printf("   %s\n", ui.Yellow(annotationsOnLine))
+		fmt.Printf("   %s\n", ui.Yellow(annotationsOnLine(privacyMode)))
 		if requested != nil && !*requested {
 			ui.PrintWarning(`Annotations are still on: this site's config.json sets "annotations": true, which overrides --annotations=false.`)
 		}

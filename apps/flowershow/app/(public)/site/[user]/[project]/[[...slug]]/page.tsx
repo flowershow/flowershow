@@ -83,6 +83,7 @@ import { resolvePageScripts } from '@/lib/page-scripts';
 import { renderPageContent } from '@/lib/render-page-content';
 import { ListingPage } from '@/components/public/listing/listing-page';
 import { VirtualListingPage } from '@/components/public/listing/virtual-listing-page';
+import { resolveLastUpdated } from '@/lib/last-updated';
 import { resolveLocale } from '@/lib/listing/dates';
 import {
   listingPaginatesByPage,
@@ -868,6 +869,13 @@ async function renderSitePage(
     (metadata?.showReadingTime ?? siteConfig?.showReadingTime) === true
       ? readingTime(pageContent ?? '')
       : undefined;
+  const lastUpdated = isFilePage
+    ? undefined
+    : resolveLastUpdated({
+        metadata: metadata as Record<string, unknown> | null,
+        siteConfig,
+        contentUpdatedAt: blob.contentUpdatedAt,
+      });
   // A file page has its own Download link instead
   const showRawLink = !isFilePage && siteConfig?.showRawLink;
   const normalizedRootDir = site?.rootDir
@@ -1165,6 +1173,7 @@ async function renderSitePage(
                 date={metadata?.date}
                 locale={locale}
                 readingTime={pageReadingTime}
+                updated={lastUpdated}
                 hero={postHero}
                 tags={showTags ? postTags : undefined}
                 showHeader={!heroConfig.showHero}
@@ -1204,7 +1213,11 @@ async function renderSitePage(
                 <CanvasEnhancer />
               </ListingPage>
             ) : (
-              <BlogLayout {...pageHeaderProps} actions={pageActions}>
+              <BlogLayout
+                {...pageHeaderProps}
+                updated={lastUpdated}
+                actions={pageActions}
+              >
                 {filePage ? (
                   filePage.extension === 'pdf' ? (
                     <PdfFilePage

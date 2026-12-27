@@ -125,7 +125,7 @@ function readRules(
 async function readStoredRules(siteId: string) {
   const text = await fetchFile({ projectId: siteId, path: CONFIG_PATH });
   try {
-    // fl and GitHub sync accept a byte order mark too.
+    // GitHub sync accepts a byte order mark too.
     return readRules(text ? JSON.parse(text.replace(/^\uFEFF/, '')) : null);
   } catch {
     return {}; // invalid config.json: it sets nothing

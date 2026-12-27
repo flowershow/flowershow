@@ -1,7 +1,7 @@
 'use client';
 
 import { UploadIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const MAX_FILES = 5;
 const PAGE_FILE = /(\.(md|mdx|markdown)|\.(docx|pdf))$/i;
@@ -37,6 +37,14 @@ export function PublishBox({
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  // The box is server-rendered, so text can be pasted before React hydrates.
+  // React keeps that text in the box but fires no change event: pick it up.
+  useEffect(() => {
+    const entered = textRef.current?.value;
+    if (!text && entered) onTextChange(entered);
+  }, [text, onTextChange]);
 
   const publishFiles = (files: File[]) => {
     if (files.length === 0) return;
@@ -75,6 +83,7 @@ export function PublishBox({
         </label>
         <textarea
           id="publish-text"
+          ref={textRef}
           value={text}
           onChange={(e) => onTextChange(e.target.value)}
           placeholder={'# My page\n\nPaste or type your Markdown here…'}

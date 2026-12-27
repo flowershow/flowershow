@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/flowershow/publish/internal/auth"
@@ -110,10 +111,12 @@ type UploadURL struct {
 }
 
 type SyncFilesResponse struct {
-	ToUpload  []UploadURL `json:"toUpload"`
-	ToUpdate  []UploadURL `json:"toUpdate"`
-	Deleted   []string    `json:"deleted"`
-	Unchanged []string    `json:"unchanged"`
+	ToUpload []UploadURL `json:"toUpload"`
+	ToUpdate []UploadURL `json:"toUpdate"`
+	Deleted  []string    `json:"deleted"`
+	// DeleteFailed files should have been deleted but are still on the site.
+	DeleteFailed []string `json:"deleteFailed,omitempty"`
+	Unchanged    []string `json:"unchanged"`
 	// Excluded files are left out by the site's Content Include / Content
 	// Exclude settings.
 	Excluded []string `json:"excluded,omitempty"`
@@ -127,7 +130,7 @@ type SyncFilesResponse struct {
 	PublishId string `json:"publishId,omitempty"`
 }
 
-// BlobStatus is one file of the latest publish, as returned by
+// BlobStatus is one file of a publish, as returned by
 // GET /api/sites/id/:id/status (PublishFileStatus in @flowershow/api-contract).
 // Status is one of "uploading", "success", "error", "canceled", "expired".
 type BlobStatus struct {
@@ -239,6 +242,9 @@ type HTTPError struct {
 	StatusCode int
 	Code       string
 	Message    string
+	// Links holds the response's *Url fields: pages where a person has to act,
+	// such as installUrl or upgradeUrl.
+	Links map[string]string
 }
 
 // GitHubSyncConflict is the `error` of the 409 the server returns for a
@@ -261,6 +267,10 @@ func SetAllowGitHubSyncOverwrite(allow bool) {
 }
 
 func (e *HTTPError) Error() string { return e.Message }
+
+// readClient is for GET requests. Without a timeout, a stalled connection would
+// hang fl forever while it waits for files to be processed.
+var readClient = &http.Client{Timeout: time.Minute}
 
 // Request makes an authenticated API request.
 func Request(method, endpoint string, body interface{}) (*http.Response, error) {
@@ -300,7 +310,11 @@ func doRequest(method, endpoint string, body interface{}, authenticated bool) (*
 		}
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	client := http.DefaultClient
+	if method == http.MethodGet {
+		client = readClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -318,9 +332,24 @@ func apiError(resp *http.Response) error {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(body, &errResp) == nil && errResp.Message != "" {
-		return &HTTPError{StatusCode: resp.StatusCode, Code: errResp.Error, Message: errResp.Message}
+		return &HTTPError{StatusCode: resp.StatusCode, Code: errResp.Error, Message: errResp.Message, Links: errorLinks(body)}
 	}
 	return &HTTPError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("HTTP %s", resp.Status)}
+}
+
+// errorLinks picks the *Url string fields out of an error body.
+func errorLinks(body []byte) map[string]string {
+	var fields map[string]interface{}
+	if json.Unmarshal(body, &fields) != nil {
+		return nil
+	}
+	links := map[string]string{}
+	for k, v := range fields {
+		if s, ok := v.(string); ok && strings.HasSuffix(k, "Url") {
+			links[k] = s
+		}
+	}
+	return links
 }
 
 // AnonCreateSiteResponse is returned by POST /api/sites/anon.
@@ -519,8 +548,14 @@ func UploadToR2(uploadURL string, content []byte, contentType string, publishId 
 	return nil
 }
 
-func GetSiteStatus(siteID string) (*SiteStatusResponse, error) {
-	resp, err := Request("GET", fmt.Sprintf("/api/sites/id/%s/status", siteID), nil)
+// GetSiteStatus reads the status of one publish of a site, or of its newest one
+// if publishID is empty.
+func GetSiteStatus(siteID, publishID string) (*SiteStatusResponse, error) {
+	path := fmt.Sprintf("/api/sites/id/%s/status", siteID)
+	if publishID != "" {
+		path += "?publishId=" + url.QueryEscape(publishID)
+	}
+	resp, err := Request("GET", path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get site status: %w", err)
 	}
@@ -591,6 +626,8 @@ type BulkAnnotationsRequest struct {
 type AnnotationSettings struct {
 	AnnotationsEnabled bool `json:"annotationsEnabled"`
 	OpenAnnotations    int  `json:"openAnnotations"`
+	// PrivacyMode is empty from servers that don't send it yet.
+	PrivacyMode string `json:"privacyMode"`
 }
 
 func annotationsEndpoint(siteID, suffix string) string {

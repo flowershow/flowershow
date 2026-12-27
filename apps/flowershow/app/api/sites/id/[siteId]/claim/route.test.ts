@@ -13,6 +13,7 @@ vi.mock('@/lib/cli-auth', () => ({
   checkCliVersion: () => null,
   validateAccessToken: vi.fn(),
 }));
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/server/db', () => ({
   default: {
     site: { findUnique: vi.fn(), updateMany: vi.fn() },

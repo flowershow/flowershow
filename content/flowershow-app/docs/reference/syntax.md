@@ -503,6 +503,30 @@ You can also use an HTML `<img>` tag, in both `.md` and `.mdx` files. Attributes
 
 <img src="/assets/hiroshige.jpg" alt="Hiroshige art" width="300">
 
+### Image captions
+
+Put an image in a `caption` callout to show a caption under it:
+
+```markdown
+> [!caption]
+> ![[meadow.jpg|600]]
+> The meadow behind the house, *June 2026*.
+```
+
+The images at the top of the callout form the figure; everything after them is the caption, and it can use Markdown (links, emphasis, wikilinks). Standard images work too:
+
+```markdown
+> [!caption]
+> ![A meadow in flower](meadow.jpg)
+> The meadow behind the house.
+```
+
+- Several images in one callout share one caption.
+- A raw `<img>` tag works in place of the image. Video works as a `![[…]]` embed, not as raw HTML or a `![](…)` YouTube link.
+- A `[!caption]` callout with no image at the top stays an ordinary callout.
+- In Obsidian it shows as a callout box holding the image and caption. On GitHub it shows as a quote with a literal `[!caption]` line; use the standard `![alt](image.jpg)` form there, since GitHub does not render `![[…]]`.
+- Style it with `.image-figure` and `.image-figure-caption` in `custom.css`.
+
 ## Other media files
 
 Flowershow supports Obsidian’s media embeds using `![[...]]`.

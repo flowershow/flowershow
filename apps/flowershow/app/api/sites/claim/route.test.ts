@@ -11,6 +11,7 @@ vi.mock('@/env.mjs', () => ({
 }));
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/server/auth', () => ({ authOptions: {} }));
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/server/db', () => ({
   default: {
     site: {
@@ -35,6 +36,7 @@ import {
   generateOwnershipToken,
   generateSiteClaimToken,
 } from '@/lib/anonymous-user';
+import { startedPublishing } from '@/lib/new-account';
 import prisma from '@/server/db';
 import { POST } from './route';
 
@@ -93,12 +95,14 @@ describe('POST /api/sites/claim', () => {
       }),
       data: TRANSFER,
     });
+    expect(startedPublishing).toHaveBeenCalledWith('u1');
   });
 
   it('rejects a claimToken for a different site with 403', async () => {
     const claimToken = generateSiteClaimToken('site-1', 'anon-1');
     const res = await POST(req({ siteId: 'site-2', claimToken }));
     expect(res.status).toBe(403);
+    expect(startedPublishing).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -171,7 +175,9 @@ describe('POST /api/sites/claim', () => {
   });
 
   it('still accepts a legacy ownershipToken', async () => {
-    const ownershipToken = generateOwnershipToken('anon-1');
+    const ownershipToken = generateOwnershipToken({
+      anonymousUserId: 'anon-1',
+    });
     const res = await POST(req({ siteId: 'site-1', ownershipToken }));
     expect(res.status).toBe(200);
     expect(update).toHaveBeenCalledWith({

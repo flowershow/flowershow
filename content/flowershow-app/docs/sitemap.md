@@ -9,6 +9,7 @@ An index of all documentation pages. Fetch this file to discover available docs 
 
 ## General
 
+- [Flowershow Docs](/docs) — Turn a folder of Markdown or HTML into a website. Quick start, guides and reference for people and AI agents.
 - [FAQs](/docs/faq)
 
 ## Getting Started
@@ -100,6 +101,7 @@ An index of all documentation pages. Fetch this file to discover available docs 
 
 ## Agents
 
+- [Agents](/docs/agents) — How AI agents and coding assistants work with Flowershow.
 - [Publishing HTML](/docs/agents/html) — How to publish HTML pages and sites with Flowershow, standalone or inside Markdown pages. Written for AI agents and the people using them.
 - [Markdown access](/docs/agents/markdown-access) — Every Markdown page on a Flowershow site is also served as raw markdown. Append .md to its URL to get clean, agent-readable content.
 - [Publish from Claude and ChatGPT](/docs/agents/mcp) — Add Flowershow as a connector in Claude or ChatGPT and ask it to publish what you've made. Try it without an account, and sign in when you want to keep your sites.

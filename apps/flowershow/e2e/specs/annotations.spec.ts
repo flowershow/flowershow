@@ -1,6 +1,9 @@
 import { devices, type Page } from '@playwright/test';
 import { expect, test } from '../helpers/fixtures';
 
+// In order, on one shard: the phone tests read notes that earlier tests post.
+test.describe.configure({ mode: 'default' });
+
 const PAGE = '/annotations-demo';
 const HINT = 'Select text to comment';
 const PANEL = { name: 'Comments' } as const;

@@ -93,55 +93,8 @@ function deleteCookie(name: string): void {
 }
 
 /**
- * Generate a UUID v4 that works in both secure (HTTPS) and non-secure (HTTP) contexts.
- * crypto.randomUUID() requires HTTPS in browsers, so we fall back to getRandomValues().
- */
-function generateUUID(): string {
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.randomUUID === 'function'
-  ) {
-    return crypto.randomUUID();
-  }
-  // Fallback for non-secure contexts (HTTP in development)
-  const bytes = new Uint8Array(1);
-  return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => {
-    crypto.getRandomValues(bytes);
-    return (+c ^ (bytes[0]! & (15 >> (+c / 4)))).toString(16);
-  });
-}
-
-/**
- * Get or create a persistent anonymous user ID for this browser
- * Stored in cross-subdomain cookie to persist across sessions and domains
- *
- * Returns a UUID v4 that uniquely identifies this browser
- */
-export function getOrCreateAnonymousUserId(): string {
-  if (typeof window === 'undefined') {
-    throw new Error('getOrCreateAnonymousUserId can only be called in browser');
-  }
-
-  // Try to get existing ID from cookie
-  let userId = getCookie(ANONYMOUS_USER_ID_KEY);
-
-  // Validate existing ID
-  if (userId && isValidAnonymousUserId(userId)) {
-    return userId;
-  }
-
-  // Generate new UUID v4
-  userId = generateUUID();
-
-  // Store in cross-subdomain cookie
-  setCookie(ANONYMOUS_USER_ID_KEY, userId);
-
-  return userId;
-}
-
-/**
- * Get the current anonymous user ID without creating a new one
- * Returns null if no ID exists yet
+ * Get this browser's anonymous user ID
+ * Returns null if it has not published anonymously
  */
 export function getAnonymousUserId(): string | null {
   if (typeof window === 'undefined') {
@@ -158,15 +111,16 @@ export function getAnonymousUserId(): string | null {
 }
 
 /**
- * Store the anonymous ownership token in cross-subdomain cookie
- * This token is reusable across all sites for this browser
+ * Store the anonymous ownership token, and the ID it is for, in cross-subdomain
+ * cookies. The token is reusable across all sites for this browser.
  */
-export function setAnonymousToken(token: string): void {
+export function setAnonymousToken(token: string, userId: string): void {
   if (typeof window === 'undefined') {
     return;
   }
 
   setCookie(ANONYMOUS_TOKEN_KEY, token);
+  setCookie(ANONYMOUS_USER_ID_KEY, userId);
 }
 
 /**

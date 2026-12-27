@@ -33,6 +33,7 @@ export const SITE_CONFIG_DEFAULTS = {
   enableLlmsTxt: false,
   showEditLink: false,
   showReadingTime: false,
+  showLastUpdated: false,
   showBreadcrumbs: true,
   syntaxMode: 'auto' as const,
 } satisfies Partial<SiteConfig>;

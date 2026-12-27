@@ -34,6 +34,7 @@ import { unified } from 'unified';
 import { getUrlResolver } from './markdown';
 import rehypeHtmlEnhancements from './rehype-html-enhancements';
 import rehypeResolveHtmlUrls from './rehype-resolve-html-urls';
+import remarkImageCaption from './remark-image-caption';
 import rehypeUnwrapParagraphsAroundMedia from './rehype-unwrap-paragraph-around-media';
 import remarkCommonMarkLink from './remark-commonmark-link';
 import remarkObsidianComments from './remark-obsidian-comments';
@@ -620,6 +621,7 @@ export async function renderMarkdownToHtml(
     .use(remarkGfm)
     .use(remarkSmartypants, { quotes: false, dashes: 'oldschool' })
     .use(remarkMath)
+    .use(remarkImageCaption)
     .use(remarkCallout)
     .use(remarkMark)
     .use(remarkRehype, { allowDangerousHtml: true })

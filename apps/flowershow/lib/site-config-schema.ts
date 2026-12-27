@@ -162,6 +162,7 @@ function buildConfigShape(mode: Mode) {
     showKnowledgeGraph: z.boolean(),
     showEditLink: z.boolean(),
     showReadingTime: z.boolean(),
+    showLastUpdated: z.boolean(),
     showNavbar: z.boolean(),
     showFooter: z.boolean(),
     showBreadcrumbs: z.boolean(),

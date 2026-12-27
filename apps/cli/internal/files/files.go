@@ -3,12 +3,16 @@ package files
 import (
 	"bufio"
 	"crypto/sha1"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
+// GitHub sync uses this list too, without dist/, build/ and coverage/: see
+// packages/core/src/default-skips.ts (a test there compares them).
 var defaultIgnorePatterns = []string{
 	".git/",
 	".gitignore",
@@ -43,6 +47,11 @@ type FileInfo struct {
 // ignoreList is a compiled set of gitignore-style patterns.
 type ignoreList struct {
 	patterns []pattern
+	// config.json's contentInclude, which can bring default-list files back.
+	includes []string
+	excludes []string
+	// what only the default list left out, for the message after the scan
+	skipped []string
 }
 
 type pattern struct {
@@ -91,6 +100,62 @@ func (il *ignoreList) ignores(relPath string, isDir bool) bool {
 		}
 	}
 	return matched
+}
+
+// skips reports whether relPath is left out, and notes it when only the default
+// list is the reason.
+func (il *ignoreList) skips(relPath string, isDir bool) bool {
+	relPath = normalizePath(relPath)
+	// The first part of the path that is ignored. It can be a parent folder,
+	// opened because contentInclude names something inside it.
+	name := ""
+	parts := strings.Split(relPath, "/")
+	for i := range parts {
+		p, folder := strings.Join(parts[:i+1], "/"), i < len(parts)-1 || isDir
+		if il.ignores(p, folder) {
+			name = p
+			if folder {
+				name += "/"
+			}
+			break
+		}
+	}
+	if name == "" {
+		return false
+	}
+	n := len(defaultIgnorePatterns)
+	defaults, own := &ignoreList{patterns: il.patterns[:n]}, &ignoreList{patterns: il.patterns[n:]}
+	if own.ignores(relPath, isDir) {
+		return true
+	}
+	for _, rule := range il.includes {
+		rule = strings.Trim(rule, "/")
+		// Like GitHub sync: "/build" brings the folder back, "/" doesn't.
+		if rule == "" || !defaults.ignores(rule, true) {
+			continue
+		}
+		if relPath == rule || strings.HasPrefix(relPath, rule+"/") || (isDir && strings.HasPrefix(rule, relPath+"/")) {
+			return false
+		}
+	}
+	switch filepath.Base(name) {
+	case ".git", ".gitignore", ".flowershow", ".DS_Store", "Thumbs.db":
+		// Not worth a mention.
+	default:
+		if IsPathVisible(relPath, il.includes, il.excludes) && !slices.Contains(il.skipped, name) {
+			il.skipped = append(il.skipped, name)
+		}
+	}
+	return true
+}
+
+// skippedNote is the line GitHub sync shows in the publish history.
+func skippedNote(skipped []string) string {
+	names, more := skipped, ""
+	if len(names) > 5 {
+		names, more = names[:5], fmt.Sprintf(" and %d more", len(skipped)-5)
+	}
+	return fmt.Sprintf("Skipped %d by default: %s%s. How to publish them: https://flowershow.app/docs/reference/content-filtering#skipped-files", len(skipped), strings.Join(names, ", "), more)
 }
 
 func matchPattern(p pattern, relPath string) bool {
@@ -154,7 +219,17 @@ func loadIgnore(baseDir string) *ignoreList {
 		}
 	}
 
-	return compilePatterns(patterns)
+	il := compilePatterns(patterns)
+	if data, err := os.ReadFile(filepath.Join(baseDir, "config.json")); err == nil {
+		var cfg struct {
+			ContentInclude []string `json:"contentInclude"`
+			ContentExclude []string `json:"contentExclude"`
+		}
+		if json.Unmarshal(data, &cfg) == nil {
+			il.includes, il.excludes = cfg.ContentInclude, cfg.ContentExclude
+		}
+	}
+	return il
 }
 
 func sha1Hex(content []byte) string {
@@ -219,7 +294,7 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 			}
 			isDir := info.IsDir()
 
-			if ig.ignores(relPath, isDir) {
+			if ig.skips(relPath, isDir) {
 				continue
 			}
 
@@ -249,6 +324,9 @@ func scanDirectory(dirPath, baseDir string, ig *ignoreList) ([]string, error) {
 
 	if err := walk(dirPath); err != nil {
 		return nil, err
+	}
+	if len(ig.skipped) > 0 {
+		fmt.Fprintln(os.Stderr, skippedNote(ig.skipped))
 	}
 	return files, nil
 }

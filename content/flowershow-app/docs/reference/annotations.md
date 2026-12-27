@@ -3,9 +3,9 @@ title: Annotations
 description: Let colleagues select text on your published pages and leave notes, with no account. Then give the open notes to your AI agent with fl annotations pull.
 ---
 
-Annotations let anyone with the link to your site select text on a page and leave a note. Reviewers don't need an account: they select, type, and add their name if they like. You read the notes on the page, in your dashboard, or with the `fl` CLI, which prints them in a form you can give straight to an AI agent to revise your Markdown.
+Annotations let anyone who can open your site select text on a page and leave a note. Reviewers don't need an account: they select, type, and add their name if they like. The exception is a [[private-sites|private site]], which only invited people can open: there, only commenters and above can leave notes, signed in to their account. You read the notes on the page, in your dashboard, or with the `fl` CLI, which prints them in a form you can give straight to an AI agent to revise your Markdown.
 
-Annotations are made for sharing drafts with colleagues and friends, for example a review site you send to a few people. Everyone who can open the page can read and add annotations, so think twice before turning them on for a public site. Pages with annotations on are hidden from search engines (`noindex, nofollow`).
+Annotations are made for sharing drafts with colleagues and friends, for example a review site you send to a few people. Everyone who can open the page can read the annotations, and on a public site anyone can add them, so think twice before turning them on for a public site. Pages with annotations on are hidden from search engines (`noindex, nofollow`).
 
 > [!note]
 > On the page, annotations are called **comments**: they're attached to the exact words. They're not the same as [[comments|reader comments]], which are public discussions at the bottom of a page, powered by Giscus and GitHub.
@@ -104,6 +104,6 @@ Anyone who can comment can resolve or reopen a comment on the page (see [Replyin
 
 - Annotations are visible to everyone who can open the page. On a [[password-protection|password-protected site]], only people with the password can see or add them. On a [[private-sites|private site]], only invited people can see them, and viewers can't add them.
 - Turning annotations off hides them from visitors; it doesn't delete them. Deleting the site deletes them.
-- Flowershow doesn't store reviewers' IP addresses. The name is whatever the reviewer typed and isn't verified.
+- Flowershow doesn't store reviewers' IP addresses. The name is whatever the reviewer typed and isn't verified, except on a private site, where it's the name on their account.
 - Notes are up to 2,000 characters and names up to 60. A quote is up to 1,000 characters; longer selections are shortened, and the reviewer is told before typing. Replies are up to 2,000 characters, with up to 100 replies per comment. A page holds up to 500 annotations and a site up to 2,000. These are caps, not rate limiting.
 - There are no notifications yet. Check the page, the dashboard or `fl annotations pull`.

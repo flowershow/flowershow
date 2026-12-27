@@ -62,6 +62,7 @@ export default function Form({
     'showSidebar',
     'showToc',
     'showReadingTime',
+    'showLastUpdated',
     'showBreadcrumbs',
     'showEditLink',
     'showModeSwitch',

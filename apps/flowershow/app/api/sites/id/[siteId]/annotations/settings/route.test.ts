@@ -38,6 +38,7 @@ const SITE = {
   id: 'site-1',
   userId: 'owner-1',
   plan: 'FREE',
+  privacyMode: 'PASSWORD',
   members: [],
   configJson: { showComments: false },
   isTemporary: false,
@@ -68,6 +69,7 @@ describe('annotation settings', () => {
     expect(await (await GET(req('GET'), params())).json()).toEqual({
       annotationsEnabled: true,
       openAnnotations: 3,
+      privacyMode: 'PASSWORD',
     });
     expect(annCount).toHaveBeenCalledWith({
       where: { siteId: 'site-1', status: 'open' },
@@ -84,6 +86,7 @@ describe('annotation settings', () => {
     expect(await res.json()).toEqual({
       annotationsEnabled: true,
       openAnnotations: 3,
+      privacyMode: 'PASSWORD',
     });
     await PATCH(req('PATCH', { annotations: false }), params());
     expect(siteUpdate).toHaveBeenLastCalledWith({

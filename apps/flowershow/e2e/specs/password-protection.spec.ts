@@ -67,6 +67,11 @@ test.describe('Password-protected site', () => {
       expect(page.url()).toContain('/_login');
     });
 
+    test('a page named like a file redirects to login', async ({ page }) => {
+      await page.goto('/named-like-files/Node.js');
+      expect(page.url()).toContain('/_login');
+    });
+
     test('llms.txt redirects to login', async ({ page }) => {
       await page.goto('/llms.txt');
       expect(page.url()).toContain('/_login');
@@ -154,6 +159,26 @@ test.describe('Password-protected site', () => {
       expect(res.headers()['content-type']).toContain('image/jpeg');
       expect(res.headers()['cache-control']).toBe('private, max-age=300');
       expect(res.headers()['x-content-type-options']).toBe('nosniff');
+    });
+
+    test('a page named like a file is accessible', async ({ page }) => {
+      const response = await page.goto('/named-like-files/Node.js');
+      expect(response?.status()).toBe(200);
+      await expect(page.locator('#mdxpage')).toContainText('about Node');
+    });
+
+    test('Copy page copies the Markdown (flowershow-5qz.1)', async ({
+      page,
+      context,
+    }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.goto('/basic-syntax');
+      const actions = page.locator('.page-header-actions .page-actions');
+      await actions.getByRole('button', { name: /Copy page/ }).click();
+      await expect(actions).toContainText('Copied');
+      expect(
+        await page.evaluate(() => navigator.clipboard.readText()),
+      ).toContain('title: Basic Syntax');
     });
 
     test('html raw file is accessible', async ({ page }) => {

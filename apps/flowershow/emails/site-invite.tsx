@@ -1,5 +1,5 @@
 import type { SiteMemberRole } from '@prisma/client';
-import { Button, Heading, Markdown, Text } from '@react-email/components';
+import { Button, Heading, Link, Markdown, Text } from '@react-email/components';
 import { EmailLayout } from './components/email-layout';
 
 /** The roles an invite email can name. */
@@ -70,6 +70,16 @@ export function SiteInviteEmail({
 
 — The Flowershow team`}
       </Markdown>
+      <Text className="m-0 text-xs leading-5 text-[#6b7280]">
+        Sent with{' '}
+        <Link
+          href="https://flowershow.app"
+          className="text-[#6b7280] underline"
+        >
+          Flowershow
+        </Link>
+        . You can publish your own site too, free.
+      </Text>
     </EmailLayout>
   );
 }

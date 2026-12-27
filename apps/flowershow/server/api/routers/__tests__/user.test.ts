@@ -11,7 +11,14 @@ vi.mock('@/server/auth', () => ({
   getSession: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock('@/server/db', () => ({ db: {} }));
+const { heldBy } = vi.hoisted(() => ({ heldBy: vi.fn() }));
+vi.mock('@/server/db', () => ({
+  db: {},
+  default: {
+    $transaction: (fn: (tx: unknown) => unknown) =>
+      fn({ $executeRaw: vi.fn(), site: { findFirst: heldBy } }),
+  },
+}));
 vi.mock('@/lib/stripe', () => ({ stripe: {} }));
 vi.mock('@/lib/typesense', () => ({ deleteSiteCollection: vi.fn() }));
 vi.mock('@/lib/content-store', async (importOriginal) => ({
@@ -28,7 +35,9 @@ vi.mock('@/lib/server-posthog', () => {
 });
 vi.mock('@/lib/domains', () => ({
   addDomainToVercel: vi.fn(),
-  removeDomainAndVariantFromVercelProject: vi.fn(),
+  removeDomainAndVariantFromVercelProject: vi.fn().mockResolvedValue([]),
+  getDomainVariant: (d: string) =>
+    d.startsWith('www.') ? d.slice(4) : `www.${d}`,
   validDomainRegex: /./,
 }));
 vi.mock('@/lib/github', () => ({
@@ -166,9 +175,18 @@ describe('user.deleteAccount', () => {
     it('keeps quiet about the cause when deleting the account row fails', async () => {
       const db = makeSitesDb();
       db.user.delete.mockRejectedValue(new Error('internal detail'));
-      await expect(
-        createCaller(db).user.deleteAccount({ confirm: 'ada' }),
-      ).rejects.toThrow(/still here. Please try again/);
+      // The delete is tried several times, with pauses
+      vi.useFakeTimers();
+      try {
+        const refused = expect(
+          createCaller(db).user.deleteAccount({ confirm: 'ada' }),
+        ).rejects.toThrow(/still here. Please try again/);
+        await vi.runAllTimersAsync();
+        await refused;
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(db.user.delete.mock.calls.length).toBeGreaterThan(1);
       expect(sendTransactionalEmail).not.toHaveBeenCalled();
     });
 
@@ -191,7 +209,12 @@ describe('user.deleteAccount', () => {
       expect(sendTransactionalEmail).toHaveBeenCalledTimes(1);
     });
 
-    it('removes custom domains in production', async () => {
+    it.each([
+      ['removes custom domains in production', null, [['two.example.com']]],
+      ['keeps a domain another site holds by now', { id: 'other' }, []],
+    ])('%s', async (_name, holder, removed) => {
+      heldBy.mockResolvedValue(holder);
+      vi.mocked(removeDomainAndVariantFromVercelProject).mockClear();
       const before = env.NEXT_PUBLIC_VERCEL_ENV;
       (env as any).NEXT_PUBLIC_VERCEL_ENV = 'production';
       try {
@@ -203,7 +226,7 @@ describe('user.deleteAccount', () => {
       }
       expect(
         vi.mocked(removeDomainAndVariantFromVercelProject).mock.calls,
-      ).toEqual([['two.example.com']]);
+      ).toEqual(removed);
     });
   });
 

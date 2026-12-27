@@ -39,6 +39,7 @@ vi.mock('@/lib/site-create-limit', async (orig) => ({
   ...(await orig<typeof import('@/lib/site-create-limit')>()),
   siteCreateAllowed: vi.fn().mockResolvedValue(true),
 }));
+vi.mock('@/lib/new-account', () => ({ startedPublishing: vi.fn() }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
@@ -63,6 +64,14 @@ vi.mock('@/lib/github', () => ({
   checkIfBranchExists: vi.fn(),
   fetchGitHubRepoTree: vi.fn(),
 }));
+vi.mock('@/lib/github-site-source', async (orig) => ({
+  ...(await orig<typeof import('@/lib/github-site-source')>()),
+  checkRepoSource: vi.fn(),
+}));
+vi.mock('@/lib/running-sync', () => ({ isSyncRunning: vi.fn() }));
+vi.mock('@/lib/cloudflare-worker', () => ({
+  triggerGitHubSyncWorkflow: vi.fn(),
+}));
 vi.mock('@/lib/content-store', () => ({
   deleteProject: vi.fn(),
   fetchFile: vi.fn(),
@@ -76,10 +85,14 @@ import { visitorCookie } from '@/__tests__/helpers/site-identities';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { revalidateTag } from 'next/cache';
+import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
+import { checkRepoSource } from '@/lib/github-site-source';
+import { isSyncRunning } from '@/lib/running-sync';
 import { deleteProject, fetchFile } from '@/lib/content-store';
 import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
+import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { appRouter } from '@/server/api/root';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
@@ -334,6 +347,14 @@ function createMockDb({
           (f) => !w.publishId || f.publishId === w.publishId,
         );
       }),
+      count: vi.fn(
+        async (args: any) =>
+          publishFiles.filter(
+            (f) =>
+              f.publishId === args.where.publishId &&
+              args.where.status.in.includes(f.status),
+          ).length,
+      ),
     },
     link: {
       findMany: vi.fn(async (args: any) => {
@@ -1089,6 +1110,37 @@ describe('site.getLatestPublishState', () => {
     expect(result.isUnpublished).toBe(false);
     expect(result.lastPublishedAt).toEqual(completedAt);
     expect(result.hasLiveContent).toBe(true);
+    expect(result.failedFiles).toBe(0);
+  });
+
+  it('counts the files that failed in the latest publish only', async () => {
+    const db = createMockDb({
+      publishes: [
+        {
+          id: 'pub-1',
+          startedAt: new Date('2026-05-01T10:00:00Z'),
+          completedAt: new Date('2026-05-01T10:01:00Z'),
+        },
+        {
+          id: 'pub-2',
+          startedAt: new Date('2026-05-02T10:00:00Z'),
+          completedAt: new Date('2026-05-02T10:01:00Z'),
+        },
+      ],
+      publishFiles: [
+        { publishId: 'pub-1', path: 'old.md', status: 'error' },
+        { publishId: 'pub-2', path: 'a.md', status: 'error' },
+        { publishId: 'pub-2', path: 'b.md', status: 'expired' },
+        { publishId: 'pub-2', path: 'c.md', status: 'canceled' },
+        { publishId: 'pub-2', path: 'd.md', status: 'success' },
+      ],
+    });
+
+    const result = await createAuthenticatedCaller(
+      db,
+    ).site.getLatestPublishState({ id: 'site-1' });
+
+    expect(result.failedFiles).toBe(2);
   });
 });
 
@@ -1879,6 +1931,24 @@ describe('site anonymous-lookup field narrowing', () => {
     });
   });
 
+  it('never returns the raw ID of an anonymous owner to a visitor', async () => {
+    const id = '3b241101-e2bb-4255-8caf-4136c566a962';
+    const site = makeSite({ anonymousOwnerId: id });
+    const db = createMockDb({ site });
+    (db.site.findMany as any).mockResolvedValue([site]);
+    const caller = createCaller(db);
+
+    for (const found of [
+      await caller.site.get({ username: 'u', projectName: 'my-site' }),
+      await caller.site.getAnonymous({ projectName: 'my-site' }),
+      await caller.site.getByDomain({ domain: 'example.com' }),
+      ...(await caller.site.getMany({ ids: ['site-1'] })),
+    ]) {
+      expect(found?.anonymousOwnerId).toMatch(/^[0-9a-f]{64}$/);
+      expect(JSON.stringify(found)).not.toContain(id);
+    }
+  });
+
   describe('getMany', () => {
     it('strips sensitive fields for a PASSWORD site without a token', async () => {
       const db = createMockDb({ site: passwordSite() });
@@ -2466,6 +2536,7 @@ describe('site.create rate limit', () => {
     });
     expect(siteCreateAllowed).toHaveBeenCalledWith('user-1');
     expect(db.site.create).toHaveBeenCalled();
+    expect(startedPublishing).toHaveBeenCalledWith('user-1');
   });
 
   it('throws TOO_MANY_REQUESTS with the message and does not create', async () => {
@@ -2489,6 +2560,14 @@ describe('site.create rate limit', () => {
     expect(siteCreateAllowed).not.toHaveBeenCalled();
   });
 });
+
+/** Saving a domain locks the pair and checks that no other site holds it. */
+function allowDomainClaim(db: any) {
+  db.$executeRaw = vi.fn(async () => 1);
+  db.$queryRaw = vi.fn(async () => [{ locked: true }]);
+  db.site.findFirst = vi.fn(async () => null);
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+}
 
 describe('site.update key classification', () => {
   it('classifies every SiteUpdateKey', () => {
@@ -2535,6 +2614,7 @@ describe('site.update key classification', () => {
 
   it('owner may still change customDomain', async () => {
     const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    allowDomainClaim(db);
     (db.site as any).update = vi.fn(async () => makeSite());
     await createAuthenticatedCaller(db).site.update({
       id: 'site-1',
@@ -2557,6 +2637,7 @@ describe('site.update key classification', () => {
         customDomainLiveAt: new Date('2026-01-01T00:00:00Z'),
       });
       const db = createMockDb({ site: live });
+      allowDomainClaim(db);
       (db.site as any).update = vi.fn(async () => live);
       await createAuthenticatedCaller(db).site.update({
         id: 'site-1',
@@ -2569,6 +2650,37 @@ describe('site.update key classification', () => {
       });
     },
   );
+});
+
+describe('site.update customDomain errors', () => {
+  it('says a domain is taken when another site holds it', async () => {
+    const db = createMockDb({ site: makeSite({ plan: 'PREMIUM' }) });
+    allowDomainClaim(db);
+    (db.site as any).findFirst = vi.fn(async () => ({ id: 'other' }));
+    (db.site as any).update = vi.fn();
+    await expect(
+      createAuthenticatedCaller(db).site.update({
+        id: 'site-1',
+        key: SiteUpdateKey.customDomain,
+        value: 'example.com',
+      }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('already used by another'),
+    });
+    expect((db.site as any).update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a domain on a Free site', async () => {
+    const db = createMockDb({ site: makeSite() });
+    await expect(
+      createAuthenticatedCaller(db).site.update({
+        id: 'site-1',
+        key: SiteUpdateKey.customDomain,
+        value: 'example.com',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
 });
 
 describe('site router: publish vs admin', () => {
@@ -2645,6 +2757,39 @@ describe('site router: publish vs admin', () => {
     await expect(
       c.site.getLatestPublishState({ id: 'site-1' }),
     ).resolves.toBeTruthy();
+  });
+
+  it('getPublishHistory turns skipped files into one line, removed ones first', async () => {
+    const db = createMockDb({ site: editorSite() });
+    const row = (path: string, changeType: string, error: string | null) => ({
+      id: path,
+      path,
+      changeType,
+      status: error ? 'canceled' : 'success',
+      error,
+    });
+    const names = ['.env', 'a.log', 'b.log', 'c.log', 'd.log', 'node_modules/'];
+    (db.publish as any).findMany = vi.fn(async () => [
+      {
+        id: 'p1',
+        files: [
+          row('page.md', 'added', null),
+          row('node_modules/a/README.md', 'deleted', null),
+          ...names.map((name) => row(name, 'added', 'Skipped by default')),
+        ],
+      },
+    ]);
+    const [entry] = await createCallerAs(db, 'editor-2').site.getPublishHistory(
+      { id: 'site-1' },
+    );
+    expect(entry!.note).toBe(
+      'Skipped 6 by default: node_modules/ (removed from your site), .env, a.log, b.log, c.log and 1 more.',
+    );
+    expect(entry!.files.map((f) => f.path)).toEqual([
+      'page.md',
+      'node_modules/a/README.md',
+    ]);
+    expect(entry!.counts).toMatchObject({ added: 1, deleted: 1, canceled: 0 });
   });
 
   it.each(['VIEWER', 'COMMENTER'])(
@@ -2742,6 +2887,42 @@ describe('site router: publish vs admin', () => {
       /\/site-1\/assets\/logo-[0-9a-f]{8}\.webp$/,
     );
     expect(second.publicUrl).not.toBe(first.publicUrl);
+  });
+
+  it('getPublishHistory lists failed files first', async () => {
+    const db = createMockDb({ site: sharedSite() });
+    const file = (path: string, status: string) => ({
+      id: path,
+      path,
+      changeType: 'updated',
+      status,
+      error: null,
+    });
+    (db.publish as any).findMany = vi.fn(async () => [
+      {
+        id: 'p1',
+        startedAt: new Date(),
+        completedAt: new Date(),
+        source: 'cli',
+        legacy: false,
+        user: null,
+        files: [
+          file('a.md', 'success'),
+          file('b.md', 'error'),
+          file('c.md', 'canceled'),
+          file('d.md', 'expired'),
+        ],
+      },
+    ]);
+    const [row] = await createCallerAs(db, 'admin-1').site.getPublishHistory({
+      id: 'site-1',
+    });
+    expect(row?.files.map((f) => f.path)).toEqual([
+      'b.md',
+      'd.md',
+      'a.md',
+      'c.md',
+    ]);
   });
 
   it('getPublishHistory exposes the publisher username', async () => {
@@ -3340,5 +3521,119 @@ describe('site.disconnectGitHub keeps comments working', () => {
   it('pins giscus.repo even when the DB config has no comments settings', async () => {
     const config = await disconnect(null);
     expect(config.giscus).toEqual({ repo: 'user/repo' });
+  });
+});
+
+describe('changing the root directory', () => {
+  const sync = vi.mocked(triggerGitHubSyncWorkflow);
+  const change = (over: Record<string, unknown> = {}, value = '/docs/') => {
+    const update = vi.fn().mockResolvedValue({});
+    const site = {
+      id: 'site-1',
+      userId: 'user-1',
+      members: [],
+      ghRepository: 'acme/handbook',
+      ghBranch: 'main',
+      rootDir: 'old',
+      installationRepository: {
+        repositoryFullName: 'acme/handbook',
+        installation: { id: 'inst', installationId: BigInt(77) },
+      },
+      ...over,
+    };
+    const result = createAuthenticatedCaller({
+      site: { findUnique: vi.fn().mockResolvedValue(site), update },
+    } as any)
+      .site.update({ id: 'site-1', key: SiteUpdateKey.rootDir, value })
+      .then(
+        () => null,
+        (error: Error) => error,
+      );
+    return { update, result };
+  };
+
+  beforeEach(() => {
+    sync.mockReset();
+    vi.mocked(deleteProject).mockClear();
+    vi.mocked(isSyncRunning).mockReset().mockResolvedValue(false);
+    vi.mocked(checkRepoSource)
+      .mockReset()
+      .mockResolvedValue({ ok: true, branch: 'main', isPrivate: false });
+  });
+
+  it.each([
+    ['is not in the repository', 'root_dir_not_found', /no folder "dcos"/],
+    ['cannot be checked', 'github_unavailable', /nothing was changed/],
+  ] as const)('is refused when the folder %s', async (_, code, message) => {
+    vi.mocked(checkRepoSource).mockResolvedValue({
+      ok: false,
+      code,
+      message: 'acme/handbook has no folder "dcos"',
+    });
+    const { update, result } = change({}, 'dcos');
+    expect((await result)?.message).toMatch(message);
+    expect(checkRepoSource).toHaveBeenCalledWith(
+      { fullName: 'acme/handbook', installationDbId: 'inst' },
+      'main',
+      'dcos',
+    );
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each(['../secret', 'a/docs'])('refuses the path %s', async (value) => {
+    const { update, result } = change({}, value);
+    expect((await result)?.message).toMatch(/path inside the repository/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('waits for a running sync', async () => {
+    vi.mocked(isSyncRunning).mockResolvedValue(true);
+    const { update, result } = change();
+    expect((await result)?.message).toMatch(/still syncing/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('syncs the new folder and saves it, without emptying the site', async () => {
+    vi.mocked(checkRepoSource).mockResolvedValue({
+      ok: true,
+      branch: 'trunk', // renamed on GitHub
+      isPrivate: false,
+    });
+    const { update, result } = change();
+    await result; // what it returns is not at issue here
+    expect(sync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rootDir: 'docs',
+        ghBranch: 'trunk',
+        githubInstallationId: '77',
+      }),
+    );
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'site-1' },
+      data: { rootDir: 'docs', ghBranch: 'trunk' },
+    });
+    expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['lost its GitHub link', { installationRepository: null }],
+    ['never had one', { installationRepository: null, ghRepository: null }],
+  ])('is refused when the site %s', async (_, over) => {
+    const { update, result } = change(over);
+    expect((await result)?.message).toMatch(/isn't connected to GitHub/);
+    expect(sync).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when the sync cannot start', async () => {
+    sync.mockRejectedValue(new Error('503'));
+    const { update, result } = change();
+    expect(await result).not.toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
   });
 });
