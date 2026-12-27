@@ -12,7 +12,11 @@ import {
   installStateCookieName,
   verifyInstallState,
 } from '@/lib/github-install-state';
-import { syncInstallationRepositories } from '@/lib/installation-repositories';
+import {
+  listInstallationRepositories,
+  type RepositoryList,
+  syncInstallationRepositories,
+} from '@/lib/installation-repositories';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
 import PostHogClient from '@/lib/server-posthog';
 import { authOptions } from '@/server/auth';
@@ -39,13 +43,6 @@ interface GitHubInstallation {
   repository_selection: 'all' | 'selected';
   suspended_at: string | null;
   suspended_by: string | null;
-}
-
-interface GitHubRepository {
-  id: number;
-  name: string;
-  full_name: string;
-  private: boolean;
 }
 
 /**
@@ -168,11 +165,11 @@ async function linkInstallation({
   //    string is attacker-controlled and the app JWT can read *any*
   //    installation of our app, so nothing here proves the user's access.
   const installation = await fetchInstallation(installationId);
-  let repositoriesPromise: Promise<GitHubRepository[]> | undefined;
+  let repositoriesPromise: Promise<RepositoryList> | undefined;
   const loadRepositories = () => {
     repositoriesPromise ??= getInstallationTokenByGitHubId(
       String(installation.id),
-    ).then(fetchInstallationRepositories);
+    ).then(listInstallationRepositories);
     return repositoriesPromise;
   };
 
@@ -204,7 +201,7 @@ async function linkInstallation({
     });
     return callbackErrorRedirect('unverified_installation');
   }
-  const repositories = await loadRepositories();
+  const list = await loadRepositories();
 
   // 5. Link. Upsert (not find-then-create): the `installation.created`
   //    webhook races this callback on fresh installs and upserts the same
@@ -250,12 +247,12 @@ async function linkInstallation({
     await posthog.shutdown();
   }
 
-  await syncInstallationRepositories(prisma, dbInstallation.id, repositories);
+  await syncInstallationRepositories(prisma, dbInstallation.id, list);
 
   log('GET /api/github-app/callback', SeverityNumber.INFO, {
     installation_id: installationId,
     setup_action: setupAction || 'unknown',
-    repositories_count: repositories.length,
+    repositories_count: list.repositories.length,
     verified_by: verifiedBy,
   });
 
@@ -299,31 +296,6 @@ async function fetchInstallation(
 /** GitHub caps per_page at 100; stop after this many pages. */
 const MAX_PAGES = 50;
 
-/** Every repository in the installation (installation token). */
-async function fetchInstallationRepositories(
-  installationToken: string,
-): Promise<GitHubRepository[]> {
-  const repos: GitHubRepository[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const res = await fetch(
-      `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
-      {
-        headers: {
-          ...githubHeaders,
-          Authorization: `Bearer ${installationToken}`,
-        },
-      },
-    );
-    if (!res.ok) {
-      throw new Error(`Failed to fetch repositories: ${res.statusText}`);
-    }
-    const body = (await res.json()) as { repositories: GitHubRepository[] };
-    repos.push(...body.repositories);
-    if (body.repositories.length < 100) return repos;
-  }
-  throw new Error(`Installation has more than ${MAX_PAGES * 100} repositories`);
-}
-
 type VerifiedBy = 'personal_account' | 'existing_link' | 'user_token';
 
 /**
@@ -354,7 +326,7 @@ async function verifyInstallationAccess({
   alreadyLinked,
 }: {
   installation: GitHubInstallation;
-  loadRepositories: () => Promise<GitHubRepository[]>;
+  loadRepositories: () => Promise<RepositoryList>;
   userId: string;
   code: string | undefined;
   alreadyLinked: boolean;
@@ -382,9 +354,10 @@ async function verifyInstallationAccess({
       return null;
     }
     const readable = await listUserRepositoryIds(userToken, installation.id);
-    const repositories = await loadRepositories();
+    const { repositories, complete } = await loadRepositories();
     if (
       readable &&
+      complete &&
       repositories.filter((r) => r.private).every((r) => readable.has(r.id))
     ) {
       return 'user_token';

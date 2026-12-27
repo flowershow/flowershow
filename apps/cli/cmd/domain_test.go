@@ -124,7 +124,7 @@ func TestDomain_ServerErrorKeepsCodeAndLink(t *testing.T) {
 	}
 
 	text, _ := captureOutput(t, func() error { return runCLI(t, "domain", "set", "a.com") })
-	if !strings.Contains(text, "https://cloud.test/upgrade") {
+	if !strings.Contains(text, "https://cloud.test/upgrade") || !strings.Contains(text, "fl upgrade --name notes") {
 		t.Errorf("the link should be printed:\n%s", text)
 	}
 }

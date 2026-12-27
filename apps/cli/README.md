@@ -189,7 +189,7 @@ fl --anon ./my-notes
 4. Site is created via the Flowershow API
 5. Presigned URLs are obtained for secure file uploads
 6. Files are uploaded directly to Cloudflare R2 storage
-7. CLI waits for the files to be processed. If any file fails to process (e.g. invalid YAML frontmatter), it lists each file with its error and exits non-zero, even though the rest of the site is published. The same if a file isn't confirmed in time (see [Files not confirmed as published](#files-not-confirmed-as-published))
+7. CLI waits for the files to be processed. If any file fails to process (e.g. invalid YAML frontmatter), it lists each file with its error and exits non-zero, even though the rest of the site is published. The same if a file isn't confirmed in time or another publish overtook it (see [Files not confirmed as published](#files-not-confirmed-as-published))
 8. Site URL is displayed
 9. For folder mode, the site name and site ID are saved to `.flowershow` in the folder for future runs (the ID keeps the link working after the site is renamed; for a shared site the name is `owner/name`)
 
@@ -305,6 +305,20 @@ With `--json` the output is one object:
 
 Behind a proxy such as Cloudflare, `dnsConfigured` stays `false` even when the domain works. Open the domain once in a browser and the status becomes `active`.
 
+#### `fl upgrade`
+
+Get a payment link for a paid plan. It never charges anyone: a person opens the link, sees the price on Stripe's page and confirms there.
+
+```bash
+fl upgrade --name my-notes                    # Premium for one site, paid monthly
+fl upgrade --name my-notes --interval year    # paid yearly
+fl upgrade --plan unlimited                   # every site in your account (or --plan ultra)
+```
+
+Run the same command again after paying: once the payment has gone through, it says there is nothing to pay. Until then it returns the same link, which works for about an hour. Asking for another plan or interval closes the earlier link. Only a site's owner can upgrade it. A folder literally named `upgrade` must be published as `fl ./upgrade`.
+
+With `--json` the output is one object: `ok`, `alreadyPremium`, `checkoutUrl` (`null` when already covered), `plan`, `interval`, `siteId`, `amount` and `currency` (list price per interval, before tax; Stripe may show it in your own currency), `expiresAt` for the link, and `endsAt` when a plan that is on has been cancelled. On failure (exit code 1) it has `ok: false`, `error` and `code`: `subscription_exists` (with `billingUrl`: a plan to change or a payment to fix there), `payment_received` (paid, and being switched on), `checkout_busy` (try again in a few seconds), `payment_unavailable`, `forbidden`, `not_authenticated`, `site_not_found`, `site_name_required` or `usage`.
+
 #### `fl delete <project-name>`
 
 Delete a site and all its files.
@@ -318,7 +332,7 @@ Prompts for confirmation before deleting unless `--yes` is provided. Sites with 
 
 ### Annotations
 
-With annotations on, anyone with the link can select text on a page and leave a note (see https://flowershow.app/docs/reference/annotations).
+With annotations on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate (see https://flowershow.app/docs/reference/annotations).
 
 ```bash
 fl --annotations ./my-draft                           # publish and turn annotations on for the site
@@ -334,7 +348,7 @@ fl annotations delete <id> [<id>...]
 fl annotations delete --all --yes                     # --yes is required without a terminal
 ```
 
-`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON — anyone with this link can annotate` while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
+`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON` and who can annotate while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
 
 ## File Filtering
 
@@ -435,9 +449,15 @@ The site name defaults to the folder or file name. If you already have a site wi
 - Check the site name with `fl list`
 - Specify the correct site name with `--name`
 
+### "Nothing was published. Fix the file and run the command again"
+
+The folder's `config.json` has a mistake (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths). `fl` stops before it sends anything, because without the file's rules it would publish files they exclude. Fix the file and run the command again; pages it excludes that are on the site are then removed. `config.json` counts only when you publish one folder: `fl <folder>`, not single files or several paths.
+
 ### Files not confirmed as published
 
 Files are processed after they are uploaded, and one that fails is retried for about 2.5 minutes. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. They are uploaded and may still appear: check your site in a few minutes, and publish again if a page is missing. Stopping `fl` while it waits doesn't stop the publish.
+
+`fl` reports the publish it started, even if another one of the same site starts meanwhile (another `fl`, the Obsidian plugin, a chat or the dashboard). Files that the other publish replaced before yours were processed are listed as overtaken, and `fl` exits non-zero: check your site before you publish again, so that you don't put an older version back. In CI, run one publish per site at a time.
 
 ## Architecture
 

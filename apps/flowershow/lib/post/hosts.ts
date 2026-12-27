@@ -1,4 +1,4 @@
-import { unstable_cache } from 'next/cache';
+import { siteCache } from '@/lib/site-cache';
 import { isListedRow, slotDate } from '@/lib/listing/items';
 import { fetchFolderRows, type ListingDb } from '@/lib/listing/query';
 import prisma from '@/server/db';
@@ -18,15 +18,14 @@ export async function loadPostHosts(
 ): Promise<Record<string, Meta>> {
   if (paths.length === 0) return {};
   const sorted = [...new Set(paths)].sort();
-  const rows = await unstable_cache(
-    async (sid: string, pathsJson: string) =>
+  const rows = await siteCache(
+    async () =>
       (await db.blob.findMany({
-        where: { siteId: sid, path: { in: JSON.parse(pathsJson) as string[] } },
+        where: { siteId, path: { in: sorted } },
         select: { path: true, metadata: true },
       })) as Array<{ path: string; metadata: Meta }>,
-    ['post-host-metadata'],
-    { revalidate: 60, tags: [siteId] },
-  )(siteId, JSON.stringify(sorted));
+    { siteId, name: 'post-host-metadata', deps: [sorted] },
+  );
   return Object.fromEntries(rows.map((r) => [r.path, r.metadata ?? null]));
 }
 
@@ -42,23 +41,22 @@ export async function loadDatedShares(
 ): Promise<Record<string, number>> {
   const shares = await Promise.all(
     dirs.map(({ dir, dateKey }) =>
-      unstable_cache(
-        async (sid: string, folder: string, key: string) => {
+      siteCache(
+        async () => {
           const rows = await fetchFolderRows(db, {
-            siteId: sid,
-            folder,
+            siteId,
+            folder: dir,
             withTags: false,
           });
-          const listed = rows.filter((r) => isListedRow(r, folder));
+          const listed = rows.filter((r) => isListedRow(r, dir));
           if (listed.length === 0) return 0;
           const dated = listed.filter(
-            (r) => slotDate(r, key || null) !== null,
+            (r) => slotDate(r, dateKey) !== null,
           ).length;
           return dated / listed.length;
         },
-        ['post-dated-share'],
-        { revalidate: 60, tags: [siteId] },
-      )(siteId, dir, dateKey ?? ''),
+        { siteId, name: 'post-dated-share', deps: [dir, dateKey] },
+      ),
     ),
   );
   return Object.fromEntries(dirs.map(({ dir }, i) => [dir, shares[i]!]));

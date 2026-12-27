@@ -288,11 +288,11 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
         throw new ApiError(res.status, 'upload_failed', 'Upload failed');
     },
 
-    async status(siteId, credential) {
+    async status(siteId, credential, publishId) {
       const res = await statusGET(
         internalRequest(
           'GET',
-          `/api/sites/id/${encodeURIComponent(siteId)}/status`,
+          `/api/sites/id/${encodeURIComponent(siteId)}/status?publishId=${encodeURIComponent(publishId)}`,
           credential,
         ),
         { params: Promise.resolve({ siteId }) },

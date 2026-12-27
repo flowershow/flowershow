@@ -601,6 +601,44 @@ describe('stripe webhook — checkout.session.completed guards', () => {
     );
   });
 
+  it('replaces a subscription that expired before it was paid', async () => {
+    vi.mocked(stripe.subscriptions.retrieve).mockResolvedValue({
+      id: 'sub_new',
+      status: 'active',
+      current_period_start: 1893369600,
+      current_period_end: 1893456000,
+      cancel_at_period_end: false,
+      items: {
+        data: [{ price: { id: 'price_1', recurring: { interval: 'month' } } }],
+      },
+    } as any);
+    vi.mocked(prisma.subscription.create).mockResolvedValue({} as any);
+    mockDbSubscription(makeDbSubscription(), { plan: 'FREE' });
+    vi.mocked(prisma.subscription.findUnique).mockResolvedValue({
+      id: 'old-row',
+      status: 'incomplete_expired',
+    } as any);
+    vi.mocked(prisma.site.findUnique).mockResolvedValue({
+      id: 'site-1',
+      userId: USER.id,
+      user: { ...USER },
+    } as any);
+    (prisma.subscription as any).delete = vi.fn();
+
+    const res = await fireEvent(
+      checkoutEvent({
+        subscription: 'sub_new',
+        metadata: { siteId: 'site-1', platform: 'flowershow' },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(prisma.subscription.delete).toHaveBeenCalledWith({
+      where: { id: 'old-row' },
+    });
+    expect(prisma.subscription.create).toHaveBeenCalled();
+  });
+
   it('does not call retrieve(null) when our session has no subscription id', async () => {
     const res = await fireEvent(
       checkoutEvent({

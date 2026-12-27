@@ -321,6 +321,8 @@ To add more extraction logic, edit `parseMarkdown` in [src/queue-consumer.js](sr
 
 A file with `publish: false` in its frontmatter is deleted from R2, which fires a `DeleteObject` event that removes the `Blob` and Typesense document. The `PublishFile` row is flipped to `success` since the file was intentionally suppressed.
 
+When the frontmatter isn't valid YAML, the page is published without it, but `publish` and `draft` are still read, each entry parsed on its own (`readFlags`). In a block without a closing `---`, only the `key:` lines right under the opening `---` count.
+
 ## Known Limitations and Gotchas
 
 - **GitHub sync size**: A step output is capped at 1 MiB, so the sync plan (the batches of files to upsert and delete) is stored in R2 under `{siteId}/_github-sync/raw/{publishId}/` and deleted when the sync completes. Each batch of 20 files is one step, and an instance runs at most 10,000 steps by default, which is roughly 200k changed files. In practice the GitHub rate limit (next bullet) sets the time: about 5,000 changed files per hour, so 200k files would take about 40 hours. GitHub's tree listing stops at 100,000 entries or 7 MB: when it comes back truncated, the sync fails before it deletes anything. Files stream from GitHub into R2; files over 100 MB are marked as errors without being downloaded.

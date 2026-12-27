@@ -347,6 +347,14 @@ function createMockDb({
           (f) => !w.publishId || f.publishId === w.publishId,
         );
       }),
+      count: vi.fn(
+        async (args: any) =>
+          publishFiles.filter(
+            (f) =>
+              f.publishId === args.where.publishId &&
+              args.where.status.in.includes(f.status),
+          ).length,
+      ),
     },
     link: {
       findMany: vi.fn(async (args: any) => {
@@ -1102,6 +1110,37 @@ describe('site.getLatestPublishState', () => {
     expect(result.isUnpublished).toBe(false);
     expect(result.lastPublishedAt).toEqual(completedAt);
     expect(result.hasLiveContent).toBe(true);
+    expect(result.failedFiles).toBe(0);
+  });
+
+  it('counts the files that failed in the latest publish only', async () => {
+    const db = createMockDb({
+      publishes: [
+        {
+          id: 'pub-1',
+          startedAt: new Date('2026-05-01T10:00:00Z'),
+          completedAt: new Date('2026-05-01T10:01:00Z'),
+        },
+        {
+          id: 'pub-2',
+          startedAt: new Date('2026-05-02T10:00:00Z'),
+          completedAt: new Date('2026-05-02T10:01:00Z'),
+        },
+      ],
+      publishFiles: [
+        { publishId: 'pub-1', path: 'old.md', status: 'error' },
+        { publishId: 'pub-2', path: 'a.md', status: 'error' },
+        { publishId: 'pub-2', path: 'b.md', status: 'expired' },
+        { publishId: 'pub-2', path: 'c.md', status: 'canceled' },
+        { publishId: 'pub-2', path: 'd.md', status: 'success' },
+      ],
+    });
+
+    const result = await createAuthenticatedCaller(
+      db,
+    ).site.getLatestPublishState({ id: 'site-1' });
+
+    expect(result.failedFiles).toBe(2);
   });
 });
 
@@ -2848,6 +2887,42 @@ describe('site router: publish vs admin', () => {
       /\/site-1\/assets\/logo-[0-9a-f]{8}\.webp$/,
     );
     expect(second.publicUrl).not.toBe(first.publicUrl);
+  });
+
+  it('getPublishHistory lists failed files first', async () => {
+    const db = createMockDb({ site: sharedSite() });
+    const file = (path: string, status: string) => ({
+      id: path,
+      path,
+      changeType: 'updated',
+      status,
+      error: null,
+    });
+    (db.publish as any).findMany = vi.fn(async () => [
+      {
+        id: 'p1',
+        startedAt: new Date(),
+        completedAt: new Date(),
+        source: 'cli',
+        legacy: false,
+        user: null,
+        files: [
+          file('a.md', 'success'),
+          file('b.md', 'error'),
+          file('c.md', 'canceled'),
+          file('d.md', 'expired'),
+        ],
+      },
+    ]);
+    const [row] = await createCallerAs(db, 'admin-1').site.getPublishHistory({
+      id: 'site-1',
+    });
+    expect(row?.files.map((f) => f.path)).toEqual([
+      'b.md',
+      'd.md',
+      'a.md',
+      'c.md',
+    ]);
   });
 
   it('getPublishHistory exposes the publisher username', async () => {

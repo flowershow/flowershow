@@ -1,16 +1,18 @@
 # CHANGELOG
 
-## Unreleased
-
-- `fl` says which files it skipped because of its default list (`.env`, `node_modules/`, `build/` and so on). To publish one, name it in `contentInclude` in `config.json`: `["/", "/build"]`.
-
 ## 2.13.0
 
 - New `fl create --from-github owner/repo`: create a site that syncs from a GitHub repository, with `--branch`, `--root-dir` and `--name`. If the Flowershow GitHub App can't read the repository yet, the error gives the link a person has to open; then run the command again. Running it for an existing site starts a new sync.
 - New `fl domain set <domain>`, `fl domain status` and `fl domain remove`: manage a site's custom domain without the dashboard. `set` and `status` print the exact DNS records to add and whether the domain is working yet. The site must be on Premium, and only its owner can change the domain.
+- New `fl upgrade`: get a payment link for Premium (one site) or, with `--plan unlimited` or `--plan ultra`, for your whole account. It never charges: you confirm the payment on Stripe's page.
 - All of these take `--json`: one object on stdout with `ok`, and on failure `error` (the message), `code` (a stable code such as `premium_required` or `domain_in_use`) and any link a person has to open, such as `upgradeUrl` or `installUrl`.
 - `fl` no longer exits 0 while files are still being processed. `fl` waits as long as files keep finishing, says so after 30 seconds, and gives up when none has finished for 4 minutes. It then lists the files that aren't confirmed and exits non-zero. A normal publish still finishes within seconds. Scripts with their own time limit: allow for the longer wait.
 - `fl` lists files the server couldn't delete and exits non-zero, instead of saying "Already in sync".
+- A `config.json` that can't be used (invalid JSON, not plain UTF-8, or `contentInclude` / `contentExclude` that isn't a list of paths) stops the publish with a message and changes nothing on the site. Before, `fl` ignored it and published every file, including those it excludes. A folder without a `config.json` publishes as before.
+- `fl settings` shows a site that only invited people can open as private. Before, it said `public`.
+- `fl` and `fl settings` say who can annotate on a private site: people with the password, or invited commenters and above. Before, they said "anyone with this link" for every site.
+- `fl` reports the result of its own publish. Before, if another publish of the same site started while `fl` waited, it reported that one, so it could say everything was fine although one of your files had failed. Files that another publish overtook are listed, and `fl` exits non-zero.
+- `fl` says which files it skipped because of its default list (`.env`, `node_modules/`, `build/` and so on). To publish one, name it in `contentInclude` in `config.json`: `["/", "/build"]`.
 
 ## 2.12.0
 

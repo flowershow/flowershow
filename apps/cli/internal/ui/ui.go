@@ -166,18 +166,20 @@ func DashboardURL(siteID string) string {
 }
 
 // SyncResult holds the outcome of WaitForSync. Pending files weren't confirmed
-// before it gave up. NotDeleted files should be gone but are still on the site.
+// before it gave up. Overtaken files were canceled by another publish or a
+// deletion. NotDeleted files should be gone but are still on the site.
 // Unknown means the status couldn't be read.
 type SyncResult struct {
 	Errors     []api.BlobStatus
 	Pending    []api.BlobStatus
+	Overtaken  []api.BlobStatus
 	NotDeleted []string
 	Unknown    bool
 }
 
 // OK reports whether every file is known to be processed without an error.
 func (r SyncResult) OK() bool {
-	return len(r.Errors) == 0 && len(r.Pending) == 0 && len(r.NotDeleted) == 0 && !r.Unknown
+	return len(r.Errors) == 0 && len(r.Pending) == 0 && len(r.Overtaken) == 0 && len(r.NotDeleted) == 0 && !r.Unknown
 }
 
 // WaitTimes are the timings of WaitForSync.
@@ -199,10 +201,10 @@ var ProcessingWait = WaitTimes{
 	GiveUp:   4 * time.Minute,
 }
 
-// WaitForSync waits until the site's files are processed, showing an inline
+// WaitForSync waits until the files of a publish are processed, showing an inline
 // status line, and lists the files that failed. It keeps waiting as long as
 // files keep finishing. notDeleted are the files the server couldn't delete.
-func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
+func WaitForSync(siteID, publishID, siteURL string, notDeleted []string) SyncResult {
 	start := time.Now()
 	lastProgress := start
 	initialPending, lastPending := -1, -1
@@ -211,7 +213,7 @@ func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
 	result := SyncResult{Unknown: true, NotDeleted: notDeleted}
 
 	for {
-		status, err := api.GetSiteStatus(siteID)
+		status, err := api.GetSiteStatus(siteID, publishID)
 		var refused *api.HTTPError
 		if errors.As(err, &refused) && refused.StatusCode >= 400 && refused.StatusCode < 500 && refused.StatusCode != 408 && refused.StatusCode != 429 {
 			result.Unknown = true // asking again won't help
@@ -235,6 +237,8 @@ func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
 						continue
 					}
 					result.Errors = append(result.Errors, b)
+				case "canceled":
+					result.Overtaken = append(result.Overtaken, b)
 				}
 			}
 			pending := len(result.Pending)
@@ -251,7 +255,7 @@ func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
 				if initialPending > 0 {
 					fmt.Fprintln(os.Stderr)
 				}
-				if len(status.Blobs) > 0 && len(result.Errors) == 0 && len(notDeleted) == 0 {
+				if len(status.Blobs) > 0 && len(result.Errors) == 0 && len(result.Overtaken) == 0 && len(notDeleted) == 0 {
 					fmt.Printf("\n%s All files processed successfully\n", green("✓"))
 				}
 				break
@@ -289,6 +293,12 @@ func WaitForSync(siteID, siteURL string, notDeleted []string) SyncResult {
 	if len(result.Pending) > 0 {
 		fmt.Printf("\n%s %d file(s) still processing:\n", yellow("⚠️"), len(result.Pending))
 		for _, b := range result.Pending {
+			fmt.Printf("  %s %s\n", yellow("-"), b.Path)
+		}
+	}
+	if len(result.Overtaken) > 0 {
+		fmt.Printf("\n%s %d file(s) overtaken by another publish or a deletion:\n", yellow("⚠️"), len(result.Overtaken))
+		for _, b := range result.Overtaken {
 			fmt.Printf("  %s %s\n", yellow("-"), b.Path)
 		}
 	}

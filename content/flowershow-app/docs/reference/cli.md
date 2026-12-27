@@ -243,7 +243,7 @@ Older `fl` versions show the same explanation but have no flag to publish anyway
 
 ## Exit codes
 
-Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors, files that fail to process or aren't confirmed as published), so you can rely on it in scripts, CI and AI agents.
+Every `fl` command exits with status `0` on success and a non-zero status on failure (not authenticated, path not found, site not found, refused overwrite, API or upload errors, files that fail to process or aren't confirmed as published), so you can rely on it in scripts, CI and AI agents. Run one publish per site at a time: if another one overtakes yours, `fl` lists the files it can't confirm and exits non-zero (`fl` 2.13.0 or later).
 
 ### `fl sync` (deprecated)
 
@@ -310,9 +310,20 @@ fl domain remove --name <site-name>
 
 Add the records at your DNS provider, then run `fl domain status` until it says `active`. See [Custom domain](/docs/reference/custom-domain#from-the-command-line-or-api) for `--json` output and the API.
 
+### Upgrade
+
+Get a payment link for a paid plan (requires `fl` 2.13.0 or later):
+
+```bash
+fl upgrade --name <site-name>    # Premium for one site
+fl upgrade --plan unlimited      # every site in your account
+```
+
+`fl` never charges you. Open the link, check the price on Stripe's page and confirm there, then run the command again to see that the plan is on. Add `--interval year` to pay yearly and `--json` for scripts and agents. The API is `POST https://cloud.flowershow.app/api/billing/checkout` with `{"plan": "premium", "interval": "month", "siteId": "…"}`.
+
 ## Annotations
 
-With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note.
+With [[annotations|Annotations]] on, anyone with the link can select text on a page and leave a note. On a password-protected site they need the password too, and on an invited-people-only site only commenters and above can annotate.
 
 ```bash
 fl --annotations ./my-draft         # publish and turn annotations on for the site
@@ -326,7 +337,7 @@ fl annotations delete <id> [<id>...]
 fl annotations delete --all --yes   # --yes is required without a terminal
 ```
 
-`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON — anyone with this link can annotate` while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
+`--site` works as an alias for `--name`. `fl` and `fl settings` print `Annotations: ON` and who can annotate while they're on, and how many open annotations are waiting. A folder literally named `annotations` must be published as `fl ./annotations`.
 
 ## Troubleshooting
 
