@@ -116,17 +116,29 @@ func compilePatterns(lines []string) *ignoreList {
 	return il
 }
 
+// ignores reports whether relPath, or a folder it is in, is ignored. As in git, a
+// negated line brings back only what it names, not ignored files inside it.
 func (il *ignoreList) ignores(relPath string, isDir bool) bool {
-	matched := false
-	for _, p := range il.patterns {
-		if p.dirOnly && !isDir {
-			continue
-		}
-		if matchPattern(p, relPath) {
-			matched = !p.negate
+	parts := strings.Split(normalizePath(relPath), "/")
+	for i := range parts {
+		if ignored, _ := il.verdict(parts[:i+1], i < len(parts)-1 || isDir); ignored {
+			return true
 		}
 	}
-	return matched
+	return false
+}
+
+// verdict is what the last line that names this very file or folder says.
+// negated is false when that line is only a wildcard (`!*/`): it names nothing.
+func (il *ignoreList) verdict(parts []string, isDir bool) (ignored, negated bool) {
+	for _, p := range il.patterns {
+		if (p.dirOnly && !isDir) || !matchPattern(p, parts) {
+			continue
+		}
+		ignored = !p.negate
+		negated = p.negate && strings.Trim(p.parts[len(p.parts)-1], "*") != ""
+	}
+	return ignored, negated
 }
 
 // Folders on the default list that GitHub sync publishes.
@@ -160,8 +172,11 @@ func (il *ignoreList) skips(relPath string, isDir bool) bool {
 	name, broughtBack := "", false
 	for i, part := range parts {
 		p, folder := strings.Join(parts[:i+1], "/"), i < len(parts)-1 || isDir
-		// The second check lets a line such as !build/ in .gitignore win.
-		if !defaults.ignores(part, folder) || !il.ignores(p, folder) {
+		if !defaults.ignores(part, folder) {
+			continue
+		}
+		// A line such as !build/ in .gitignore wins.
+		if _, negated := own.verdict(parts[:i+1], folder); negated {
 			continue
 		}
 		if i < named {
@@ -201,38 +216,18 @@ func skippedNote(skipped []string) string {
 	return fmt.Sprintf("Skipped %d by default: %s%s. How to publish them: https://flowershow.app/docs/reference/content-filtering#skipped-files", len(skipped), strings.Join(names, ", "), more)
 }
 
-func matchPattern(p pattern, relPath string) bool {
-	// Normalize to forward slashes
-	relPath = strings.ReplaceAll(relPath, string(os.PathSeparator), "/")
-	parts := strings.Split(relPath, "/")
-
-	// Single-segment pattern: match against any path component or basename
-	if len(p.parts) == 1 {
-		seg := p.parts[0]
-		// Check against every path component
-		for _, part := range parts {
-			if globMatch(seg, part) {
-				return true
-			}
-		}
+// matchPattern reports whether p matches the end of the path.
+func matchPattern(p pattern, parts []string) bool {
+	start := len(parts) - len(p.parts)
+	if start < 0 {
 		return false
 	}
-
-	// Multi-segment pattern: try to match from any starting position
-	patLen := len(p.parts)
-	for start := 0; start <= len(parts)-patLen; start++ {
-		match := true
-		for i, seg := range p.parts {
-			if !globMatch(seg, parts[start+i]) {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
+	for i, seg := range p.parts {
+		if !globMatch(seg, parts[start+i]) {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // globMatch matches a single path segment against a glob pattern.

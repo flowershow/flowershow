@@ -111,7 +111,7 @@ For example, to publish a script your pages load from `node_modules`:
 
 Think twice before you publish a `.env` file: it often holds passwords and keys, and anyone can read what is on a public site.
 
-`fl` also follows your `.gitignore`: it leaves out what is listed there, even if `contentInclude` names it, and a line such as `!build/` brings a folder back. GitHub sync only looks at `contentInclude`. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
+`fl` also follows your `.gitignore`: it leaves out what is listed there, even if `contentInclude` names it, and a line such as `!build/` brings a folder back, but not skipped files inside it. GitHub sync only looks at `contentInclude`. `fl` 2.12.0 and older don't read `contentInclude` for these files, so [update it](/docs/reference/cli).
 
 ## Page-level control
 

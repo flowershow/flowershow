@@ -309,3 +309,38 @@ func TestListedFilesInsideANamedFolderStayOut(t *testing.T) {
 		t.Fatalf("named file: got %v want %v", got, want)
 	}
 }
+
+// A negated line brings back what it names, not listed files inside it.
+func TestGitignoreNegations(t *testing.T) {
+	const include = `{"contentInclude": ["/", "/.claude/skills"]}`
+	for _, tc := range []struct {
+		gitignore, config string
+		want              []string
+	}{
+		{".env\n*.log\n.claude/*\n!.claude/skills\n", include, []string{".claude/skills/a.md"}},
+		{".claude/*\n!.claude/skills/\n", include, []string{".claude/skills/a.md"}},
+		{"!.claude/skills\n", include, []string{".claude/skills/a.md"}},
+		{"!.claude/skills/\n", include, []string{".claude/skills/a.md"}},
+		{"!.claude\n", "{}", []string{".claude/b.md", ".claude/skills/a.md"}},
+		{"!.claude/\n", "{}", []string{".claude/b.md", ".claude/skills/a.md"}},
+		{"!build\n", "{}", []string{"build/a.md"}},
+		{"!build/\n", "{}", []string{"build/a.md"}},
+		{"!build\n!build/.env\n", "{}", []string{"build/.env", "build/a.md"}},
+		{"build/a.md\n!build\n", "{}", nil},
+		{"*.md\n!index.md\n", "{}", nil},
+		{"*\n!*/\n!*.md\n!config.json\n", "{}", nil},
+		{"!.env\n", include, []string{".claude/skills/.env", ".claude/skills/a.md"}},
+	} {
+		dir := t.TempDir()
+		for _, p := range []string{"index.md", "build/a.md", "build/.env", "build/node_modules/k.md", ".claude/b.md", ".claude/.cursor/c.md", ".claude/skills/a.md", ".claude/skills/.env", ".claude/skills/run.log", ".claude/skills/node_modules/k.md"} {
+			write(t, filepath.Join(dir, p), "x")
+		}
+		write(t, filepath.Join(dir, ".gitignore"), tc.gitignore)
+		write(t, filepath.Join(dir, "config.json"), tc.config)
+		want := append(tc.want, "config.json", "index.md")
+		sort.Strings(want)
+		if got := discovered(t, dir); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: got %v want %v", tc.gitignore, got, want)
+		}
+	}
+}
