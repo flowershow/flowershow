@@ -91,7 +91,7 @@ GitHub sync and `fl` leave out files that are rarely meant for a site:
 
 Uploading files in the dashboard doesn't skip any of these, so leave them out yourself.
 
-This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository. If that would take the last pages off your site, GitHub sync stops and changes nothing: name the folder in `contentInclude` to publish it, or in `contentExclude` to remove it. `fl` stops when a folder has nothing left but files such as `config.json` or `LICENSE`.
+This applies in every folder. The **History** page of your site and the output of `fl` say what was skipped, except for system files such as `.DS_Store` and `.gitignore`. If one of these files is already on your site, the next sync removes it from the site, not from your repository. If your site's only pages are in the folders of AI coding tools, GitHub sync and `fl` stop and change nothing: name the folder in `contentInclude` to publish it, or in `contentExclude` to remove it.
 
 ### Publish a skipped file
 

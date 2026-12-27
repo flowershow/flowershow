@@ -134,7 +134,7 @@ func runSync(inputPath, siteName string, dryRun, verbose bool) error {
 		sp.Fail("Validation failed")
 		return fail(err.Error())
 	}
-	if err := files.CheckFolder(discovered); err != nil {
+	if err := files.CheckFolder(absPath, discovered); err != nil {
 		sp.Fail("Validation failed")
 		return fail(err.Error())
 	}

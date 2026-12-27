@@ -511,17 +511,46 @@ func GetProjectName(files []FileInfo) (string, error) {
 	return files[0].ProjectName, nil
 }
 
-// CheckFolder refuses a folder that has nothing to show: only settings files, or
-// files such as LICENSE. A folder publish removes what isn't sent, so it would
-// empty the site.
-func CheckFolder(files []FileInfo) error {
-	for _, f := range files {
-		name := filepath.Base(f.Path)
-		if f.Path != "config.json" && f.Path != "custom.css" && strings.Contains(strings.TrimLeft(name, "."), ".") {
+// CheckFolder stops a publish of the folder dir that would leave a site without
+// pages because the only ones are in files of AI coding tools. fl 2.12.0 and
+// older published those; a folder publish removes what isn't sent. The rest of
+// the default list was never published, so it doesn't count.
+func CheckFolder(dir string, discovered []FileInfo) error {
+	for _, f := range discovered {
+		switch f.Path {
+		case "404.md", "404.mdx", "_footer.html", "_navbar.html":
+			continue
+		}
+		if hasContentFile([]string{f.Path}) {
 			return nil
 		}
 	}
-	return fmt.Errorf("this folder has no pages or other content to publish, only files such as config.json or LICENSE. Publishing it would empty the site, so nothing was changed")
+	older := compilePatterns(defaultIgnorePatterns[:slices.Index(defaultIgnorePatterns, ".agent/")])
+	ig := loadIgnore(dir)
+	own := &ignoreList{patterns: ig.patterns[len(defaultIgnorePatterns):]}
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		if older.ignores(rel, entry.IsDir()) || own.ignores(rel, entry.IsDir()) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.IsDir() && hasContentFile([]string{rel}) {
+			ig.skips(rel, false)
+		}
+		return nil
+	})
+	if err != nil || len(ig.skipped) == 0 {
+		return err
+	}
+	return fmt.Errorf("the only pages here are skipped by default (%s), so nothing was changed. To publish them, name them in contentInclude in config.json. To leave them out, name them in contentExclude. See https://flowershow.app/docs/reference/content-filtering#publish-a-skipped-file", strings.Join(ig.skipped, ", "))
 }
 
 // ValidateFiles checks that files were discovered and warns if no page-producing file is found.

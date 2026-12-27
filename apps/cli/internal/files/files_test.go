@@ -210,21 +210,34 @@ func TestDefaultListCanBeBroughtBack(t *testing.T) {
 }
 
 func TestCheckFolder(t *testing.T) {
+	const page = ".claude/skills/a.md"
 	for _, tc := range []struct {
-		paths []string
-		ok    bool
+		name  string
+		files map[string]string
+		stops bool
 	}{
-		{[]string{"config.json", "custom.css", "LICENSE", ".nojekyll"}, false},
-		{[]string{"config.json", "index.md"}, true},
-		{[]string{"logo.png"}, true},
-		{[]string{"data/config.json"}, true},
+		{"only agent pages", map[string]string{page: "x", "config.json": "{}", "package.json": "{}", "LICENSE.txt": "x", "404.md": "x", "_footer.html": "x"}, true},
+		{"a page left", map[string]string{page: "x", "index.md": "x"}, false},
+		{"the page left is excluded", map[string]string{page: "x", "index.md": "x", "config.json": `{"contentExclude": ["/index.md"]}`}, true},
+		{"agent folder without pages", map[string]string{".claude/settings.json": "{}", "logo.png": "x"}, false},
+		{"nothing skipped", map[string]string{"config.json": "{}", "install": "x"}, false},
+		{"pages fl never published", map[string]string{"node_modules/a/README.md": "x", "node_modules/a/.claude/b.md": "x", "logo.png": "x"}, false},
+		{"agent folder excluded", map[string]string{page: "x", "logo.png": "x", "config.json": `{"contentExclude": ["/.claude"]}`}, false},
+		{"agent folder in .gitignore", map[string]string{page: "x", "logo.png": "x", ".gitignore": ".claude/\n"}, false},
+		{"agent folder included", map[string]string{page: "x", "config.json": `{"contentInclude": ["/.claude/skills"]}`}, false},
 	} {
-		var infos []FileInfo
-		for _, p := range tc.paths {
-			infos = append(infos, FileInfo{Path: p})
+		dir := t.TempDir()
+		for p, content := range tc.files {
+			write(t, filepath.Join(dir, p), content)
 		}
-		if err := CheckFolder(infos); (err == nil) != tc.ok {
-			t.Errorf("%v: got %v", tc.paths, err)
+		infos, err := DiscoverFiles([]string{dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ig := loadIgnore(dir)
+		infos = FilterVisible(infos, ig.includes, ig.excludes)
+		if err := CheckFolder(dir, infos); (err != nil) != tc.stops {
+			t.Errorf("%s: got %v", tc.name, err)
 		}
 	}
 }

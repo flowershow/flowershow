@@ -264,7 +264,7 @@ func runPublish(inputPaths []string, nameFlag string, skipConfirm, overwrite, an
 		return fail(err.Error())
 	}
 	if isFolderMode {
-		if err := files.CheckFolder(discovered); err != nil {
+		if err := files.CheckFolder(folderPath, discovered); err != nil {
 			sp.Fail("Validation failed")
 			return fail(err.Error())
 		}
