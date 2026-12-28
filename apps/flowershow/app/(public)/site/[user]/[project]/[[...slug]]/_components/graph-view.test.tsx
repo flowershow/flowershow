@@ -15,12 +15,18 @@ vi.mock('next/dynamic', () => ({
     return function MockForceGraph2D(props: {
       width?: number;
       height?: number;
+      graphData?: { nodes: { id: string; fx?: number; fy?: number }[] };
     }) {
       return (
         <div
           data-testid="force-graph"
           data-width={String(props.width)}
           data-height={String(props.height)}
+          data-pinned={JSON.stringify(
+            props.graphData?.nodes
+              .filter((n) => n.fx !== undefined)
+              .map((n) => [n.id, n.fx, n.fy]),
+          )}
         />
       );
     };
@@ -138,6 +144,42 @@ describe('GraphInline and GraphMiniPanel', () => {
     expect(graphs).toHaveLength(2);
     expect(graphs[1]?.getAttribute('data-width')).toBe('351');
     expect(graphs[1]?.getAttribute('data-height')).toBe('669');
+  });
+
+  it.each([
+    {
+      name: 'pins a lone neighbour away from the current page',
+      nodeIds: ['blob-1', 'blob-2'],
+      pinned: [
+        ['blob-1', 0, 0],
+        ['blob-2', 0, -20],
+      ],
+    },
+    {
+      name: 'leaves several neighbours to the force layout',
+      nodeIds: ['blob-1', 'blob-2', 'blob-3'],
+      pinned: [['blob-1', 0, 0]],
+    },
+    {
+      name: 'pins nothing when the current page is not in the graph',
+      nodeIds: ['blob-2', 'blob-3'],
+      pinned: [],
+    },
+  ])('$name', ({ nodeIds, pinned }) => {
+    useQueryMock.mockReturnValue({
+      data: {
+        nodes: nodeIds.map((id) => ({ id, appPath: `/${id}`, title: id })),
+        links: [],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    render(<GraphMiniPanel siteId="site-1" currentBlobId="blob-1" />);
+
+    expect(
+      JSON.parse(screen.getByTestId('force-graph').dataset.pinned ?? ''),
+    ).toEqual(pinned);
   });
 
   it.each([
