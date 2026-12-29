@@ -33,10 +33,15 @@ export function planLine(
   if (premium === 0) {
     return {
       text: 'Free plan · thanks for using Flowershow',
-      cta: {
-        label: 'Upgrade for your own domain',
-        href: 'https://flowershow.app/pricing',
-      },
+      // From about 4 sites Unlimited costs less than Premium on each (see the
+      // pricing page). The billing page does the sum with the live prices.
+      cta:
+        total >= 4
+          ? {
+              label: `Put all ${total} sites on Premium`,
+              href: `${BILLING}?plan=unlimited`,
+            }
+          : { label: 'Upgrade for your own domain', href: BILLING },
     };
   }
   return {

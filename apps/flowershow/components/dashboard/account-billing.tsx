@@ -1,31 +1,30 @@
 'use client';
 
-import { Radio, RadioGroup } from '@headlessui/react';
 import type { inferRouterOutputs } from '@trpc/server';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
-import {
-  formatAmount,
-  formatVisits,
-  perMonthDisplay,
-} from '@/lib/price-display';
+import { comparePlans } from '@/lib/plan-choice';
+import { formatAmount, formatVisits } from '@/lib/price-display';
 import type { AppRouter } from '@/server/api/root';
 import { api } from '@/trpc/react';
 import { LoadingButton } from './loading-button';
+import {
+  IntervalToggle,
+  PlanCard,
+  PREMIUM_BLURB,
+  SupportNote,
+  unlimitedScope,
+} from './plan-card';
 
 export type AccountPlanData =
   inferRouterOutputs<AppRouter>['stripe']['getAccountPlan'];
 
 type Plan = 'UNLIMITED' | 'ULTRA';
 type Interval = 'month' | 'year';
-
-// Yearly first and the default.
-const frequencies = [
-  { value: 'year', label: 'Yearly' },
-  { value: 'month', label: 'Monthly' },
-] as const;
 
 const formatDate = (date: Date | string) =>
   new Date(date).toLocaleDateString('en-US', {
@@ -54,10 +53,13 @@ const ACTIVATING_MAX_POLLS = 15;
 
 export default function AccountBilling({ data }: { data: AccountPlanData }) {
   const router = useRouter();
-  const [frequency, setFrequency] = useState<(typeof frequencies)[number]>(
-    frequencies[0],
+  const [interval, setInterval] = useState<Interval>('year');
+  const [buying, setBuying] = useState<Plan | 'PREMIUM' | null>(null);
+  const [openingPortal, setOpeningPortal] = useState(false);
+  // With several sites, the person says which: never guess what they pay for.
+  const [siteId, setSiteId] = useState(
+    data.premium.sites.length === 1 ? (data.premium.sites[0]?.id ?? '') : '',
   );
-  const [loading, setLoading] = useState(false);
   const searchParams = useSearchParams();
   // Read once: the param is dropped from the URL below, so a reload, Back or a
   // bookmark later never shows a stale activating state.
@@ -85,15 +87,19 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     return () => clearTimeout(timer);
   }, [stillActivating, polls, router]);
 
+  const reset = () => {
+    setBuying(null);
+    setOpeningPortal(false);
+  };
   const onRedirect = ({ url }: { url: string | null }) => {
     if (url) {
       window.location.href = url;
     } else {
-      setLoading(false);
+      reset();
     }
   };
   const onError = (error: { message: string }) => {
-    setLoading(false);
+    reset();
     toast.error(error.message);
   };
 
@@ -105,10 +111,43 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     onSuccess: onRedirect,
     onError,
   });
-  const choose = (plan: Plan) => {
-    setLoading(true);
-    checkout.mutate({ plan, interval: frequency.value as Interval });
+  const siteCheckout = api.stripe.createCheckoutSession.useMutation({
+    onSuccess: onRedirect,
+    onError,
+  });
+  const clicked = (plan: Plan | 'PREMIUM', props = {}) => {
+    setBuying(plan);
+    posthog.capture('upgrade_cta_clicked', {
+      plan,
+      interval,
+      source: 'account_billing',
+      site_count: data.siteCount,
+      ...props,
+    });
   };
+  const choose = (plan: Plan) => {
+    clicked(plan);
+    checkout.mutate({ plan, interval });
+  };
+  const choosePremium = () => {
+    clicked('PREMIUM', { siteId });
+    siteCheckout.mutate({ siteId, priceId: data.premium.priceIds[interval] });
+  };
+
+  // Nothing to sell it for once every site has Premium.
+  const sellPremium = data.siteCount === 0 || data.premium.sites.length > 0;
+  const { highlight: better, reason } = comparePlans({
+    siteCount: data.siteCount,
+    interval,
+    premium: data.premium.prices[interval],
+    unlimited: data.prices.UNLIMITED[interval],
+  });
+  // The plan picked on the pricing page comes back as ?plan=.
+  const wanted = searchParams?.get('plan')?.toUpperCase();
+  const picked = (['PREMIUM', 'UNLIMITED', 'ULTRA'] as const).find(
+    (p) => p === wanted && (p !== 'PREMIUM' || sellPremium),
+  );
+  const highlight = picked ?? (sellPremium ? better : 'UNLIMITED');
 
   const plan = data.plan as Plan | null;
   const creditLine = data.creditBalanceCents > 0 && (
@@ -148,62 +187,86 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
                   : 'Payment received. Your plan is taking longer than usual to activate. Refresh this page in a minute, or email support@flowershow.app if it still has not appeared.'}
               </p>
             )}
-            <fieldset aria-label="Payment frequency" className="inline-block">
-              <RadioGroup
-                value={frequency}
-                onChange={setFrequency}
-                className="grid grid-cols-2 gap-x-1 rounded-md p-1 text-center text-xs/5 font-semibold ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
-              >
-                {frequencies.map((option) => (
-                  <Radio
-                    key={option.value}
-                    value={option}
-                    className="cursor-pointer rounded-md px-2.5 py-1 text-stone-500 data-[checked]:bg-black data-[checked]:text-white dark:text-zinc-400"
-                  >
-                    {option.label}
-                  </Radio>
-                ))}
-              </RadioGroup>
-            </fieldset>
+            <IntervalToggle value={interval} onChange={setInterval} />
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              {(['UNLIMITED', 'ULTRA'] as const).map((p) => {
-                const price = data.prices[p][frequency.value];
-                const display =
-                  price && perMonthDisplay(price, frequency.value);
-                return (
-                  <div
-                    key={p}
-                    className="flex flex-col space-y-3 rounded-md p-4 ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
-                  >
-                    <p className="font-medium">{PLAN_NAME[p]}</p>
+            <div className="grid gap-4 lg:grid-cols-3">
+              {sellPremium && (
+                <PlanCard
+                  name="Premium"
+                  scope="One site"
+                  price={data.premium.prices[interval]}
+                  interval={interval}
+                  blurb={PREMIUM_BLURB}
+                  highlighted={highlight === 'PREMIUM'}
+                >
+                  {data.siteCount === 0 ? (
                     <p className="text-sm text-stone-600 dark:text-zinc-300">
-                      {PLAN_BLURB[p](formatVisits(data.visitAllowance[p]))}
+                      Premium is for a site.{' '}
+                      <Link href="/" className="font-medium underline">
+                        Make your first site
+                      </Link>
+                      , then upgrade it from its settings.
                     </p>
-                    {display && (
-                      <div>
-                        <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-                          {display.perMonth}
+                  ) : (
+                    <>
+                      {data.premium.sites.length > 1 ? (
+                        <label className="text-sm text-stone-600 dark:text-zinc-300">
+                          For which site?
+                          <select
+                            value={siteId}
+                            onChange={(e) => setSiteId(e.target.value)}
+                            className="mt-1 block w-full rounded-md border border-stone-300 py-2 pl-3 pr-8 text-sm text-stone-900 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                          >
+                            <option value="">Choose a site</option>
+                            {data.premium.sites.map((site) => (
+                              <option key={site.id} value={site.id}>
+                                {site.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <p className="text-sm text-stone-600 [overflow-wrap:anywhere] dark:text-zinc-300">
+                          For {data.premium.sites[0]?.name}
                         </p>
-                        {display.billed && (
-                          <p className="text-sm text-stone-500 dark:text-zinc-400">
-                            {display.billed}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    <LoadingButton
-                      onClick={() => choose(p)}
-                      loading={loading}
-                      disabled={activating}
-                      variant="filled"
-                    >
-                      {`Choose ${PLAN_NAME[p]}`}
-                    </LoadingButton>
-                  </div>
-                );
-              })}
+                      )}
+                      <LoadingButton
+                        onClick={choosePremium}
+                        loading={buying === 'PREMIUM'}
+                        disabled={activating || buying !== null || !siteId}
+                        variant={
+                          highlight === 'PREMIUM' ? 'filled' : 'outlined'
+                        }
+                      >
+                        Choose Premium
+                      </LoadingButton>
+                    </>
+                  )}
+                </PlanCard>
+              )}
+              {(['UNLIMITED', 'ULTRA'] as const).map((p) => (
+                <PlanCard
+                  key={p}
+                  name={PLAN_NAME[p]}
+                  scope={unlimitedScope(data.siteCount)}
+                  price={data.prices[p][interval]}
+                  interval={interval}
+                  blurb={PLAN_BLURB[p](formatVisits(data.visitAllowance[p]))}
+                  reason={p === 'UNLIMITED' ? reason : null}
+                  highlighted={highlight === p}
+                >
+                  <LoadingButton
+                    onClick={() => choose(p)}
+                    loading={buying === p}
+                    disabled={activating || buying !== null}
+                    variant={highlight === p ? 'filled' : 'outlined'}
+                  >
+                    {`Choose ${PLAN_NAME[p]}`}
+                  </LoadingButton>
+                </PlanCard>
+              ))}
             </div>
+            <SupportNote />
           </>
         ) : (
           <>
@@ -234,10 +297,10 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
           </p>
           <LoadingButton
             onClick={() => {
-              setLoading(true);
+              setOpeningPortal(true);
               portal.mutate();
             }}
-            loading={loading}
+            loading={openingPortal}
             variant="outlined"
           >
             Manage billing

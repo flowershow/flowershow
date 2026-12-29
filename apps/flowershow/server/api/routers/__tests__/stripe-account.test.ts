@@ -373,11 +373,14 @@ function makeAccountDb(
     siteCount?: number;
     stripeCustomerId?: string | null;
     grant?: string;
+    freeSites?: unknown[];
   } = {},
 ) {
   const db: any = {
+    subscription: { count: vi.fn().mockResolvedValue(1) },
     site: {
       count: vi.fn().mockResolvedValue(opts.siteCount ?? 0),
+      findMany: vi.fn().mockResolvedValue(opts.freeSites ?? []),
     },
     accountSubscription: {
       findUnique: vi
@@ -533,6 +536,35 @@ describe('stripe.getAccountPlan', () => {
     });
   });
 
+  it("lists the Free sites Premium can be bought for, only the caller's own", async () => {
+    const db = makeAccountDb({
+      account: null,
+      freeSites: [
+        { id: 's1', projectName: 'one', subscription: null },
+        {
+          id: 's2',
+          projectName: 'two',
+          subscription: { status: 'canceled' },
+        },
+        {
+          id: 's3',
+          projectName: 'three',
+          subscription: { status: 'past_due' },
+        },
+      ],
+    });
+    const result = await createCaller(db).stripe.getAccountPlan();
+    expect(result.premium.sites).toEqual([
+      { id: 's1', name: 'one' },
+      { id: 's2', name: 'two' },
+    ]);
+    expect(db.site.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'user-1', isTemporary: false, plan: 'FREE' },
+      }),
+    );
+  });
+
   it('marks the plan live for an active subscription', async () => {
     const db = makeAccountDb();
     const result = await createCaller(db).stripe.getAccountPlan();
@@ -609,6 +641,23 @@ describe('stripe.getAccountPlan', () => {
   });
 });
 
+describe('stripe.getBundleInfo', () => {
+  it('adds the site count and the Unlimited prices', async () => {
+    vi.mocked(accountPlansEnabled).mockReturnValue(true);
+    vi.mocked(stripe.prices.retrieve).mockResolvedValue({
+      unit_amount: 700,
+      currency: 'usd',
+    } as any);
+    const db = makeAccountDb({ siteCount: 5 });
+    const result = await createCaller(db).stripe.getBundleInfo();
+    expect(result.siteCount).toBe(5);
+    expect(result.unlimitedPrices.year).toMatchObject({ currency: 'USD' });
+    expect(db.site.count).toHaveBeenCalledWith({
+      where: { userId: 'user-1', isTemporary: false },
+    });
+  });
+});
+
 describe('stripe.getAccountBillingPortal', () => {
   it('is NOT_FOUND without a Stripe customer', async () => {
     const db = makeAccountDb({ stripeCustomerId: null });
@@ -645,7 +694,7 @@ describe('stripe.getBundleInfo', () => {
       unit_amount: 3600,
       currency: 'usd',
     } as any);
-    const result = await createCaller(makeDb()).stripe.getBundleInfo();
+    const result = await createCaller(makeAccountDb()).stripe.getBundleInfo();
     expect(result.priceIds).toEqual({
       month: 'price_now_month',
       year: 'price_now_year',

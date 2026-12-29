@@ -1349,6 +1349,7 @@ export default async function SiteSettingsPage(props: {
               </div>
               <Billing
                 siteId={site.id}
+                siteName={site.projectName}
                 subscription={subscription}
                 plans={PLANS}
                 bundleInfo={bundleInfo ?? undefined}

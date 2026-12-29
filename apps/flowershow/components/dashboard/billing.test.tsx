@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLANS } from '@/lib/stripe-plans';
 import Billing from './billing';
@@ -13,11 +19,15 @@ vi.mock('posthog-js', () => ({
 }));
 
 const checkoutMutate = vi.fn();
+const accountCheckoutMutate = vi.fn();
 vi.mock('@/trpc/react', () => ({
   api: {
     stripe: {
       createCheckoutSession: {
         useMutation: () => ({ mutate: checkoutMutate }),
+      },
+      createAccountCheckoutSession: {
+        useMutation: () => ({ mutate: accountCheckoutMutate }),
       },
       getBillingPortal: { useMutation: () => ({ mutate: vi.fn() }) },
     },
@@ -34,10 +44,16 @@ const bundleInfo = {
   priceIds: { month: 'price_code_month', year: 'price_code_year' },
   tiers: [{ id: 'tier_a', minExistingSites: 1, percentOff: 10 }],
   nextSiteDiscountPercent: 10,
+  siteCount: 1,
+  unlimitedPrices: {
+    month: { amount: 222, currency: 'USD' },
+    year: { amount: 288, currency: 'USD' },
+  },
 };
 
 const base = {
   siteId: 'site-1',
+  siteName: 'notes',
   subscription: null,
   plans: PLANS,
   bundleInfo,
@@ -51,6 +67,7 @@ afterEach(() => {
   cleanup();
   capture.mockClear();
   checkoutMutate.mockClear();
+  accountCheckoutMutate.mockClear();
 });
 
 describe('Billing (site settings)', () => {
@@ -108,52 +125,129 @@ describe('Billing (site settings)', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('with the flag on shows the yearly price per month by default', () => {
-    render(<Billing {...base} accountPlansEnabled />);
-    expect(
+  describe('a Free site with account plans on', () => {
+    const card = (name: string) => within(screen.getByRole('region', { name }));
+    const highlighted = () =>
       screen
-        .getByRole('radio', { name: 'Yearly' })
-        .getAttribute('aria-checked'),
-    ).toBe('true');
-    expect(screen.getByText('$8/mo')).toBeTruthy();
-    expect(screen.getByText('billed $96 yearly')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
-    expect(screen.getByText('$111/mo')).toBeTruthy();
-    expect(screen.queryByText(/yearly$/)).toBeNull();
-  });
+        .getAllByRole('region')
+        .filter((el) => el.dataset.highlighted === 'true')
+        .map((el) => el.getAttribute('aria-label'));
+    const withSites = (siteCount: number) => ({
+      ...base,
+      accountPlansEnabled: true,
+      bundleInfo: { ...bundleInfo, siteCount },
+    });
 
-  it('with the flag on checks out with the price id from the server', () => {
-    render(<Billing {...base} accountPlansEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Premium' }));
-    expect(checkoutMutate).toHaveBeenCalledWith({
-      siteId: 'site-1',
-      priceId: 'price_code_year',
+    it('shows both plans with their own prices, yearly first', () => {
+      render(<Billing {...withSites(1)} />);
+      expect(card('Premium').getByText('This site, notes')).toBeTruthy();
+      expect(card('Premium').getByText('$8/mo')).toBeTruthy();
+      expect(card('Premium').getByText('billed $96 yearly')).toBeTruthy();
+      expect(card('Unlimited').getByText('$24/mo')).toBeTruthy();
+      expect(card('Unlimited').getByText('Every site you make')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
+      expect(card('Premium').getByText('$111/mo')).toBeTruthy();
+      expect(card('Unlimited').getByText('$222/mo')).toBeTruthy();
+      expect(screen.queryByText(/yearly$/)).toBeNull();
+      expect(screen.queryByText('Save more with every site')).toBeNull();
+      expect(capture).not.toHaveBeenCalled();
+    });
+
+    it('highlights the better deal for the number of sites', () => {
+      const { rerender } = render(<Billing {...withSites(2)} />);
+      expect(highlighted()).toEqual(['Premium']);
+
+      rerender(<Billing {...withSites(3)} />);
+      expect(highlighted()).toEqual(['Unlimited']);
+      expect(screen.getByText(/Same price as Premium on all 3/)).toBeTruthy();
+
+      rerender(<Billing {...withSites(5)} />);
+      expect(highlighted()).toEqual(['Unlimited']);
+      expect(
+        screen.getByText('All 5 on Premium one by one would be $40 a month.'),
+      ).toBeTruthy();
+    });
+
+    it('buys Premium for this site with the price id from the server', () => {
+      render(<Billing {...withSites(5)} />);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Get Premium for this site' }),
+      );
+      expect(checkoutMutate).toHaveBeenCalledWith({
+        siteId: 'site-1',
+        priceId: 'price_code_year',
+      });
+      expect(accountCheckoutMutate).not.toHaveBeenCalled();
+      expect(capture).toHaveBeenCalledWith(
+        'upgrade_cta_clicked',
+        expect.objectContaining({
+          plan: 'PREMIUM',
+          source: 'billing_settings',
+        }),
+      );
+    });
+
+    it('buys Unlimited for the account at the chosen interval, once', () => {
+      render(<Billing {...withSites(5)} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
+      const button = screen.getByRole('button', {
+        name: 'Get Unlimited for all 5 sites',
+      });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(accountCheckoutMutate).toHaveBeenCalledTimes(1);
+      expect(accountCheckoutMutate).toHaveBeenCalledWith({
+        plan: 'UNLIMITED',
+        interval: 'month',
+      });
+      expect(checkoutMutate).not.toHaveBeenCalled();
+    });
+
+    it('does not sell Unlimited to an account that has a plan', () => {
+      render(<Billing {...withSites(5)} accountPlan="ULTRA" />);
+      expect(screen.queryByRole('region', { name: 'Unlimited' })).toBeNull();
+      expect(highlighted()).toEqual(['Premium']);
+    });
+
+    it('still sells both when the live prices are missing', () => {
+      render(<Billing {...base} accountPlansEnabled bundleInfo={undefined} />);
+      expect(highlighted()).toEqual(['Premium']);
+      expect(
+        screen.getByRole('button', { name: 'Get Unlimited' }),
+      ).toBeTruthy();
     });
   });
 
-  it('FREE site with the flag on keeps per-site upgrade, points to Unlimited, no ladder', () => {
-    render(<Billing {...base} accountPlansEnabled />);
-    expect(
-      screen.getByRole('button', { name: 'Upgrade to Premium' }),
-    ).toBeTruthy();
-    expect(
-      screen
-        .getByRole('link', { name: /Unlimited puts all your sites on Premium/ })
-        .getAttribute('href'),
-    ).toBe('/settings/billing');
-    expect(screen.queryByText(/Pro covers/)).toBeNull();
-    expect(screen.queryByText('Save more with every site')).toBeNull();
-    expect(screen.queryByText(/bundle discount/i)).toBeNull();
-    expect(capture).not.toHaveBeenCalledWith(
-      'bundle_ladder_shown',
-      expect.anything(),
-    );
-  });
+  it.each([
+    [1, 5, /Put them all on Premium with Unlimited, \$24\/mo billed yearly/],
+    [2, 2, /Unlimited covers every site, \$24\/mo billed yearly/],
+  ])(
+    'offers a Premium subscriber (%i of %i sites) Unlimited',
+    (activeSiteCount, siteCount, name) => {
+      render(
+        <Billing
+          {...base}
+          accountPlansEnabled
+          sitePlan="PREMIUM"
+          planSource="SITE"
+          bundleInfo={{ ...bundleInfo, activeSiteCount, siteCount }}
+          subscription={{ status: 'active', interval: 'year' }}
+        />,
+      );
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(
+        '/settings/billing?plan=unlimited',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Manage Subscription' }),
+      ).toBeTruthy();
+    },
+  );
 
   it('with the flag off renders the ladder and captures bundle_ladder_shown as today', () => {
     render(<Billing {...base} />);
     expect(screen.getByText('Save more with every site')).toBeTruthy();
-    expect(screen.queryByText(/Have several sites/)).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
     expect(screen.getByText('$111')).toBeTruthy();
     expect(capture).toHaveBeenCalledWith('bundle_ladder_shown', {
       siteId: 'site-1',

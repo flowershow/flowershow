@@ -5,13 +5,23 @@ const free = { plan: 'FREE' as const };
 const premium = { plan: 'PREMIUM' as const };
 
 describe('planLine', () => {
-  it('thanks a Free user and points to pricing', () => {
+  it('thanks a Free user and points to billing', () => {
     expect(planLine(null, [free, free])).toEqual({
       text: 'Free plan · thanks for using Flowershow',
       cta: {
         label: 'Upgrade for your own domain',
-        href: 'https://flowershow.app/pricing',
+        href: '/settings/billing',
       },
+    });
+  });
+
+  it('suggests Unlimited to a Free user with 4 or more sites', () => {
+    expect(planLine(null, [free, free, free]).cta?.label).toBe(
+      'Upgrade for your own domain',
+    );
+    expect(planLine(null, [free, free, free, free]).cta).toEqual({
+      label: 'Put all 4 sites on Premium',
+      href: '/settings/billing?plan=unlimited',
     });
   });
 

@@ -1,12 +1,12 @@
 'use client';
 
-import { toast } from 'sonner';
 import { Radio, RadioGroup } from '@headlessui/react';
 import type { AccountPlan, PlanSource, Plan as SitePlan } from '@prisma/client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 import { isManualSite } from '@/lib/account-plans';
 import { perMonthDisplay } from '@/lib/price-display';
@@ -14,14 +14,12 @@ import type { Plan, PlanType } from '@/lib/stripe-plans';
 import { applyDiscount } from '@/lib/stripe-plans';
 import { api } from '@/trpc/react';
 import { LoadingButton } from './loading-button';
+import SitePlanPicker from './site-plan-picker';
 
 const frequencies = [
   { value: 'month', label: 'Monthly', priceSuffix: '/month' },
   { value: 'year', label: 'Annually', priceSuffix: '/year' },
 ] as const;
-
-// With account plans on: yearly first and the default, prices shown per month.
-const planFrequencies = [frequencies[1], frequencies[0]] as const;
 
 interface LivePrice {
   amount: number;
@@ -40,10 +38,14 @@ interface BundleInfo {
   priceIds?: { month: string; year: string };
   tiers: BundleTier[];
   nextSiteDiscountPercent: number;
+  /** Sites the owner has, on any plan. */
+  siteCount?: number;
+  unlimitedPrices?: { month: LivePrice | null; year: LivePrice | null };
 }
 
 interface BillingProps {
   siteId: string;
+  siteName: string;
   subscription: any;
   plans: Record<PlanType, Plan>;
   bundleInfo?: BundleInfo;
@@ -61,6 +63,7 @@ const ordinal = (n: number) => {
 
 export default function Billing({
   siteId,
+  siteName,
   subscription,
   plans,
   bundleInfo,
@@ -71,12 +74,18 @@ export default function Billing({
 }: BillingProps) {
   const [loading, setLoading] = useState(false);
   const [frequency, setFrequency] = useState<(typeof frequencies)[number]>(
-    accountPlansEnabled ? frequencies[1] : frequencies[0],
+    frequencies[0],
   );
   const searchParams = useSearchParams();
 
   const activeSiteCount = bundleInfo?.activeSiteCount ?? 0;
   const nextSiteDiscountPercent = bundleInfo?.nextSiteDiscountPercent ?? 0;
+  // At least this one, if the count is missing.
+  const siteCount = Math.max(1, bundleInfo?.siteCount ?? 1);
+  const unlimitedPrices = bundleInfo?.unlimitedPrices ?? {
+    month: null,
+    year: null,
+  };
   const isEligibleForDiscount =
     !accountPlansEnabled &&
     (!subscription || subscription.status !== 'active') &&
@@ -105,11 +114,10 @@ export default function Billing({
   // Base price for the selected interval, read live from Stripe (via
   // bundleInfo) so amount changes in Stripe reflect here with no code change.
   // Falls back to the static PLANS amount if the live lookup is unavailable.
-  const getIntervalPrice = (plan: Plan): LivePrice | null => {
-    const interval = frequency.value as 'month' | 'year';
+  const premiumPrice = (interval: 'month' | 'year'): LivePrice | null => {
     const live = bundleInfo?.prices?.[interval];
     if (live) return live;
-    const fallback = plan.price?.[interval];
+    const fallback = plans.PREMIUM.price?.[interval];
     return fallback
       ? { amount: fallback.amount, currency: fallback.currency }
       : null;
@@ -232,60 +240,32 @@ export default function Billing({
           </span>
         )}
 
-        {(!subscription || subscription.status !== 'active') &&
-          accountPlansEnabled && (
-            <div className="space-y-4">
-              {(() => {
-                const price = getIntervalPrice(plans.PREMIUM);
-                if (!price) return null;
-                const display = perMonthDisplay(price, frequency.value);
-                return (
-                  <div>
-                    <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-                      {display.perMonth}
-                    </p>
-                    {display.billed && (
-                      <p className="text-stone-500 dark:text-zinc-400">
-                        {display.billed}
-                      </p>
-                    )}
-                  </div>
-                );
-              })()}
-              <fieldset aria-label="Payment frequency" className="inline-block">
-                <RadioGroup
-                  value={frequency}
-                  onChange={setFrequency}
-                  className="grid grid-cols-2 gap-x-1 rounded-md p-1 text-center text-xs/5 font-semibold ring-1 ring-inset ring-stone-200 dark:ring-zinc-700"
-                >
-                  {planFrequencies.map((option) => (
-                    <Radio
-                      key={option.value}
-                      value={option}
-                      className="cursor-pointer rounded-md px-2.5 py-1 text-stone-500 dark:text-zinc-400 data-[checked]:bg-black data-[checked]:text-white"
-                    >
-                      {option.value === 'year' ? 'Yearly' : 'Monthly'}
-                    </Radio>
-                  ))}
-                </RadioGroup>
-              </fieldset>
-              <p className="text-sm text-stone-600 dark:text-zinc-300">
-                <Link
-                  href="/settings/billing"
-                  className="underline hover:text-stone-900 dark:hover:text-zinc-100"
-                >
-                  Have several sites? Unlimited puts all your sites on Premium.
-                </Link>
-              </p>
-            </div>
-          )}
+        {accountPlansEnabled && subscription?.status !== 'active' && (
+          <SitePlanPicker
+            siteId={siteId}
+            siteName={siteName}
+            siteCount={siteCount}
+            activeSiteCount={activeSiteCount}
+            premium={{
+              month: premiumPrice('month'),
+              year: premiumPrice('year'),
+            }}
+            premiumPriceIds={
+              bundleInfo?.priceIds ?? {
+                month: plans.PREMIUM.price?.month?.stripePriceId,
+                year: plans.PREMIUM.price?.year?.stripePriceId,
+              }
+            }
+            unlimited={accountPlan ? undefined : unlimitedPrices}
+          />
+        )}
 
         {(!subscription || subscription.status !== 'active') &&
           !accountPlansEnabled && (
             <div className="space-y-4">
               <div>
                 {(() => {
-                  const price = getIntervalPrice(plans.PREMIUM);
+                  const price = premiumPrice(frequency.value);
                   if (!price) {
                     return (
                       <p className="mb-2 flex items-baseline gap-x-2 text-lg">
@@ -345,7 +325,7 @@ export default function Billing({
                 </p>
                 <ul className="space-y-1 text-stone-600 dark:text-zinc-300">
                   {(() => {
-                    const price = getIntervalPrice(plans.PREMIUM);
+                    const price = premiumPrice(frequency.value);
                     if (!price) return null;
                     const rows = [
                       { label: '1st site', percentOff: 0 },
@@ -486,40 +466,63 @@ export default function Billing({
             )}
           </div>
         )}
+
+        {accountPlansEnabled &&
+          !accountPlan &&
+          subscription?.status === 'active' && (
+            <p className="text-sm text-stone-600 dark:text-zinc-300">
+              {siteCount > activeSiteCount && siteCount > 1
+                ? `You have ${siteCount} sites. `
+                : 'Making another site? '}
+              <Link
+                href="/settings/billing?plan=unlimited"
+                className="underline hover:text-stone-900 dark:hover:text-zinc-100"
+              >
+                {siteCount > activeSiteCount && siteCount > 1
+                  ? 'Put them all on Premium with Unlimited'
+                  : 'Unlimited covers every site'}
+                {unlimitedPrices.year &&
+                  `, ${perMonthDisplay(unlimitedPrices.year, 'year').perMonth} billed yearly`}
+              </Link>
+              . We&apos;ll credit the Premium time you haven&apos;t used.
+            </p>
+          )}
       </div>
 
-      <div className="flex flex-col items-center justify-center space-y-4 rounded-b-lg border-t border-stone-200 bg-stone-50 px-5 py-3 dark:border-zinc-700 dark:bg-zinc-950 sm:flex-row sm:justify-between sm:space-x-4 sm:space-y-0 sm:px-10">
-        <p className="w-full text-sm text-stone-500 dark:text-zinc-400">
-          {subscription?.status === 'active' ? (
-            'Manage your subscription and payment method.'
-          ) : (
-            <>
-              Select billing interval and upgrade to Premium.{' '}
-              <a
-                href="https://flowershow.app/pricing"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-stone-700 dark:hover:text-zinc-200"
-              >
-                See pricing
-              </a>
-            </>
-          )}
-        </p>
-        <LoadingButton
-          onClick={
-            subscription?.status === 'active'
-              ? handleManageSubscription
-              : handleSubscribe
-          }
-          loading={loading}
-          variant={subscription?.status === 'active' ? 'outlined' : 'filled'}
-        >
-          {subscription?.status === 'active'
-            ? 'Manage Subscription'
-            : 'Upgrade to Premium'}
-        </LoadingButton>
-      </div>
+      {(!accountPlansEnabled || subscription?.status === 'active') && (
+        <div className="flex flex-col items-center justify-center space-y-4 rounded-b-lg border-t border-stone-200 bg-stone-50 px-5 py-3 dark:border-zinc-700 dark:bg-zinc-950 sm:flex-row sm:justify-between sm:space-x-4 sm:space-y-0 sm:px-10">
+          <p className="w-full text-sm text-stone-500 dark:text-zinc-400">
+            {subscription?.status === 'active' ? (
+              'Manage your subscription and payment method.'
+            ) : (
+              <>
+                Select billing interval and upgrade to Premium.{' '}
+                <a
+                  href="https://flowershow.app/pricing"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-stone-700 dark:hover:text-zinc-200"
+                >
+                  See pricing
+                </a>
+              </>
+            )}
+          </p>
+          <LoadingButton
+            onClick={
+              subscription?.status === 'active'
+                ? handleManageSubscription
+                : handleSubscribe
+            }
+            loading={loading}
+            variant={subscription?.status === 'active' ? 'outlined' : 'filled'}
+          >
+            {subscription?.status === 'active'
+              ? 'Manage Subscription'
+              : 'Upgrade to Premium'}
+          </LoadingButton>
+        </div>
+      )}
     </div>
   );
 }
