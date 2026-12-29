@@ -302,7 +302,7 @@ export async function POST(req: Request) {
           }
 
           // Folded into an account plan: the site stays Premium, so this is
-          // not a cancellation (no email, no cancel bonus, no domain removal).
+          // not a cancellation (no email, no domain removal).
           if (subscription.metadata?.reason === 'consolidated') {
             await prisma.subscription.update({
               where: { stripeSubscriptionId: subscription.id },
@@ -328,32 +328,11 @@ export async function POST(req: Request) {
             subscription.cancel_at_period_end === true &&
             dbSubscription.cancelAtPeriodEnd === false;
 
-          // Look up the user to check if they've already received the cancel bonus
           const user = await prisma.user.findUnique({
             where: { id: dbSubscription.site.userId },
           });
 
-          const bonusAlreadyGranted = user?.cancelBonusGrantedAt != null;
-          const grantBonus = justCancelled && !bonusAlreadyGranted;
-
-          // Compute period end to store:
-          // - Grant bonus (first cancellation ever for this user): extend by 3 months
-          // - Already cancelled on this sub: preserve our extended date
-          // - Otherwise: use Stripe's value
-          let periodEnd: Date;
-          if (grantBonus) {
-            periodEnd = new Date(subscription.current_period_end * 1000);
-            periodEnd.setMonth(periodEnd.getMonth() + 3);
-          } else if (
-            subscription.cancel_at_period_end === true &&
-            dbSubscription.cancelAtPeriodEnd === true
-          ) {
-            // Subsequent update events (e.g. cancellation reason submission) —
-            // keep the extended date we already stored
-            periodEnd = dbSubscription.currentPeriodEnd;
-          } else {
-            periodEnd = new Date(subscription.current_period_end * 1000);
-          }
+          const periodEnd = new Date(subscription.current_period_end * 1000);
 
           await prisma.subscription.update({
             where: {
@@ -372,13 +351,6 @@ export async function POST(req: Request) {
           });
 
           if (justCancelled) {
-            if (grantBonus) {
-              await prisma.user.update({
-                where: { id: dbSubscription.site.userId },
-                data: { cancelBonusGrantedAt: new Date() },
-              });
-            }
-
             const posthog = PostHogClient();
             posthog.capture({
               distinctId: dbSubscription.site.userId,
@@ -387,27 +359,22 @@ export async function POST(req: Request) {
                 siteId: dbSubscription.siteId,
                 interval: interval,
                 priceId: priceId,
-                bonusGranted: grantBonus,
               },
             });
             await posthog.shutdown();
 
             if (user?.email) {
-              const extendedEndDate = grantBonus
-                ? periodEnd.toLocaleDateString('en-US', {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })
-                : null;
-
               const downgradeUserName = user.name?.split(' ')[0] || 'there';
               await sendEmail({
                 to: user.email,
                 subject: 'Your Flowershow subscription has been cancelled',
                 react: PremiumDowngradeEmail({
                   userName: downgradeUserName,
-                  extendedEndDate,
+                  endDate: periodEnd.toLocaleDateString('en-US', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                  }),
                 }),
               });
             }
