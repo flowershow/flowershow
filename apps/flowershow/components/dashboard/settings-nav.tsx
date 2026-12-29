@@ -35,6 +35,13 @@ export default function SettingsNav({
   const navSections = useMemo(() => navSectionsFor(isOwner), [isOwner]);
   const [activeSection, setActiveSection] = useState('general');
 
+  // The sections arrive after the loading page, too late for the browser to
+  // jump to the one in the address (a link from another page to #billing).
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, []);
+
   useEffect(() => {
     const handleScroll = () => {
       const threshold = window.innerHeight * 0.25;

@@ -626,8 +626,8 @@ export default function HomePage() {
                     Save when you&apos;re ready
                   </h3>
                   <p className="mt-2 max-w-lg text-sm/6 text-gray-600 dark:text-zinc-300">
-                    Want to keep it? Create a free account to save your site,
-                    manage multiple sites, and add a custom domain.
+                    Want to keep it? Create a free account to save your site and
+                    manage multiple sites. Premium adds a custom domain.
                   </p>
                 </div>
               </div>

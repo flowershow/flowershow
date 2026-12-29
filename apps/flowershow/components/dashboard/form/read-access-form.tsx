@@ -1,7 +1,6 @@
 'use client';
 import clsx from 'clsx';
 import { ExternalLinkIcon } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
@@ -127,12 +126,12 @@ export default function ReadAccessForm({
             {upgradeHref && (
               <>
                 {' '}
-                <Link
+                <a
                   href={upgradeHref}
                   className="underline hover:text-stone-700 dark:hover:text-zinc-200"
                 >
                   See plans
-                </Link>
+                </a>
               </>
             )}
           </p>

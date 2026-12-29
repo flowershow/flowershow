@@ -1,7 +1,6 @@
 'use client';
 
 import type { SiteMemberRole } from '@prisma/client';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -148,12 +147,12 @@ export default function MembersPanel({
             {upgradeHref && (
               <>
                 {' '}
-                <Link
+                <a
                   href={upgradeHref}
                   className="underline hover:text-stone-700 dark:hover:text-zinc-200"
                 >
                   See plans
-                </Link>
+                </a>
               </>
             )}
           </p>
