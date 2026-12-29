@@ -538,7 +538,13 @@ function summarise(
     replace: boolean;
   },
 ): string {
-  const parts = [`Published: ${target.liveUrl}`];
+  // Without an account the address is random, noindex and expires
+  // (lib/anonymous-site.ts): say so, so the model doesn't call it a public site.
+  const parts = [
+    mode.kind === 'anon'
+      ? `Published at a temporary unlisted link (a random address, not indexed by search engines): ${target.liveUrl}`
+      : `Published: ${target.liveUrl}`,
+  ];
   if (removed.replace && removed.deleted.length) {
     parts.push(
       `Replaced the site's content: removed ${removed.deleted.length} file(s).`,
@@ -581,7 +587,7 @@ function summarise(
   }
   if (target.claimUrl) {
     parts.push(
-      `Show the user this claim link, exactly as is, so they can keep the site (it expires in 7 days unless claimed): ${target.claimUrl}`,
+      `Show the user this claim link, exactly as is, so they can sign in and keep the site (it is deleted after 7 days unless claimed): ${target.claimUrl}`,
     );
   }
   if (mode.kind === 'anon') {

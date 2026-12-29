@@ -9,7 +9,7 @@ The connector URL is `https://flowershow.app/api/mcp`. You don't need an account
 
 | | What you get |
 |---|---|
-| **Without an account** | Each new site gets a random `…-anon.flowershow.me` address and a claim link. Open the claim link and sign in (or sign up) to keep the site; otherwise it expires after 7 days. |
+| **Without an account** | Each new site gets a temporary, unlisted link (a random `…-anon.flowershow.me` address that search engines don't index) and a claim link. Open the claim link and sign in (or sign up) to keep the site; otherwise it is deleted after 7 days. |
 | **Signed in** | You sign in to Flowershow once. Your AI publishes new sites to your account, lists your sites, and updates them in any conversation. |
 
 Your AI asks you to sign in the first time it needs your account: when you ask it to keep a site, or to find or change one of your sites.
