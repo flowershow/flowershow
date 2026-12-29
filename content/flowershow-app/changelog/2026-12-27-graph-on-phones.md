@@ -20,3 +20,7 @@ See [[knowledge-graph|Knowledge graph]] for details.
 - Web and email addresses in [[obsidian-bases|Bases]] tables, cards and lists are now clickable. A list of addresses gets one link each.
 
 Thanks to [viditjain25](https://github.com/viditjain25), who contributed both.
+
+**Fixes**
+
+- On a page with a single link, the graph no longer draws the two notes and their titles on top of each other.

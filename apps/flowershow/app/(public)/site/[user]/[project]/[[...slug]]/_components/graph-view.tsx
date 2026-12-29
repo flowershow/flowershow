@@ -70,6 +70,10 @@ function dimmedColor(
 const MINI_NODE_REL_SIZE = 1;
 const FULL_NODE_REL_SIZE = 1.5;
 
+// Graph units above the current page. Far enough to keep the labels apart,
+// close enough to fit the mini panel at its default zoom.
+const LONE_NEIGHBOUR_OFFSET_Y = -20;
+
 function asNode(n: unknown): GraphNode {
   return n as GraphNode;
 }
@@ -150,15 +154,23 @@ export default function GraphMiniPanel({ siteId, currentBlobId }: Props) {
     { enabled: modalOpen && modalMode === 'global' },
   );
 
-  const graphData = useMemo(
-    () => ({
-      nodes: ((data?.nodes ?? []) as GraphNode[]).map((n) =>
-        n.id === currentBlobId ? { ...n, fx: 0, fy: 0 } : n,
-      ),
+  const graphData = useMemo(() => {
+    const nodes = (data?.nodes ?? []) as GraphNode[];
+    // d3's centre force moves the nodes' average position to the origin. With
+    // the current page pinned there, a lone neighbour is pulled right on top of
+    // it, so that neighbour gets a fixed position too.
+    const hasLoneNeighbour =
+      nodes.length === 2 && nodes.some((n) => n.id === currentBlobId);
+    return {
+      nodes: nodes.map((n) => {
+        if (n.id === currentBlobId) return { ...n, fx: 0, fy: 0 };
+        if (hasLoneNeighbour)
+          return { ...n, fx: 0, fy: LONE_NEIGHBOUR_OFFSET_Y };
+        return n;
+      }),
       links: (data?.links ?? []) as GraphLink[],
-    }),
-    [data, currentBlobId],
-  );
+    };
+  }, [data, currentBlobId]);
 
   const globalGraphData = useMemo(
     () => ({
