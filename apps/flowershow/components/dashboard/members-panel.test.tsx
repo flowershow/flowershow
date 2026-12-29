@@ -204,3 +204,32 @@ describe('MembersPanel', () => {
     }
   });
 });
+
+describe('MembersPanel on a site without Premium', () => {
+  const panel = (props: { isPremium: boolean; upgradeHref?: string }) => (
+    <MembersPanel
+      role="owner"
+      owner={{ username: 'olga' }}
+      members={[]}
+      invites={[]}
+      defaultInviteRole="EDITOR"
+      hasPassword={false}
+      actions={actions}
+      {...props}
+    />
+  );
+  const link = () => screen.queryByRole('link', { name: 'See plans' });
+
+  it('links the note to Billing only when given somewhere to go', () => {
+    const upgradeHref = '/site/s1/settings#billing';
+    const { rerender } = render(panel({ isPremium: false, upgradeHref }));
+    expect(link()?.getAttribute('href')).toBe(upgradeHref);
+
+    rerender(panel({ isPremium: false }));
+    expect(screen.getByText(/Inviting people needs Premium/)).toBeTruthy();
+    expect(link()).toBeNull();
+
+    rerender(panel({ isPremium: true, upgradeHref }));
+    expect(link()).toBeNull();
+  });
+});

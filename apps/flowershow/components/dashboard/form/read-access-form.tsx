@@ -1,6 +1,7 @@
 'use client';
 import clsx from 'clsx';
 import { ExternalLinkIcon } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,9 +23,12 @@ const PASSWORD_PATTERN = /^(?=.{8,128}$)[!-~](?:[ -~]*[!-~])?$/;
 export default function ReadAccessForm({
   siteId,
   features,
+  upgradeHref,
 }: {
   siteId: string;
   features: { password: boolean; invited: boolean };
+  /** The site's Billing section, for its owner. */
+  upgradeHref?: string;
 }) {
   const {
     data: site,
@@ -120,6 +124,17 @@ export default function ReadAccessForm({
         {(!features.password || !features.invited) && (
           <p className="text-sm text-stone-500 dark:text-zinc-400">
             Closing your site or adding a password needs Premium.
+            {upgradeHref && (
+              <>
+                {' '}
+                <Link
+                  href={upgradeHref}
+                  className="underline hover:text-stone-700 dark:hover:text-zinc-200"
+                >
+                  See plans
+                </Link>
+              </>
+            )}
           </p>
         )}
 

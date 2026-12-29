@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import LoadingDots from '@/components/icons/loading-dots';
 import { isReservedDomain } from '@/lib/domains';
 import type { SiteUpdateKey } from '@/server/api/types';
+import PlanBadge from '../plan-badge';
 import DomainConfiguration from './domain-configuration';
 import DomainStatus from './domain-status';
 
@@ -15,7 +16,8 @@ export default function Form({
   title,
   description,
   disabled = false,
-  disabledLabel = 'Available on premium plan',
+  disabledLabel,
+  upgradeHref,
   helpText,
   inputAttrs,
   handleSubmit,
@@ -24,6 +26,8 @@ export default function Form({
   description: string;
   disabled?: boolean;
   disabledLabel?: string;
+  /** Where the disabled label links: the site's Billing section, for its owner. */
+  upgradeHref?: string;
   helpText?: string | ReactNode;
   inputAttrs: {
     name: string;
@@ -177,11 +181,7 @@ export default function Form({
           <h2 id={inputAttrs.name} className="font-dashboard-heading text-xl">
             {title}
           </h2>
-          {disabled && (
-            <div className="flex shrink-0 flex-col justify-center rounded-full border px-3 py-0.5 text-xs font-medium text-stone-600 dark:text-zinc-300">
-              <span className="whitespace-nowrap">{disabledLabel}</span>
-            </div>
-          )}
+          {disabled && <PlanBadge label={disabledLabel} href={upgradeHref} />}
         </div>
 
         <p className="text-sm text-stone-500 dark:text-zinc-400">

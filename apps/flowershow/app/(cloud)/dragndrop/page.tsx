@@ -836,8 +836,8 @@ export default function HomePage() {
               <dd className="mt-4 lg:col-span-7 lg:mt-0">
                 <p className="text-base/7 text-gray-600 dark:text-zinc-300">
                   Yes — forever. Free accounts get saved sites with basic
-                  permanence. Premium adds custom domains, multiple sites, and
-                  more.
+                  permanence, as many as you like. Premium adds a custom domain,
+                  full-text search, and more.
                 </p>
               </dd>
             </div>

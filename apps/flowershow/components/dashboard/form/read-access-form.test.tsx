@@ -138,4 +138,26 @@ describe('ReadAccessForm', () => {
       password: undefined,
     });
   });
+
+  it('links the Premium note to Billing only when given somewhere to go', () => {
+    const { rerender } = render(
+      <ReadAccessForm
+        siteId="site-1"
+        features={UNPAID}
+        upgradeHref="/site/site-1/settings#billing"
+      />,
+    );
+    expect(
+      screen.getByRole('link', { name: 'See plans' }).getAttribute('href'),
+    ).toBe('/site/site-1/settings#billing');
+
+    rerender(<ReadAccessForm siteId="site-1" features={UNPAID} />);
+    expect(screen.getByText(PREMIUM_NOTE)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'See plans' })).toBeNull();
+
+    rerender(
+      <ReadAccessForm siteId="site-1" features={PAID} upgradeHref="/x" />,
+    );
+    expect(screen.queryByRole('link', { name: 'See plans' })).toBeNull();
+  });
 });

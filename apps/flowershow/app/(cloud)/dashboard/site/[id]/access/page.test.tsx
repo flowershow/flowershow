@@ -61,12 +61,20 @@ describe('site access page', () => {
     expect(await propsOf(ReadAccessForm)).toEqual({
       siteId: 'site-1',
       features: { password: false, invited: false },
+      upgradeHref: '/site/site-1/settings#billing',
     });
     featureOn.add('PasswordProtection').add('InvitedReaders');
     expect(await propsOf(ReadAccessForm)).toEqual({
       siteId: 'site-1',
       features: { password: true, invited: true },
+      upgradeHref: '/site/site-1/settings#billing',
     });
+  });
+
+  it('gives an admin no Billing link: only the owner has that section', async () => {
+    list.mockResolvedValue({ role: 'admin', owner: {}, members: [] });
+    expect((await propsOf(ReadAccessForm)).upgradeHref).toBeUndefined();
+    expect((await propsOf(MembersPanel)).upgradeHref).toBeUndefined();
   });
 
   it.each([
