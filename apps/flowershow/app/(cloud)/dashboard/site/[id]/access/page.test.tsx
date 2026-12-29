@@ -73,8 +73,14 @@ describe('site access page', () => {
 
   it('gives an admin no Billing link: only the owner has that section', async () => {
     list.mockResolvedValue({ role: 'admin', owner: {}, members: [] });
-    expect((await propsOf(ReadAccessForm)).upgradeHref).toBeUndefined();
-    expect((await propsOf(MembersPanel)).upgradeHref).toBeUndefined();
+    expect(await propsOf(ReadAccessForm)).toHaveProperty(
+      'upgradeHref',
+      undefined,
+    );
+    expect(await propsOf(MembersPanel)).toHaveProperty(
+      'upgradeHref',
+      undefined,
+    );
   });
 
   it.each([
