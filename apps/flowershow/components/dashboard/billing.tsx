@@ -485,7 +485,7 @@ export default function Billing({
                   ? 'Put them all on Premium with Unlimited'
                   : 'Unlimited covers every site'}
                 {unlimitedPrices.year &&
-                  `, ${perMonthDisplay(unlimitedPrices.year, 'year').perMonth} billed yearly`}
+                  `, ${perMonthDisplay(unlimitedPrices.year, 'year')} billed yearly`}
               </Link>
               . Premium time you haven&apos;t used is credited to your next
               Unlimited bill.

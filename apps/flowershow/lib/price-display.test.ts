@@ -3,27 +3,24 @@ import { formatAmount, formatVisits, perMonthDisplay } from './price-display';
 
 describe('perMonthDisplay', () => {
   it('shows a monthly price as is', () => {
-    expect(perMonthDisplay({ amount: 17, currency: 'USD' }, 'month')).toEqual({
-      perMonth: '$17/mo',
-      billed: null,
-    });
+    expect(perMonthDisplay({ amount: 17, currency: 'USD' }, 'month')).toBe(
+      '$17/mo',
+    );
   });
 
-  it('divides a yearly price by twelve and shows what is billed', () => {
-    expect(perMonthDisplay({ amount: 96, currency: 'USD' }, 'year')).toEqual({
-      perMonth: '$8/mo',
-      billed: 'billed $96 yearly',
-    });
-    expect(perMonthDisplay({ amount: 24, currency: 'USD' }, 'year')).toEqual({
-      perMonth: '$2/mo',
-      billed: 'billed $24 yearly',
-    });
+  it('divides a yearly price by twelve', () => {
+    expect(perMonthDisplay({ amount: 96, currency: 'USD' }, 'year')).toBe(
+      '$8/mo',
+    );
+    expect(perMonthDisplay({ amount: 24, currency: 'USD' }, 'year')).toBe(
+      '$2/mo',
+    );
   });
 
   it('rounds an uneven yearly price to cents', () => {
-    expect(
-      perMonthDisplay({ amount: 50, currency: 'USD' }, 'year').perMonth,
-    ).toBe('$4.17/mo');
+    expect(perMonthDisplay({ amount: 50, currency: 'USD' }, 'year')).toBe(
+      '$4.17/mo',
+    );
   });
 });
 

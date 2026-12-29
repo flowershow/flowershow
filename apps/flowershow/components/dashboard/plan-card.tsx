@@ -110,16 +110,9 @@ export function PlanCard({
         </p>
       </div>
       {display ? (
-        <div>
-          <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
-            {display.perMonth}
-          </p>
-          {display.billed && (
-            <p className="text-sm text-stone-500 dark:text-zinc-400">
-              {display.billed}
-            </p>
-          )}
-        </div>
+        <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
+          {display}
+        </p>
       ) : (
         <p className="text-sm text-stone-600 dark:text-zinc-300">
           We can&apos;t load the price right now. Please refresh the page.
