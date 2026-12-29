@@ -37,7 +37,9 @@ export default function SettingsNav({
 
   // The sections arrive after the loading page, too late for the browser to
   // jump to the one in the address (a link from another page to #billing).
+  // Already scrolled means a reload or Back put the reader where they were.
   useEffect(() => {
+    if (window.scrollY > 0) return;
     const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView();
   }, []);

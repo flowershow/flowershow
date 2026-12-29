@@ -27,6 +27,14 @@ describe('SettingsNav', () => {
     expect(scrolled).toHaveBeenCalledExactlyOnceWith('billing');
   });
 
+  it('leaves a restored scroll position alone', () => {
+    window.location.hash = '#billing';
+    vi.stubGlobal('scrollY', 300);
+    render(page);
+    vi.unstubAllGlobals();
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
   it.each(['', '#nowhere'])('stays put for %j', (hash) => {
     window.location.hash = hash;
     render(page);
