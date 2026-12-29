@@ -114,13 +114,13 @@ const CHECK_RULES =
   "Anyone with the link can see what you publish. When you publish, tell the user every path you are sending (and any paths in delete) and which site they go to: a new site, or the one being updated. Stop and ask before calling publish only when it matters: a file looks private or sensitive (drafts, personal notes, keys or passwords, data with people's names or emails), the call removes files (with delete or replaceWholeSite) the user didn't ask to remove, it would create a new site when the user meant to update one, or the set of files differs from what the user asked to publish. If the user already named the files, asked for the removal or said to go ahead, that is their yes.";
 
 // What the model sees: phrased around what users actually ask for.
-const PUBLISH_DESCRIPTION = `Publish files as a live website on Flowershow and get a shareable URL. Use when the user says "publish this", "put this online", "make this a website", "share this as a page" or "host this".
+const PUBLISH_DESCRIPTION = `Publish files to Flowershow as a web page or small site and get a link to share. Use when the user says "publish this", "put this online", "make this a website", "share this as a page" or "host this".
 
 Accepts Markdown (.md, rendered as a styled page with navigation), HTML (.html, served as-is), Word documents (.docx as contentBase64, converted to a page), PDFs (.pdf as contentBase64, shown as a page) and supporting files such as CSS, JS, JSON and images: one page or a small site, up to ${MAX_FILES} files and ${MAX_TOTAL_BYTES / 1024 / 1024} MB per call. Name the home page index.md or index.html.
 
 ${CHECK_RULES}
 
-Without an account this creates a new site that expires in 7 days and returns a claim link: always show the user the live URL and the claim link exactly as returned, so they can keep the site. To update that site later in the conversation, call publish again with its siteId and claimToken and only the files you changed or added: files you don't send are kept as they are. ${UPDATE_RULES}`;
+When the user is not signed in to Flowershow, the result is a temporary unlisted share link to what was just made, not a public listing: a random address that search engines are told not to index, deleted after 7 days. The call also returns a claim link, which the user opens to sign in to Flowershow and keep the site in their account. Always show the user the share link and the claim link exactly as returned. To update that site later in the conversation, call publish again with its siteId and claimToken and only the files you changed or added: files you don't send are kept as they are. ${UPDATE_RULES}`;
 
 // Appended for anonymous callers who can sign in when an account tool is called.
 const LAZY_SIGN_IN = `
@@ -187,7 +187,7 @@ function signInRequired(mode: Extract<McpMode, { kind: 'anon' }>) {
     content: [
       {
         type: 'text' as const,
-        text: `${SIGN_IN_REQUIRED} Without signing in, publish still works and returns a claim link the user can open to keep the site.`,
+        text: `${SIGN_IN_REQUIRED} Without signing in, publish still works: it returns a temporary unlisted link and a claim link the user can open to keep the site.`,
       },
     ],
     ...(mode.signInChallenge && {
