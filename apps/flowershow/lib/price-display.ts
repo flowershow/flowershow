@@ -13,23 +13,17 @@ export function formatAmount(amount: number, currency: string): string {
 }
 
 /**
- * What a price card shows: always the per-month price, plus for a yearly price
- * the amount billed each year. `$8/mo` + `billed $96 yearly`.
+ * What a price card shows: always the per-month price, so $96 a year is `$8/mo`.
  */
 export function perMonthDisplay(
   price: { amount: number; currency: string },
   interval: BillingInterval,
-): { perMonth: string; billed: string | null } {
-  if (interval === 'month') {
-    return {
-      perMonth: `${formatAmount(price.amount, price.currency)}/mo`,
-      billed: null,
-    };
-  }
-  return {
-    perMonth: `${formatAmount(Math.round((price.amount / 12) * 100) / 100, price.currency)}/mo`,
-    billed: `billed ${formatAmount(price.amount, price.currency)} yearly`,
-  };
+): string {
+  const amount =
+    interval === 'month'
+      ? price.amount
+      : Math.round((price.amount / 12) * 100) / 100;
+  return `${formatAmount(amount, price.currency)}/mo`;
 }
 
 // 250000 -> "250k", 1000000 -> "1M".

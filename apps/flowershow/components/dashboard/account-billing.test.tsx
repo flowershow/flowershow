@@ -109,21 +109,19 @@ describe('AccountBilling without a plan', () => {
     ).toBeInTheDocument();
   });
 
-  it('defaults to yearly and shows the per-month price with the yearly bill', () => {
+  it('defaults to yearly and shows the per-month price alone', () => {
     render(<AccountBilling data={base} />);
     expect(screen.getByRole('radio', { name: 'Yearly' })).toBeChecked();
     expect(screen.getByText('$8/mo')).toBeInTheDocument();
-    expect(screen.getByText('billed $96 yearly')).toBeInTheDocument();
     expect(screen.getByText('$25/mo')).toBeInTheDocument();
-    expect(screen.getByText('billed $300 yearly')).toBeInTheDocument();
+    expect(screen.queryByText(/^billed/)).not.toBeInTheDocument();
   });
 
-  it('shows the monthly price without a yearly line on Monthly', () => {
+  it('shows the monthly price on Monthly', () => {
     render(<AccountBilling data={base} />);
     fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
     expect(screen.getByText('$11/mo')).toBeInTheDocument();
     expect(screen.getByText('$33/mo')).toBeInTheDocument();
-    expect(screen.queryByText(/yearly$/)).not.toBeInTheDocument();
   });
 
   it('starts yearly checkout for Ultra', () => {

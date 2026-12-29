@@ -143,14 +143,13 @@ describe('Billing (site settings)', () => {
       render(<Billing {...withSites(1)} />);
       expect(card('Premium').getByText('This site, notes')).toBeTruthy();
       expect(card('Premium').getByText('$8/mo')).toBeTruthy();
-      expect(card('Premium').getByText('billed $96 yearly')).toBeTruthy();
+      expect(screen.queryByText(/^billed/)).toBeNull();
       expect(card('Unlimited').getByText('$24/mo')).toBeTruthy();
       expect(card('Unlimited').getByText('Every site you make')).toBeTruthy();
 
       fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }));
       expect(card('Premium').getByText('$111/mo')).toBeTruthy();
       expect(card('Unlimited').getByText('$222/mo')).toBeTruthy();
-      expect(screen.queryByText(/yearly$/)).toBeNull();
       expect(screen.queryByText('Save more with every site')).toBeNull();
       expect(capture).not.toHaveBeenCalled();
     });

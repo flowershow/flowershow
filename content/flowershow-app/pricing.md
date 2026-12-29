@@ -28,8 +28,7 @@ showEditLink: false
             <span className="price-amount">$0</span>
             <span className="price-unit">/month</span>
           </div>
-          <p className="price-billed">Free forever</p>
-          <p className="price-desc">For personal blogs, wikis, notes and small websites.</p>
+          <p className="price-desc">Free forever, for personal blogs, wikis, notes and small websites.</p>
           <a className="btn btn-secondary" href="https://cloud.flowershow.app/login">Get started <span className="arw">→</span></a>
           <ul className="price-feats">
             <li>
@@ -61,12 +60,10 @@ showEditLink: false
             <span className="price-amount">$3</span>
             <span className="price-unit">/month/site</span>
           </div>
-          <p className="price-billed p-yearly">billed $36 yearly</p>
           <div className="price-cost p-monthly">
             <span className="price-amount">$5</span>
             <span className="price-unit">/month/site</span>
           </div>
-          <p className="price-billed p-monthly">billed monthly</p>
           <p className="price-desc">Your own domain, search across every page, and no “Built with Flowershow” badge, for one site.</p>
           <a className="btn btn-primary" href="https://cloud.flowershow.app/settings/billing?plan=premium">Get Premium <span className="arw">→</span></a>
           <ul className="price-feats">
@@ -103,12 +100,10 @@ showEditLink: false
             <span className="price-amount">$10</span>
             <span className="price-unit">/month</span>
           </div>
-          <p className="price-billed p-yearly">billed $120 yearly</p>
           <div className="price-cost p-monthly">
             <span className="price-amount">$15</span>
             <span className="price-unit">/month</span>
           </div>
-          <p className="price-billed p-monthly">billed monthly</p>
           <p className="price-desc">Every site on your account on Premium, including the ones you make next.</p>
           <a className="btn btn-primary" href="https://cloud.flowershow.app/settings/billing?plan=unlimited">Get Unlimited <span className="arw">→</span></a>
           <ul className="price-feats">
@@ -133,12 +128,10 @@ showEditLink: false
             <span className="price-amount">$50</span>
             <span className="price-unit">/month</span>
           </div>
-          <p className="price-billed p-yearly">billed $600 yearly</p>
           <div className="price-cost p-monthly">
             <span className="price-amount">$75</span>
             <span className="price-unit">/month</span>
           </div>
-          <p className="price-billed p-monthly">billed monthly</p>
           <p className="price-desc">For busy sites: everything in Unlimited, with more traffic and priority email support.</p>
           <a className="btn btn-secondary" href="https://cloud.flowershow.app/settings/billing?plan=ultra">Get Ultra <span className="arw">→</span></a>
           <ul className="price-feats">
