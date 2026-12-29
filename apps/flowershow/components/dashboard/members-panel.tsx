@@ -37,6 +37,8 @@ interface MembersPanelProps {
   members: Member[];
   invites: Invite[];
   isPremium: boolean;
+  /** The site's Billing section, for its owner. */
+  upgradeHref?: string;
   /** The invite form's starting role: Viewer on a members-only site, else Editor. */
   defaultInviteRole: InvitableRole;
   /** The site opens with a password, which a removed member may still know. */
@@ -87,6 +89,7 @@ export default function MembersPanel({
   members,
   invites,
   isPremium,
+  upgradeHref,
   defaultInviteRole,
   hasPassword,
   actions,
@@ -141,6 +144,17 @@ export default function MembersPanel({
             revoke invites.
             {members.length > 0 &&
               ' Members can’t sign in to read or edit this site until Premium is renewed.'}
+            {upgradeHref && (
+              <>
+                {' '}
+                <a
+                  href={upgradeHref}
+                  className="underline hover:text-stone-700 dark:hover:text-zinc-200"
+                >
+                  See plans
+                </a>
+              </>
+            )}
           </p>
         )}
         <form

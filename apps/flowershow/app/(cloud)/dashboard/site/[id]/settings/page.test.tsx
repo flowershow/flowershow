@@ -66,6 +66,8 @@ vi.mock('@/components/dashboard/json-form', () => ({ default: () => null }));
 vi.mock('@/components/dashboard/settings-nav', () => ({ default: () => null }));
 
 import Billing from '@/components/dashboard/billing';
+import Form from '@/components/dashboard/form';
+import ImageUploadForm from '@/components/dashboard/form/image-upload-form';
 import SiteSettingsPage from './page';
 
 function findAll(node: unknown, type: unknown, out: ReactElement[] = []) {
@@ -139,5 +141,38 @@ describe('site settings page access', () => {
     await SiteSettingsPage({ params: Promise.resolve({ id: 'site-1' }) });
     expect(q.getDbConfig).toHaveBeenCalled();
     expect(q.getSiteSubscription).not.toHaveBeenCalled();
+  });
+});
+
+describe('site settings page locked settings', () => {
+  const lockedForms = async (role: string) => {
+    enabled.mockReturnValue(true);
+    q.myRole.mockResolvedValue({ role });
+    const tree = await SiteSettingsPage({
+      params: Promise.resolve({ id: 'site-1' }),
+    });
+    const locked = [...findAll(tree, Form), ...findAll(tree, ImageUploadForm)]
+      .map((el) => el.props as Record<string, unknown>)
+      .filter((props) => props.disabled);
+    return {
+      premium: locked.filter((props) => !props.disabledLabel),
+      other: locked.filter((props) => props.disabledLabel),
+    };
+  };
+
+  it('link the owner to Billing, except the one that needs GitHub', async () => {
+    const { premium, other } = await lockedForms('owner');
+    expect(premium).toHaveLength(6);
+    for (const props of premium) expect(props.upgradeHref).toBe('#billing');
+    expect(other.map((props) => props.disabledLabel)).toEqual([
+      'Requires GitHub integration',
+    ]);
+    expect(other[0]?.upgradeHref).toBeUndefined();
+  });
+
+  it('do not link an admin, who has no Billing section', async () => {
+    const { premium } = await lockedForms('admin');
+    expect(premium.length).toBeGreaterThan(0);
+    for (const props of premium) expect(props.upgradeHref).toBeUndefined();
   });
 });

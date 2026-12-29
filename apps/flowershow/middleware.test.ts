@@ -382,8 +382,21 @@ describe('legacyDashboardRedirect', () => {
     );
   });
 
+  it('sends /dashboard/settings/billing to the account billing page', () => {
+    expect(legacyDashboardRedirect('/dashboard/settings/billing')).toBe(
+      '/settings/billing',
+    );
+    expect(legacyDashboardRedirect('/dashboard/settings/billing/')).toBe(
+      '/settings/billing',
+    );
+  });
+
   it('leaves every other path alone', () => {
     expect(legacyDashboardRedirect('/site/abc/settings')).toBeNull();
+    // The target itself, or the redirect would loop.
+    expect(legacyDashboardRedirect('/settings/billing')).toBeNull();
+    expect(legacyDashboardRedirect('/dashboard/settings')).toBeNull();
+    expect(legacyDashboardRedirect('/dashboard/settings/billing/x')).toBeNull();
     expect(legacyDashboardRedirect('/site/abc/history')).toBeNull();
     expect(legacyDashboardRedirect('/site/a/b/settings/history')).toBeNull();
     expect(legacyDashboardRedirect('/site/abc/settings/historyx')).toBeNull();

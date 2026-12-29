@@ -5,9 +5,10 @@ import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { isEmoji } from '@/lib/is-emoji';
 import { type ImageField, planImageResize } from '@/lib/image-resize';
+import { isEmoji } from '@/lib/is-emoji';
 import { api } from '@/trpc/react';
+import PlanBadge from '../plan-badge';
 
 function processImage(file: File, field: ImageField): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -55,6 +56,7 @@ export default function ImageUploadForm({
   parentKey,
   currentValue,
   disabled = false,
+  upgradeHref,
 }: {
   title: string;
   description: string;
@@ -64,6 +66,8 @@ export default function ImageUploadForm({
   parentKey?: string;
   currentValue: string | null;
   disabled?: boolean;
+  /** Where the disabled label links: the site's Billing section, for its owner. */
+  upgradeHref?: string;
 }) {
   const { id } = useParams() as { id: string };
   const router = useRouter();
@@ -144,13 +148,7 @@ export default function ImageUploadForm({
       <div className="flex flex-col space-y-4 p-5 sm:p-10">
         <div className="flex flex-wrap justify-between gap-2">
           <h2 className="font-dashboard-heading text-xl">{title}</h2>
-          {disabled && (
-            <div className="flex shrink-0 flex-col justify-center rounded-full border px-3 py-0.5 text-xs font-medium text-stone-600 dark:text-zinc-300">
-              <span className="whitespace-nowrap">
-                Available on premium plan
-              </span>
-            </div>
-          )}
+          {disabled && <PlanBadge href={upgradeHref} />}
         </div>
         <p className="text-sm text-stone-500 dark:text-zinc-400">
           {description}

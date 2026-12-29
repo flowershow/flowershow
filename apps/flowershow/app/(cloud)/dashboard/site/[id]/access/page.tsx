@@ -17,6 +17,9 @@ export default async function SiteAccessPage(props: {
   const site = await api.site.getById.query({ id: siteId });
   if (!site) notFound();
   const data = await api.siteMember.list.query({ siteId });
+  // Only the owner has a Billing section to go to.
+  const upgradeHref =
+    data.role === 'owner' ? `/site/${site.id}/settings#billing` : undefined;
 
   const invite = async (email: string, role: InvitableRole) => {
     'use server';
@@ -65,6 +68,7 @@ export default async function SiteAccessPage(props: {
         members={data.members}
         invites={'invites' in data ? data.invites : []}
         isPremium={getEntitlements(site).isPaid}
+        upgradeHref={upgradeHref}
         defaultInviteRole={
           isMembersOnly(site.privacyMode) ? 'VIEWER' : 'EDITOR'
         }
@@ -81,6 +85,7 @@ export default async function SiteAccessPage(props: {
       </div>
       <ReadAccessForm
         siteId={site.id}
+        upgradeHref={upgradeHref}
         features={{
           password: isFeatureEnabled(Feature.PasswordProtection, site),
           invited: isFeatureEnabled(Feature.InvitedReaders, site),

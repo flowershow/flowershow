@@ -401,6 +401,11 @@ const OAUTH_ENDPOINTS = new Set([
  * would 404 an editor before the redirect ran.
  */
 export function legacyDashboardRedirect(pathname: string): string | null {
+  // Linked from an email we sent. `/dashboard` is where the pages live inside
+  // the app, not part of the address on the cloud domain.
+  if (/^\/dashboard\/settings\/billing\/?$/.test(pathname)) {
+    return '/settings/billing';
+  }
   const m = pathname.match(/^\/site\/([^/]+)\/settings\/history\/?$/);
   return m ? `/site/${m[1]}/history` : null;
 }

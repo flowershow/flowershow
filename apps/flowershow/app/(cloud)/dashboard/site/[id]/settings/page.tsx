@@ -36,6 +36,8 @@ export default async function SiteSettingsPage(props: {
   const { role } = await api.siteMember.myRole.query({ siteId: site.id });
   if (!roleAllows(role, 'admin')) notFound();
   const isOwner = role === 'owner';
+  // Only the owner has a Billing section to go to.
+  const upgradeHref = isOwner ? '#billing' : undefined;
   const showOwnerSections = ownerSectionVisibility(role);
 
   const plansEnabled = accountPlansEnabled();
@@ -372,6 +374,7 @@ export default async function SiteSettingsPage(props: {
             configKey="favicon"
             currentValue={siteConfig?.favicon ?? null}
             disabled={site.plan !== 'PREMIUM'}
+            upgradeHref={upgradeHref}
           />
           <ImageUploadForm
             title="Social Image"
@@ -389,6 +392,7 @@ export default async function SiteSettingsPage(props: {
             configKey="image"
             currentValue={siteConfig?.image ?? null}
             disabled={site.plan !== 'PREMIUM'}
+            upgradeHref={upgradeHref}
           />
         </section>
 
@@ -481,6 +485,7 @@ export default async function SiteSettingsPage(props: {
             title="Flowershow Branding"
             description="Show 'Built with Flowershow' button on your site."
             disabled={!isFeatureEnabled(Feature.NoBranding, site)}
+            upgradeHref={upgradeHref}
             inputAttrs={{
               name: 'showBuiltWithButton',
               type: 'text',
@@ -946,6 +951,7 @@ export default async function SiteSettingsPage(props: {
               </a>
             }
             disabled={!isFeatureEnabled(Feature.Search, site)}
+            upgradeHref={upgradeHref}
             inputAttrs={{
               name: 'enableSearch',
               type: 'text',
@@ -1228,6 +1234,7 @@ export default async function SiteSettingsPage(props: {
             title="Custom Head Code"
             description="Raw HTML injected into the <head> of every page — third-party scripts, widget loaders (e.g. Tally, Mailchimp), site-verification <meta> tags, etc."
             disabled={!isFeatureEnabled(Feature.CustomHead, site)}
+            upgradeHref={upgradeHref}
             helpText={
               <a
                 className="underline"
@@ -1294,6 +1301,7 @@ export default async function SiteSettingsPage(props: {
               title="Custom Domain"
               description="The custom domain for your site."
               disabled={!isFeatureEnabled(Feature.CustomDomain, site)}
+              upgradeHref={upgradeHref}
               helpText={
                 <a
                   className="underline"

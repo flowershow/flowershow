@@ -626,8 +626,8 @@ export default function HomePage() {
                     Save when you&apos;re ready
                   </h3>
                   <p className="mt-2 max-w-lg text-sm/6 text-gray-600 dark:text-zinc-300">
-                    Want to keep it? Create a free account to save your site,
-                    manage multiple sites, and add a custom domain.
+                    Want to keep it? Create a free account to save your site and
+                    manage multiple sites. Premium adds a custom domain.
                   </p>
                 </div>
               </div>
@@ -836,8 +836,8 @@ export default function HomePage() {
               <dd className="mt-4 lg:col-span-7 lg:mt-0">
                 <p className="text-base/7 text-gray-600 dark:text-zinc-300">
                   Yes — forever. Free accounts get saved sites with basic
-                  permanence. Premium adds custom domains, multiple sites, and
-                  more.
+                  permanence, as many as you like. Premium adds a custom domain,
+                  full-text search, and more.
                 </p>
               </dd>
             </div>
