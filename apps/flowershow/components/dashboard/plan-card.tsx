@@ -2,7 +2,7 @@
 
 import { Radio, RadioGroup } from '@headlessui/react';
 import clsx from 'clsx';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 
 import {
   ACCOUNT_PLAN_VISIT_ALLOWANCE,
@@ -28,6 +28,18 @@ export function SupportNote() {
       going.
     </p>
   );
+}
+
+/** Browser Back from Stripe can restore the page as it was left, mid-click. */
+export function useResetOnReturn(reset: () => void) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only calls state setters
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) reset();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 }
 
 /** Yearly first, as on the pricing page. */
@@ -97,7 +109,7 @@ export function PlanCard({
           {scope}
         </p>
       </div>
-      {display && (
+      {display ? (
         <div>
           <p className="text-xl font-semibold tracking-tight text-stone-900 dark:text-zinc-100">
             {display.perMonth}
@@ -108,6 +120,10 @@ export function PlanCard({
             </p>
           )}
         </div>
+      ) : (
+        <p className="text-sm text-stone-600 dark:text-zinc-300">
+          We can&apos;t load the price right now. Please refresh the page.
+        </p>
       )}
       <p className="text-sm text-stone-600 dark:text-zinc-300">{blurb}</p>
       {reason && (

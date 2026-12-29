@@ -46,6 +46,16 @@ const CHECKOUT_ERROR_TRPC_CODE = {
   user_not_found: 'NOT_FOUND',
 } as const satisfies Record<CheckoutErrorCode, string>;
 
+/** The user's sites that would each cost a Premium: not those we gave it to. */
+const payableSites = (userId: string) => ({
+  userId,
+  isTemporary: false,
+  OR: [
+    { plan: 'FREE' as const },
+    { planSource: { in: ['SITE' as const, 'ACCOUNT' as const] } },
+  ],
+});
+
 /** Dark: no Stripe lookups for plans nobody can buy yet. */
 async function accountPlanPrice(plan: AccountPlan, interval: BillingInterval) {
   const priceId = accountPlansEnabled() ? accountPriceId(plan, interval) : null;
@@ -156,23 +166,25 @@ export const stripeRouter = createTRPCRouter({
   // live from Stripe; the credit is the customer's balance (negative = credit).
   getAccountPlan: protectedProcedure.query(async ({ ctx }) => {
     const userId = ctx.session.user.id;
-    const [account, user, siteCount, freeSites] = await Promise.all([
-      ctx.db.accountSubscription.findUnique({ where: { userId } }),
-      ctx.db.user.findUnique({
-        where: { id: userId },
-        select: { stripeCustomerId: true, accountPlanGrant: true },
-      }),
-      ctx.db.site.count({ where: { userId, isTemporary: false } }),
-      ctx.db.site.findMany({
-        where: { userId, isTemporary: false, plan: 'FREE' },
-        select: {
-          id: true,
-          projectName: true,
-          subscription: { select: { status: true } },
-        },
-        orderBy: { projectName: 'asc' },
-      }),
-    ]);
+    const [account, user, siteCount, payableSiteCount, freeSites] =
+      await Promise.all([
+        ctx.db.accountSubscription.findUnique({ where: { userId } }),
+        ctx.db.user.findUnique({
+          where: { id: userId },
+          select: { stripeCustomerId: true, accountPlanGrant: true },
+        }),
+        ctx.db.site.count({ where: { userId, isTemporary: false } }),
+        ctx.db.site.count({ where: payableSites(userId) }),
+        ctx.db.site.findMany({
+          where: { userId, isTemporary: false, plan: 'FREE' },
+          select: {
+            id: true,
+            projectName: true,
+            subscription: { select: { status: true } },
+          },
+          orderBy: { projectName: 'asc' },
+        }),
+      ]);
 
     const premiumPriceIds = {
       month: premiumPriceId('month'),
@@ -233,6 +245,7 @@ export const stripeRouter = createTRPCRouter({
         ULTRA: { month: ultraMonth, year: ultraYear },
       },
       siteCount,
+      payableSiteCount,
       // Premium for one site, sold beside the account plans. A site with a
       // subscription that isn't over can't be bought again (see checkout).
       premium: {
@@ -285,6 +298,7 @@ export const stripeRouter = createTRPCRouter({
       yearPrice,
       tierPercents,
       siteCount,
+      payableSiteCount,
       unlimitedMonth,
       unlimitedYear,
     ] = await Promise.all([
@@ -294,6 +308,7 @@ export const stripeRouter = createTRPCRouter({
       ctx.db.site.count({
         where: { userId: ctx.session.user.id, isTemporary: false },
       }),
+      ctx.db.site.count({ where: payableSites(ctx.session.user.id) }),
       accountPlanPrice('UNLIMITED', 'month'),
       accountPlanPrice('UNLIMITED', 'year'),
     ]);
@@ -319,6 +334,7 @@ export const stripeRouter = createTRPCRouter({
       tiers,
       nextSiteDiscountPercent,
       siteCount,
+      payableSiteCount,
       unlimitedPrices: { month: unlimitedMonth, year: unlimitedYear },
     };
   }),

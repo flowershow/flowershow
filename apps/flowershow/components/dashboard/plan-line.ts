@@ -21,6 +21,7 @@ const sites = (n: number) => `${n} ${n === 1 ? 'site' : 'sites'}`;
 export function planLine(
   accountPlan: AccountPlan | null,
   ownedSites: { plan: Plan }[],
+  accountPlansEnabled: boolean,
 ): PlanLine {
   const total = ownedSites.length;
   if (accountPlan) {
@@ -35,8 +36,12 @@ export function planLine(
       text: 'Free plan · thanks for using Flowershow',
       // From about 4 sites Unlimited costs less than Premium on each (see the
       // pricing page). The billing page does the sum with the live prices.
-      cta:
-        total >= 4
+      cta: !accountPlansEnabled
+        ? {
+            label: 'Upgrade for your own domain',
+            href: 'https://flowershow.app/pricing',
+          }
+        : total >= 4
           ? {
               label: `Put all ${total} sites on Premium`,
               href: `${BILLING}?plan=unlimited`,

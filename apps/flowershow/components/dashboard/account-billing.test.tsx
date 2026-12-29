@@ -67,6 +67,7 @@ const base: AccountPlanData = {
   creditBalanceCents: 0,
   prices,
   siteCount: 0,
+  payableSiteCount: 0,
   premium: {
     prices: {
       month: { amount: 5, currency: 'USD' },
@@ -81,6 +82,7 @@ const site = (id: string) => ({ id, name: `name-${id}` });
 const withSites = (free: string[], siteCount = free.length) => ({
   ...base,
   siteCount,
+  payableSiteCount: siteCount,
   premium: { ...base.premium, sites: free.map(site) },
 });
 
@@ -184,6 +186,19 @@ describe('AccountBilling, Premium beside the account plans', () => {
       screen.getByRole('link', { name: 'Make your first site' }),
     ).toHaveAttribute('href', '/');
     expect(screen.queryByRole('button', { name: 'Choose Premium' })).toBeNull();
+  });
+
+  it('keeps up when the list of Free sites changes', () => {
+    const { rerender } = render(
+      <AccountBilling data={withSites(['a', 'b'])} />,
+    );
+    rerender(<AccountBilling data={withSites(['b'], 2)} />);
+    expect(premium()).toBeEnabled();
+    fireEvent.click(premium());
+    expect(siteCheckoutMutate).toHaveBeenCalledWith({
+      siteId: 'b',
+      priceId: 'price_y',
+    });
   });
 
   it('leaves Premium out once every site has it', () => {

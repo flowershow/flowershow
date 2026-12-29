@@ -40,6 +40,8 @@ interface BundleInfo {
   nextSiteDiscountPercent: number;
   /** Sites the owner has, on any plan. */
   siteCount?: number;
+  /** `siteCount` without the sites we gave Premium to. */
+  payableSiteCount?: number;
   unlimitedPrices?: { month: LivePrice | null; year: LivePrice | null };
 }
 
@@ -245,6 +247,7 @@ export default function Billing({
             siteId={siteId}
             siteName={siteName}
             siteCount={siteCount}
+            payableSiteCount={Math.max(1, bundleInfo?.payableSiteCount ?? 1)}
             activeSiteCount={activeSiteCount}
             premium={{
               month: premiumPrice('month'),
@@ -484,7 +487,8 @@ export default function Billing({
                 {unlimitedPrices.year &&
                   `, ${perMonthDisplay(unlimitedPrices.year, 'year').perMonth} billed yearly`}
               </Link>
-              . We&apos;ll credit the Premium time you haven&apos;t used.
+              . Premium time you haven&apos;t used is credited to your next
+              Unlimited bill.
             </p>
           )}
       </div>

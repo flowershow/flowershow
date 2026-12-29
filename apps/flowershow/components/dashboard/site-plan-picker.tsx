@@ -15,6 +15,7 @@ import {
   SupportNote,
   UNLIMITED_BLURB,
   unlimitedScope,
+  useResetOnReturn,
 } from './plan-card';
 
 type Price = { amount: number; currency: string };
@@ -29,6 +30,7 @@ export default function SitePlanPicker({
   siteId,
   siteName,
   siteCount,
+  payableSiteCount,
   activeSiteCount,
   premium,
   premiumPriceIds,
@@ -37,6 +39,8 @@ export default function SitePlanPicker({
   siteId: string;
   siteName: string;
   siteCount: number;
+  /** `siteCount` without the sites we gave Premium to. */
+  payableSiteCount: number;
   activeSiteCount: number;
   premium: Prices;
   premiumPriceIds: Partial<Record<BillingInterval, string>>;
@@ -44,6 +48,7 @@ export default function SitePlanPicker({
 }) {
   const [interval, setInterval] = useState<BillingInterval>('year');
   const [buying, setBuying] = useState<'PREMIUM' | 'UNLIMITED' | null>(null);
+  useResetOnReturn(() => setBuying(null));
 
   const handlers = {
     onSuccess: ({ url }: { url: string | null }) => {
@@ -79,7 +84,7 @@ export default function SitePlanPicker({
   };
 
   const { highlight, reason } = comparePlans({
-    siteCount,
+    siteCount: payableSiteCount,
     interval,
     premium: premium[interval],
     unlimited: unlimited?.[interval] ?? null,
@@ -100,7 +105,7 @@ export default function SitePlanPicker({
           <LoadingButton
             onClick={() => buy('PREMIUM')}
             loading={buying === 'PREMIUM'}
-            disabled={buying !== null}
+            disabled={buying !== null || !premium[interval]}
             variant={highlight === 'PREMIUM' ? 'filled' : 'outlined'}
           >
             Get Premium for this site
@@ -119,7 +124,7 @@ export default function SitePlanPicker({
             <LoadingButton
               onClick={() => buy('UNLIMITED')}
               loading={buying === 'UNLIMITED'}
-              disabled={buying !== null}
+              disabled={buying !== null || !unlimited[interval]}
               variant={highlight === 'UNLIMITED' ? 'filled' : 'outlined'}
             >
               {siteCount > 1

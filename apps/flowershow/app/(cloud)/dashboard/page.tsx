@@ -7,6 +7,7 @@ import FirstSiteCard from '@/components/dashboard/first-site-card';
 import InviteBanner from '@/components/dashboard/invite-banner';
 import { planLine } from '@/components/dashboard/plan-line';
 import SiteCard from '@/components/dashboard/site-card';
+import { accountPlansEnabled } from '@/lib/account-plans';
 import {
   type BlobCounts,
   cardPeople,
@@ -71,7 +72,10 @@ export default async function AllSites() {
     getCoveringAccountPlan(session.user.id),
   ]);
   const owned = sites.filter((s) => s.role === 'owner');
-  const plan = owned.length > 0 ? planLine(accountPlan, owned) : null;
+  const plan =
+    owned.length > 0
+      ? planLine(accountPlan, owned, accountPlansEnabled())
+      : null;
   const shared = sites.filter((s) => s.role !== 'owner');
   // Reader numbers are analytics, which only admins and the owner may see.
   const ids = sites

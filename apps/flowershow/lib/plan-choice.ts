@@ -5,7 +5,7 @@ type Price = { amount: number; currency: string };
 
 /**
  * Premium for one site beside Unlimited for all of them, for an account with
- * `siteCount` sites: which one to highlight, and the sum behind it. Prices are
+ * `siteCount` sites to pay for: which one to highlight, and the sum behind it. Prices are
  * the live ones, so the break-even point moves with them.
  */
 export function comparePlans({
@@ -29,12 +29,12 @@ export function comparePlans({
   if (separately === unlimited.amount) {
     return {
       highlight: 'UNLIMITED',
-      reason: `Same price as Premium on all ${siteCount}, and new sites are included.`,
+      reason: `Same price as Premium on ${siteCount} sites, and new sites are included.`,
     };
   }
   const perMonth = interval === 'year' ? separately / 12 : separately;
   return {
     highlight: 'UNLIMITED',
-    reason: `All ${siteCount} on Premium one by one would be ${formatAmount(Math.round(perMonth * 100) / 100, premium.currency)} a month.`,
+    reason: `Premium on ${siteCount} sites one by one would be ${formatAmount(Math.round(perMonth * 100) / 100, premium.currency)} a month.`,
   };
 }

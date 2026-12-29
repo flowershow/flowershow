@@ -45,6 +45,7 @@ const bundleInfo = {
   tiers: [{ id: 'tier_a', minExistingSites: 1, percentOff: 10 }],
   nextSiteDiscountPercent: 10,
   siteCount: 1,
+  payableSiteCount: 1,
   unlimitedPrices: {
     month: { amount: 222, currency: 'USD' },
     year: { amount: 288, currency: 'USD' },
@@ -132,10 +133,10 @@ describe('Billing (site settings)', () => {
         .getAllByRole('region')
         .filter((el) => el.dataset.highlighted === 'true')
         .map((el) => el.getAttribute('aria-label'));
-    const withSites = (siteCount: number) => ({
+    const withSites = (siteCount: number, payableSiteCount = siteCount) => ({
       ...base,
       accountPlansEnabled: true,
-      bundleInfo: { ...bundleInfo, siteCount },
+      bundleInfo: { ...bundleInfo, siteCount, payableSiteCount },
     });
 
     it('shows both plans with their own prices, yearly first', () => {
@@ -160,12 +161,12 @@ describe('Billing (site settings)', () => {
 
       rerender(<Billing {...withSites(3)} />);
       expect(highlighted()).toEqual(['Unlimited']);
-      expect(screen.getByText(/Same price as Premium on all 3/)).toBeTruthy();
+      expect(screen.getByText(/Same price as Premium on 3 sites/)).toBeTruthy();
 
       rerender(<Billing {...withSites(5)} />);
       expect(highlighted()).toEqual(['Unlimited']);
       expect(
-        screen.getByText('All 5 on Premium one by one would be $40 a month.'),
+        screen.getByText('Premium on 5 sites one by one would be $40 a month.'),
       ).toBeTruthy();
     });
 
@@ -210,12 +211,42 @@ describe('Billing (site settings)', () => {
       expect(highlighted()).toEqual(['Premium']);
     });
 
-    it('still sells both when the live prices are missing', () => {
-      render(<Billing {...base} accountPlansEnabled bundleInfo={undefined} />);
+    it('leaves sites we gave Premium to out of the sum', () => {
+      render(<Billing {...withSites(5, 2)} />);
       expect(highlighted()).toEqual(['Premium']);
       expect(
-        screen.getByRole('button', { name: 'Get Unlimited' }),
+        screen.getByText('All 5 of your sites, and new ones'),
       ).toBeTruthy();
+    });
+
+    it('sells nothing at a price it cannot show', () => {
+      render(
+        <Billing
+          {...withSites(5)}
+          bundleInfo={{
+            ...bundleInfo,
+            unlimitedPrices: { month: null, year: null },
+          }}
+        />,
+      );
+      const button = screen.getByRole('button', { name: /Get Unlimited/ });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByText(/can't load the price/)).toBeTruthy();
+    });
+
+    it('can buy again after Back from Stripe', () => {
+      render(<Billing {...withSites(1)} />);
+      const button = () =>
+        screen.getByRole('button', {
+          name: 'Get Premium for this site',
+        }) as HTMLButtonElement;
+      fireEvent.click(button());
+      expect(button().disabled).toBe(true);
+      fireEvent(
+        window,
+        Object.assign(new Event('pageshow'), { persisted: true }),
+      );
+      expect(button().disabled).toBe(false);
     });
   });
 

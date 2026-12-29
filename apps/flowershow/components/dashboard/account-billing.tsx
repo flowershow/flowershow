@@ -18,6 +18,7 @@ import {
   PREMIUM_BLURB,
   SupportNote,
   unlimitedScope,
+  useResetOnReturn,
 } from './plan-card';
 
 export type AccountPlanData =
@@ -57,9 +58,13 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
   const [buying, setBuying] = useState<Plan | 'PREMIUM' | null>(null);
   const [openingPortal, setOpeningPortal] = useState(false);
   // With several sites, the person says which: never guess what they pay for.
-  const [siteId, setSiteId] = useState(
-    data.premium.sites.length === 1 ? (data.premium.sites[0]?.id ?? '') : '',
-  );
+  const [chosenSiteId, setSiteId] = useState('');
+  const freeSites = data.premium.sites;
+  const siteId =
+    (freeSites.length === 1
+      ? freeSites[0]
+      : freeSites.find((s) => s.id === chosenSiteId)
+    )?.id ?? '';
   const searchParams = useSearchParams();
   // Read once: the param is dropped from the URL below, so a reload, Back or a
   // bookmark later never shows a stale activating state.
@@ -91,6 +96,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     setBuying(null);
     setOpeningPortal(false);
   };
+  useResetOnReturn(reset);
   const onRedirect = ({ url }: { url: string | null }) => {
     if (url) {
       window.location.href = url;
@@ -137,7 +143,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
   // Nothing to sell it for once every site has Premium.
   const sellPremium = data.siteCount === 0 || data.premium.sites.length > 0;
   const { highlight: better, reason } = comparePlans({
-    siteCount: data.siteCount,
+    siteCount: data.payableSiteCount,
     interval,
     premium: data.premium.prices[interval],
     unlimited: data.prices.UNLIMITED[interval],
@@ -233,7 +239,12 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
                       <LoadingButton
                         onClick={choosePremium}
                         loading={buying === 'PREMIUM'}
-                        disabled={activating || buying !== null || !siteId}
+                        disabled={
+                          activating ||
+                          buying !== null ||
+                          !siteId ||
+                          !data.premium.prices[interval]
+                        }
                         variant={
                           highlight === 'PREMIUM' ? 'filled' : 'outlined'
                         }
@@ -258,7 +269,9 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
                   <LoadingButton
                     onClick={() => choose(p)}
                     loading={buying === p}
-                    disabled={activating || buying !== null}
+                    disabled={
+                      activating || buying !== null || !data.prices[p][interval]
+                    }
                     variant={highlight === p ? 'filled' : 'outlined'}
                   >
                     {`Choose ${PLAN_NAME[p]}`}

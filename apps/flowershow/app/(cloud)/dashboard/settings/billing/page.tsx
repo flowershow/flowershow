@@ -1,11 +1,12 @@
-import { notFound } from 'next/navigation';
+import { redirect } from 'next/navigation';
 
 import AccountBilling from '@/components/dashboard/account-billing';
 import { accountPlansEnabled } from '@/lib/account-plans';
 import { api } from '@/trpc/server';
 
 export default async function AccountBillingPage() {
-  if (!accountPlansEnabled()) notFound();
+  // The pricing page links here, so never a 404.
+  if (!accountPlansEnabled()) redirect('/');
 
   const data = await api.stripe.getAccountPlan.query();
 
