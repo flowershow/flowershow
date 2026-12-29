@@ -68,7 +68,7 @@ showEditLink: false
           </div>
           <p className="price-billed p-monthly">billed monthly</p>
           <p className="price-desc">Your own domain, search across every page, and no “Built with Flowershow” badge, for one site.</p>
-          <a className="btn btn-primary" href="https://cloud.flowershow.app/login">Get Premium <span className="arw">→</span></a>
+          <a className="btn btn-primary" href="https://cloud.flowershow.app/settings/billing?plan=premium">Get Premium <span className="arw">→</span></a>
           <ul className="price-feats">
             <li>
               <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" /></svg>
@@ -110,7 +110,7 @@ showEditLink: false
           </div>
           <p className="price-billed p-monthly">billed monthly</p>
           <p className="price-desc">Every site on your account on Premium, including the ones you make next.</p>
-          <a className="btn btn-primary" href="https://cloud.flowershow.app/login">Get Unlimited <span className="arw">→</span></a>
+          <a className="btn btn-primary" href="https://cloud.flowershow.app/settings/billing?plan=unlimited">Get Unlimited <span className="arw">→</span></a>
           <ul className="price-feats">
             <li>
               <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" /></svg>
@@ -140,7 +140,7 @@ showEditLink: false
           </div>
           <p className="price-billed p-monthly">billed monthly</p>
           <p className="price-desc">For busy sites: everything in Unlimited, with more traffic and priority email support.</p>
-          <a className="btn btn-secondary" href="https://cloud.flowershow.app/login">Get Ultra <span className="arw">→</span></a>
+          <a className="btn btn-secondary" href="https://cloud.flowershow.app/settings/billing?plan=ultra">Get Ultra <span className="arw">→</span></a>
           <ul className="price-feats">
             <li>
               <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" /></svg>

@@ -22,12 +22,12 @@ import {
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import { canAdminSite, isSiteOwner, siteAuthzSelect } from '@/lib/site-authz';
 import { stripe } from '@/lib/stripe';
+import { BUNDLE_TIERS, getBundleTierId } from '@/lib/stripe-plans';
 import {
   cachedStripeMeta,
   getPriceAmount,
   getTierPercentOff,
 } from '@/lib/stripe-prices';
-import { BUNDLE_TIERS, getBundleTierId } from '@/lib/stripe-plans';
 import { createTRPCRouter, protectedProcedure } from '../trpc';
 
 const protocol =
@@ -45,6 +45,22 @@ const CHECKOUT_ERROR_TRPC_CODE = {
   plan_unavailable: 'PRECONDITION_FAILED',
   user_not_found: 'NOT_FOUND',
 } as const satisfies Record<CheckoutErrorCode, string>;
+
+/** The user's sites that would each cost a Premium: not those we gave it to. */
+const payableSites = (userId: string) => ({
+  userId,
+  isTemporary: false,
+  OR: [
+    { plan: 'FREE' as const },
+    { planSource: { in: ['SITE' as const, 'ACCOUNT' as const] } },
+  ],
+});
+
+/** Dark: no Stripe lookups for plans nobody can buy yet. */
+async function accountPlanPrice(plan: AccountPlan, interval: BillingInterval) {
+  const priceId = accountPlansEnabled() ? accountPriceId(plan, interval) : null;
+  return priceId ? getPriceAmount(priceId) : null;
+}
 
 /** The link for the client, or the matching tRPC error. */
 function checkoutUrl(result: CheckoutResult): { url: string | null } {
@@ -150,44 +166,63 @@ export const stripeRouter = createTRPCRouter({
   // live from Stripe; the credit is the customer's balance (negative = credit).
   getAccountPlan: protectedProcedure.query(async ({ ctx }) => {
     const userId = ctx.session.user.id;
-    const [account, user, siteCount] = await Promise.all([
-      ctx.db.accountSubscription.findUnique({ where: { userId } }),
-      ctx.db.user.findUnique({
-        where: { id: userId },
-        select: { stripeCustomerId: true, accountPlanGrant: true },
-      }),
-      ctx.db.site.count({ where: { userId, isTemporary: false } }),
-    ]);
-
-    const priceFor = async (plan: AccountPlan, interval: BillingInterval) => {
-      // Dark: no Stripe lookups for plans nobody can buy yet.
-      const priceId = accountPlansEnabled()
-        ? accountPriceId(plan, interval)
-        : null;
-      return priceId ? getPriceAmount(priceId) : null;
-    };
-    const [unlMonth, unlYear, ultraMonth, ultraYear, creditBalanceCents] =
+    const [account, user, siteCount, payableSiteCount, freeSites] =
       await Promise.all([
-        priceFor('UNLIMITED', 'month'),
-        priceFor('UNLIMITED', 'year'),
-        priceFor('ULTRA', 'month'),
-        priceFor('ULTRA', 'year'),
-        (async () => {
-          if (!user?.stripeCustomerId) return 0;
-          try {
-            const customer = await stripe.customers.retrieve(
-              user.stripeCustomerId,
-            );
-            return customer.deleted ? 0 : Math.max(0, -customer.balance);
-          } catch (error) {
-            log('Account credit balance lookup failed', SeverityNumber.ERROR, {
-              stripeCustomerId: user.stripeCustomerId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-            return 0;
-          }
-        })(),
+        ctx.db.accountSubscription.findUnique({ where: { userId } }),
+        ctx.db.user.findUnique({
+          where: { id: userId },
+          select: { stripeCustomerId: true, accountPlanGrant: true },
+        }),
+        ctx.db.site.count({ where: { userId, isTemporary: false } }),
+        ctx.db.site.count({ where: payableSites(userId) }),
+        ctx.db.site.findMany({
+          where: { userId, isTemporary: false, plan: 'FREE' },
+          select: {
+            id: true,
+            projectName: true,
+            subscription: { select: { status: true } },
+          },
+          orderBy: { projectName: 'asc' },
+        }),
       ]);
+
+    const premiumPriceIds = {
+      month: premiumPriceId('month'),
+      year: premiumPriceId('year'),
+    };
+    const premiumPrice = async (interval: BillingInterval) =>
+      accountPlansEnabled() ? getPriceAmount(premiumPriceIds[interval]) : null;
+    const [
+      unlMonth,
+      unlYear,
+      ultraMonth,
+      ultraYear,
+      premiumMonth,
+      premiumYear,
+      creditBalanceCents,
+    ] = await Promise.all([
+      accountPlanPrice('UNLIMITED', 'month'),
+      accountPlanPrice('UNLIMITED', 'year'),
+      accountPlanPrice('ULTRA', 'month'),
+      accountPlanPrice('ULTRA', 'year'),
+      premiumPrice('month'),
+      premiumPrice('year'),
+      (async () => {
+        if (!user?.stripeCustomerId) return 0;
+        try {
+          const customer = await stripe.customers.retrieve(
+            user.stripeCustomerId,
+          );
+          return customer.deleted ? 0 : Math.max(0, -customer.balance);
+        } catch (error) {
+          log('Account credit balance lookup failed', SeverityNumber.ERROR, {
+            stripeCustomerId: user.stripeCustomerId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return 0;
+        }
+      })(),
+    ]);
 
     // Same predicate checkout uses: a lapsed plan is bought again, not managed.
     const paidLive = !!account && isLiveSiteStatus(account.status);
@@ -210,6 +245,18 @@ export const stripeRouter = createTRPCRouter({
         ULTRA: { month: ultraMonth, year: ultraYear },
       },
       siteCount,
+      payableSiteCount,
+      // Premium for one site, sold beside the account plans. A site with a
+      // subscription that isn't over can't be bought again (see checkout).
+      premium: {
+        prices: { month: premiumMonth, year: premiumYear },
+        priceIds: premiumPriceIds,
+        sites: freeSites
+          .filter(
+            (s) => !s.subscription || !isLiveSiteStatus(s.subscription.status),
+          )
+          .map((s) => ({ id: s.id, name: s.projectName })),
+      },
     };
   }),
 
@@ -246,10 +293,24 @@ export const stripeRouter = createTRPCRouter({
       month: premiumPriceId('month'),
       year: premiumPriceId('year'),
     };
-    const [monthPrice, yearPrice, tierPercents] = await Promise.all([
+    const [
+      monthPrice,
+      yearPrice,
+      tierPercents,
+      siteCount,
+      payableSiteCount,
+      unlimitedMonth,
+      unlimitedYear,
+    ] = await Promise.all([
       getPriceAmount(priceIds.month),
       getPriceAmount(priceIds.year),
       Promise.all(BUNDLE_TIERS.map((tier) => getTierPercentOff(tier.id))),
+      ctx.db.site.count({
+        where: { userId: ctx.session.user.id, isTemporary: false },
+      }),
+      ctx.db.site.count({ where: payableSites(ctx.session.user.id) }),
+      accountPlanPrice('UNLIMITED', 'month'),
+      accountPlanPrice('UNLIMITED', 'year'),
     ]);
 
     // Ladder rows: full price + one row per configured tier, with the live
@@ -272,6 +333,9 @@ export const stripeRouter = createTRPCRouter({
       priceIds,
       tiers,
       nextSiteDiscountPercent,
+      siteCount,
+      payableSiteCount,
+      unlimitedPrices: { month: unlimitedMonth, year: unlimitedYear },
     };
   }),
 

@@ -19,6 +19,10 @@ Buy Unlimited or Ultra from your account's billing page. If you already pay for 
 
 Why we did it, and what changes if you already pay: [Premium from $3 a month, and one price for all your sites](/blog/premium-from-3-dollars). All plans: [pricing](/pricing).
 
+**Improvements**
+
+- Billing shows Premium and Unlimited side by side and highlights the better deal for the number of sites you have. The buttons on the [pricing page](/pricing) now take you to the plan you picked.
+
 **Fixes**
 
 - Settings that need Premium, and the notes on the Access tab, now link to the site's billing section.

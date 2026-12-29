@@ -8,8 +8,8 @@ vi.mock('@/lib/account-plans', () => ({
   accountPlansEnabled: () => enabled(),
 }));
 vi.mock('next/navigation', () => ({
-  notFound: () => {
-    throw new Error('NEXT_NOT_FOUND');
+  redirect: (to: string) => {
+    throw new Error(`REDIRECT ${to}`);
   },
 }));
 vi.mock('@/trpc/server', () => ({
@@ -22,9 +22,9 @@ vi.mock('@/components/dashboard/account-billing', () => ({
 import BillingPage from './page';
 
 describe('account billing page', () => {
-  it('returns notFound while account plans are disabled', async () => {
+  it('goes to the dashboard while account plans are disabled', async () => {
     enabled.mockReturnValue(false);
-    await expect(BillingPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(BillingPage()).rejects.toThrow('REDIRECT /');
     expect(query).not.toHaveBeenCalled();
   });
 

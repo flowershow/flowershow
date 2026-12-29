@@ -21,9 +21,17 @@ vi.mock('sonner', () => ({
 
 const checkoutMutate = vi.fn();
 const portalMutate = vi.fn();
+const siteCheckoutMutate = vi.fn();
+const capture = vi.fn();
+vi.mock('posthog-js', () => ({
+  default: { capture: (...args: unknown[]) => capture(...args) },
+}));
 vi.mock('@/trpc/react', () => ({
   api: {
     stripe: {
+      createCheckoutSession: {
+        useMutation: () => ({ mutate: siteCheckoutMutate }),
+      },
       createAccountCheckoutSession: {
         useMutation: () => ({ mutate: checkoutMutate }),
       },
@@ -59,7 +67,24 @@ const base: AccountPlanData = {
   creditBalanceCents: 0,
   prices,
   siteCount: 0,
+  payableSiteCount: 0,
+  premium: {
+    prices: {
+      month: { amount: 5, currency: 'USD' },
+      year: { amount: 48, currency: 'USD' },
+    },
+    priceIds: { month: 'price_m', year: 'price_y' },
+    sites: [],
+  },
 };
+
+const site = (id: string) => ({ id, name: `name-${id}` });
+const withSites = (free: string[], siteCount = free.length) => ({
+  ...base,
+  siteCount,
+  payableSiteCount: siteCount,
+  premium: { ...base.premium, sites: free.map(site) },
+});
 
 beforeEach(() => {
   searchParams = new URLSearchParams();
@@ -118,6 +143,79 @@ describe('AccountBilling without a plan', () => {
       plan: 'UNLIMITED',
       interval: 'month',
     });
+  });
+});
+
+describe('AccountBilling, Premium beside the account plans', () => {
+  const highlighted = () =>
+    screen
+      .getAllByRole('region')
+      .filter((el) => el.dataset.highlighted === 'true')
+      .map((el) => el.getAttribute('aria-label'));
+  const premium = () => screen.getByRole('button', { name: 'Choose Premium' });
+
+  it('buys Premium for the only Free site', () => {
+    render(<AccountBilling data={withSites(['a'])} />);
+    expect(screen.getByText('For name-a')).toBeInTheDocument();
+    fireEvent.click(premium());
+    expect(siteCheckoutMutate).toHaveBeenCalledWith({
+      siteId: 'a',
+      priceId: 'price_y',
+    });
+    expect(checkoutMutate).not.toHaveBeenCalled();
+  });
+
+  it('asks which site when there are several, and never guesses', () => {
+    render(<AccountBilling data={withSites(['a', 'b'])} />);
+    expect(premium()).toBeDisabled();
+    fireEvent.click(premium());
+    expect(siteCheckoutMutate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('For which site?'), {
+      target: { value: 'b' },
+    });
+    fireEvent.click(premium());
+    expect(siteCheckoutMutate).toHaveBeenCalledWith({
+      siteId: 'b',
+      priceId: 'price_y',
+    });
+  });
+
+  it('tells someone without a site to make one first', () => {
+    render(<AccountBilling data={base} />);
+    expect(
+      screen.getByRole('link', { name: 'Make your first site' }),
+    ).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('button', { name: 'Choose Premium' })).toBeNull();
+  });
+
+  it('keeps up when the list of Free sites changes', () => {
+    const { rerender } = render(
+      <AccountBilling data={withSites(['a', 'b'])} />,
+    );
+    rerender(<AccountBilling data={withSites(['b'], 2)} />);
+    expect(premium()).toBeEnabled();
+    fireEvent.click(premium());
+    expect(siteCheckoutMutate).toHaveBeenCalledWith({
+      siteId: 'b',
+      priceId: 'price_y',
+    });
+  });
+
+  it('leaves Premium out once every site has it', () => {
+    render(<AccountBilling data={withSites([], 2)} />);
+    expect(screen.queryByRole('region', { name: 'Premium' })).toBeNull();
+    expect(highlighted()).toEqual(['Unlimited']);
+  });
+
+  it.each([
+    ['premium', 'Premium'],
+    ['unlimited', 'Unlimited'],
+    ['ultra', 'Ultra'],
+    ['nonsense', 'Premium'],
+  ])('highlights the plan picked on the pricing page: %s', (plan, name) => {
+    searchParams = new URLSearchParams({ plan });
+    render(<AccountBilling data={withSites(['a'])} />);
+    expect(highlighted()).toEqual([name]);
   });
 });
 
