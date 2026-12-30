@@ -66,6 +66,10 @@ export function registerWebhooksRoutes(registry: OpenAPIRegistry) {
                     })
                     .optional(),
                   suspended_at: z.string().nullable().optional(),
+                  suspended_by: z
+                    .object({ login: z.string() })
+                    .nullable()
+                    .optional(),
                 })
                 .optional(),
               repositories: z

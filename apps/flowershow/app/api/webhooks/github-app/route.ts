@@ -22,7 +22,7 @@ interface WebhookPayload {
     };
     repository_selection: 'all' | 'selected';
     suspended_at: string | null;
-    suspended_by: string | null;
+    suspended_by: { login: string } | null;
   };
   repositories?: Array<{
     id: number;
@@ -237,7 +237,7 @@ async function handleInstallationEvent(data: WebhookPayload) {
           suspendedAt: installation.suspended_at
             ? new Date(installation.suspended_at)
             : null,
-          suspendedBy: installation.suspended_by,
+          suspendedBy: installation.suspended_by?.login ?? null,
           updatedAt: new Date(),
         },
         create: {
@@ -249,7 +249,7 @@ async function handleInstallationEvent(data: WebhookPayload) {
           suspendedAt: installation.suspended_at
             ? new Date(installation.suspended_at)
             : null,
-          suspendedBy: installation.suspended_by,
+          suspendedBy: installation.suspended_by?.login ?? null,
         },
       });
 
@@ -352,7 +352,7 @@ async function handleInstallationEvent(data: WebhookPayload) {
           suspendedAt: installation.suspended_at
             ? new Date(installation.suspended_at)
             : new Date(),
-          suspendedBy: installation.suspended_by,
+          suspendedBy: installation.suspended_by?.login ?? null,
         },
       });
 
