@@ -53,8 +53,8 @@ interface BillingProps {
   bundleInfo?: BundleInfo;
   sitePlan: SitePlan;
   planSource: PlanSource | null;
-  /** When a Premium we granted ends; null or absent for no end. */
-  manualGrantEndsAt?: Date | string | null;
+  /** When a Premium we granted ends; null for no end. */
+  manualGrantEndsAt: Date | null;
   accountPlansEnabled: boolean;
   accountPlan: AccountPlan | null;
 }
@@ -221,7 +221,7 @@ export default function Billing({
                 <p className="text-sm text-stone-500 dark:text-zinc-400">
                   Granted until{' '}
                   {/* UTC: the calendar day stored, whatever the viewer's timezone. */}
-                  {new Date(manualGrantEndsAt).toLocaleDateString('en-US', {
+                  {manualGrantEndsAt.toLocaleDateString('en-US', {
                     year: 'numeric',
                     month: 'long',
                     day: 'numeric',

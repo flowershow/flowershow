@@ -7,7 +7,7 @@
 - `Site.manual_grant_ends_at`, a nullable timestamp. Null means the grant has no end. It is set in the same statement as the grant:
   `UPDATE "Site" SET plan = 'PREMIUM', plan_source = 'MANUAL', manual_grant_ends_at = '2027-12-30' WHERE id = '…';`
 - `scripts/end-manual-grants.ts` takes no file. It lists every site that has an end date and, with `--apply`, ends the ones whose date passed more than 4 days ago (the grace it has today). Ending works as now: the site goes back to whatever its owner pays for, and a site that becomes Free loses its custom domain, in the database and on Vercel.
-- The script clears the date as its last step, and only if the date is still the one it read. A run that fails halfway leaves the site listed, so the next run finishes it; a grant extended while the script runs is left alone.
+- The script clears the date as its last step. A run that fails halfway leaves the site listed, so the next run finishes its plan; a grant whose date was changed before the script's first write to it is left alone. One failing site is reported and the run goes on to the next.
 - The site's billing panel shows "Granted until December 30, 2027" under "Premium (granted by Flowershow)". `stripe.getSiteBillingStatus` returns the date; only the owner gets it, as today.
 
 **Not in this change.**

@@ -60,12 +60,14 @@ const base = {
   bundleInfo,
   sitePlan: 'FREE',
   planSource: null,
+  manualGrantEndsAt: null,
   accountPlansEnabled: false,
   accountPlan: null,
 } as const;
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   capture.mockClear();
   checkoutMutate.mockClear();
   accountCheckoutMutate.mockClear();
@@ -114,7 +116,9 @@ describe('Billing (site settings)', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it('MANUAL site with an end date shows the day it was granted until', () => {
+  it('MANUAL site with an end date shows the day stored, in any timezone', () => {
+    // West of UTC the stored midnight is still the day before.
+    vi.stubEnv('TZ', 'America/New_York');
     render(
       <Billing
         {...base}

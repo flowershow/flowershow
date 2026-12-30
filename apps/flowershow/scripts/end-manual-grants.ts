@@ -21,6 +21,7 @@ import { pathToFileURL } from 'node:url';
 import type { Plan, PlanSource } from '@prisma/client';
 import { env } from '@/env.mjs';
 import { isManualSite } from '@/lib/account-plans';
+import { flushLogs } from '@/lib/otel-logger';
 import { reconcileUserSitePlans } from '@/lib/site-plans';
 import prisma from '@/server/db';
 
@@ -38,8 +39,9 @@ type DatedSite = {
 
 /**
  * End one grant, as read. The date is cleared last, so a run that fails
- * halfway leaves the site listed and the next run finishes it. Both writes
- * are conditional on the date read: a grant extended meanwhile is left alone.
+ * halfway leaves the site listed and the next run finishes its plan (a custom
+ * domain already gone from the database is not retried on Vercel). A grant
+ * whose date changed before the first write is left alone.
  */
 export async function endGrant(site: DatedSite): Promise<string> {
   const { id, manualGrantEndsAt } = site;
@@ -57,7 +59,7 @@ export async function endGrant(site: DatedSite): Promise<string> {
     if (count === 0) return 'changed since it was read, skipped';
   }
   await reconcileUserSitePlans(site.userId);
-  await prisma.site.updateMany({
+  const { count } = await prisma.site.updateMany({
     where: { id, manualGrantEndsAt },
     data: { manualGrantEndsAt: null },
   });
@@ -65,7 +67,51 @@ export async function endGrant(site: DatedSite): Promise<string> {
     where: { id },
     select: { plan: true, planSource: true },
   });
-  return `ended, now ${after?.plan}/${after?.planSource ?? '-'}`;
+  const ended = `ended, now ${after?.plan}/${after?.planSource ?? '-'}`;
+  return count === 1
+    ? ended
+    : `${ended}, but its date changed meanwhile: check the site`;
+}
+
+/** List every dated site and, with `apply`, end the ones past the grace. */
+export async function run(apply: boolean, now = Date.now()): Promise<void> {
+  // Every dated site, manual or not: a date left on a site that is no longer
+  // a grant (a run that failed halfway) is finished and cleared the same way.
+  // Not temporary sites: the reconciler never looks at them.
+  const sites = await prisma.site.findMany({
+    where: { manualGrantEndsAt: { not: null }, isTemporary: false },
+    select: {
+      id: true,
+      userId: true,
+      plan: true,
+      planSource: true,
+      manualGrantEndsAt: true,
+    },
+    orderBy: { manualGrantEndsAt: 'asc' },
+  });
+  if (sites.length === 0) console.log('No site has a grant end date.');
+
+  for (const site of sites) {
+    const { manualGrantEndsAt } = site;
+    if (!manualGrantEndsAt) continue;
+
+    let action = 'not due yet';
+    if (manualGrantEndsAt.getTime() <= now - GRACE_MS) {
+      action = 'end';
+      if (apply) {
+        try {
+          action = await endGrant({ ...site, manualGrantEndsAt });
+        } catch (error) {
+          // One site must not stop the ones after it.
+          action = `FAILED: ${error instanceof Error ? error.message : String(error)}`;
+          process.exitCode = 1;
+        }
+      }
+    }
+    console.log(
+      `${site.id}  until ${manualGrantEndsAt.toISOString().slice(0, 10)}  ${site.plan}/${site.planSource ?? '-'}  ${action}`,
+    );
+  }
 }
 
 async function main() {
@@ -89,35 +135,7 @@ async function main() {
   console.log(
     `Database ${target}${apply ? '' : ' (dry run, nothing written)'}`,
   );
-
-  // Every dated site, manual or not: a date left on a site that is no longer
-  // a grant (a run that failed halfway) is finished and cleared the same way.
-  const sites = await prisma.site.findMany({
-    where: { manualGrantEndsAt: { not: null } },
-    select: {
-      id: true,
-      userId: true,
-      plan: true,
-      planSource: true,
-      manualGrantEndsAt: true,
-    },
-    orderBy: { manualGrantEndsAt: 'asc' },
-  });
-  if (sites.length === 0) console.log('No site has a grant end date.');
-
-  const cutoff = Date.now() - GRACE_MS;
-  for (const site of sites) {
-    const { manualGrantEndsAt } = site;
-    if (!manualGrantEndsAt) continue;
-
-    let action = 'not due yet';
-    if (manualGrantEndsAt.getTime() <= cutoff) {
-      action = apply ? await endGrant({ ...site, manualGrantEndsAt }) : 'end';
-    }
-    console.log(
-      `${site.id}  until ${manualGrantEndsAt.toISOString().slice(0, 10)}  ${site.plan}/${site.planSource ?? '-'}  ${action}`,
-    );
-  }
+  await run(apply);
 }
 
 if (
@@ -129,5 +147,7 @@ if (
       console.error(error);
       process.exitCode = 1;
     })
+    // A failed Vercel domain removal is only logged: send the log before exit.
+    .finally(() => flushLogs())
     .finally(() => prisma.$disconnect());
 }

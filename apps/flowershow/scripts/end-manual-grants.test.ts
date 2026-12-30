@@ -1,16 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/env.mjs', () => ({ env: {} }));
 
 vi.mock('@/server/db', () => ({
-  default: { site: { updateMany: vi.fn(), findUnique: vi.fn() } },
+  default: {
+    site: { findMany: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
+  },
 }));
 
 vi.mock('@/lib/site-plans', () => ({ reconcileUserSitePlans: vi.fn() }));
+vi.mock('@/lib/otel-logger', () => ({ flushLogs: vi.fn() }));
 
 import { reconcileUserSitePlans } from '@/lib/site-plans';
 import prisma from '@/server/db';
-import { endGrant } from './end-manual-grants';
+import { endGrant, run } from './end-manual-grants';
 
 const endsAt = new Date('2027-12-30T00:00:00Z');
 const granted = {
@@ -39,18 +42,18 @@ const clearDate = {
 const writes = () =>
   vi.mocked(prisma.site.updateMany).mock.calls.map(([args]) => args);
 
-describe('endGrant', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(reconcileUserSitePlans).mockResolvedValue({ changed: [] });
-    // Only the two selected fields matter here, not a whole Site row.
-    vi.mocked(prisma.site.findUnique).mockResolvedValue({
-      plan: 'FREE',
-      planSource: null,
-    } as never);
-  });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 });
+  vi.mocked(reconcileUserSitePlans).mockResolvedValue({ changed: [] });
+  // Only the two selected fields matter here, not a whole Site row.
+  vi.mocked(prisma.site.findUnique).mockResolvedValue({
+    plan: 'FREE',
+    planSource: null,
+  } as never);
+});
 
+describe('endGrant', () => {
   it('hands the site to the reconciler and clears the date', async () => {
     expect(await endGrant(granted)).toBe('ended, now FREE/-');
 
@@ -81,5 +84,65 @@ describe('endGrant', () => {
 
     expect(reconcileUserSitePlans).toHaveBeenCalledWith('user-1');
     expect(writes()).toEqual([clearDate]);
+  });
+
+  it('says so when the date changed while the site was being ended', async () => {
+    vi.mocked(prisma.site.updateMany)
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+
+    expect(await endGrant(granted)).toMatch(/date changed meanwhile/);
+  });
+});
+
+describe('run', () => {
+  const GRACE_MS = 4 * 24 * 60 * 60 * 1000;
+  const dueAt = endsAt.getTime() + GRACE_MS;
+  const listed = (...ids: string[]) =>
+    vi
+      .mocked(prisma.site.findMany)
+      .mockResolvedValue(ids.map((id) => ({ ...granted, id })) as never);
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    process.exitCode = undefined;
+  });
+
+  it('writes nothing in a dry run', async () => {
+    listed('site-1');
+
+    await run(false, dueAt);
+
+    expect(prisma.site.updateMany).not.toHaveBeenCalled();
+    expect(reconcileUserSitePlans).not.toHaveBeenCalled();
+  });
+
+  it('ends a grant once its date is 4 days past, not a moment before', async () => {
+    listed('site-1');
+
+    await run(true, dueAt - 1);
+    expect(prisma.site.updateMany).not.toHaveBeenCalled();
+
+    await run(true, dueAt);
+    expect(writes()).toEqual([flip, clearDate]);
+  });
+
+  it('goes on to the next site when one fails, and exits non-zero', async () => {
+    listed('site-1', 'site-2');
+    vi.mocked(reconcileUserSitePlans).mockRejectedValueOnce(
+      new Error('db down'),
+    );
+
+    await run(true, dueAt);
+
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^site-1 .*FAILED: db down$/),
+    );
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringMatching(/^site-2 .*ended, now FREE\/-$/),
+    );
+    expect(process.exitCode).toBe(1);
   });
 });
