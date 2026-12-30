@@ -9,6 +9,7 @@ import {
   accountPriceId,
   type BillingInterval,
   isCoveringAccountStatus,
+  isFreeGrant,
   isLiveSiteStatus,
   premiumPriceId,
   stripeMode,
@@ -46,7 +47,10 @@ const CHECKOUT_ERROR_TRPC_CODE = {
   user_not_found: 'NOT_FOUND',
 } as const satisfies Record<CheckoutErrorCode, string>;
 
-/** The user's sites that would each cost a Premium: not those we gave it to. */
+/**
+ * The user's sites that would each cost a Premium: not those with a manual
+ * grant. A site on a free Stripe subscription counts: its owner pays next.
+ */
 const payableSites = (userId: string) => ({
   userId,
   isTemporary: false,
@@ -457,6 +461,8 @@ export const stripeRouter = createTRPCRouter({
       // stored locally (no schema change), so we read it live. Best-effort:
       // any failure just falls back to no discount / full price.
       let discountPercent = 0;
+      // In the free period we gave it (scripts/grant-premium.ts); not stored.
+      let granted = false;
       if (site.subscription.stripeSubscriptionId) {
         try {
           const subId = site.subscription.stripeSubscriptionId;
@@ -475,6 +481,7 @@ export const stripeRouter = createTRPCRouter({
             (stripeSub as any).discounts?.[0]?.coupon ??
             (stripeSub as any).discounts?.[0];
           discountPercent = coupon?.percent_off ?? 0;
+          granted = isFreeGrant(stripeSub);
         } catch {
           // ignore — fall back to full price display
         }
@@ -486,6 +493,6 @@ export const stripeRouter = createTRPCRouter({
         ? await getPriceAmount(site.subscription.stripePriceId)
         : null;
 
-      return { ...site.subscription, discountPercent, ownPrice };
+      return { ...site.subscription, discountPercent, ownPrice, granted };
     }),
 });

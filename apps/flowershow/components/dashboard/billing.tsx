@@ -183,6 +183,9 @@ export default function Billing({
     createBillingPortalSession.mutate({ siteId });
   };
 
+  // Premium we gave for free, until its owner un-cancels and pays for it.
+  const gift = Boolean(subscription?.granted && subscription.cancelAtPeriodEnd);
+
   // Premium through the account or granted by us: nothing to buy per site.
   if (
     accountPlansEnabled &&
@@ -402,6 +405,13 @@ export default function Billing({
 
         {subscription?.status === 'active' &&
           (() => {
+            // A once-only coupon is gone after the first invoice, so a gift
+            // would show the full price.
+            if (gift) {
+              return (
+                <p className="font-semibold">Free, granted by Flowershow</p>
+              );
+            }
             const interval = subscription.interval as 'month' | 'year';
             const fallback = plans.PREMIUM.price?.[interval];
             const price =
@@ -472,6 +482,8 @@ export default function Billing({
 
         {accountPlansEnabled &&
           !accountPlan &&
+          // Nothing was paid for the free period, so nothing is credited.
+          !subscription?.granted &&
           subscription?.status === 'active' && (
             <p className="text-sm text-stone-600 dark:text-zinc-300">
               {siteCount > activeSiteCount && siteCount > 1
