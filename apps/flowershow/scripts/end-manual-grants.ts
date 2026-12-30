@@ -1,20 +1,27 @@
 /**
- * End the free Premium given to customers who were promised 3 months when they
- * cancelled, before the cancel bonus was removed (bead flowershow-4cx6).
+ * End free Premium that was given to a site by hand for a limited time.
  *
- * The grants are MANUAL, which has no end date. This reads the private list of
- * granted sites (one "<site id><tab><YYYY-MM-DD>" per line, # for comments) and
- * puts each site whose date has passed back on whatever its owner pays for.
- * Ended lines are commented out in the file, so a later grant made by hand to
- * the same site is left alone. No email is sent.
+ * A MANUAL grant has no end date. This reads a private list of granted sites
+ * (one "<site id><tab><YYYY-MM-DD>" per line, # for comments) and puts each
+ * site whose date has passed back on whatever its owner pays for. Ended lines
+ * are commented out in the file, so a later grant made by hand to the same site
+ * is left alone. No email is sent.
+ *
+ * A site listed more than once, in one list or several, ends on its earliest
+ * date: keep one line per site across all lists.
  *
  * USAGE (from apps/flowershow, with production env vars set):
  *
- *   npx tsx scripts/end-cancel-bonus.ts <list.tsv>           # dry run
- *   npx tsx scripts/end-cancel-bonus.ts <list.tsv> --apply
+ *   npx tsx scripts/end-manual-grants.ts <list.tsv>           # dry run
+ *   npx tsx scripts/end-manual-grants.ts <list.tsv> --apply
  *
- * The list holds customer data: keep it out of this repo. Delete this script,
- * and drop User.cancelBonusGrantedAt, once every line has ended.
+ * The lists hold customer data: keep them out of this repo. Lists in use:
+ * - the 3 months promised to customers who cancelled before the cancel bonus
+ *   was removed (bead flowershow-4cx6). Drop User.cancelBonusGrantedAt once
+ *   every line of it has ended.
+ * - the free year given for telling us why they cancelled (bead
+ *   flowershow-16b7).
+ * Delete this script once every line of every list has ended.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +30,8 @@ import { isManualSite } from '@/lib/account-plans';
 import { reconcileUserSitePlans } from '@/lib/site-plans';
 import prisma from '@/server/db';
 
-// The listed dates can be up to 3 days before the ones customers were emailed.
+// Cancel-bonus dates can be up to 3 days before the ones customers were
+// emailed. Every grant gets the same grace.
 const GRACE_MS = 4 * 24 * 60 * 60 * 1000;
 
 function parseLine(line: string): { id: string; until: Date } | null {
