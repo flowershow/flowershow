@@ -29,7 +29,7 @@ model User {
   role                Role                 @default(USER)
   createdAt           DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime             @updatedAt @map("updated_at")
-  cancelBonusGrantedAt DateTime?           @map("cancel_bonus_granted_at")
+  cancelBonusGrantedAt DateTime?           @map("cancel_bonus_granted_at") // unused since the cancel bonus was removed; drop later
   signedUpToRead      Boolean              @default(false) @map("signed_up_to_read") // came to read someone's site; cleared with their first own site (lib/new-account.ts)
   storagePoolWarningSentAt DateTime?       @map("storage_pool_warning_sent_at") // last Free-pool over-limit email
   accounts            Account[]

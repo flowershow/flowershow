@@ -169,7 +169,6 @@ const USER = {
   email: 'ada@example.com',
   name: 'Ada',
   stripeCustomerId: 'cus_acct_1',
-  cancelBonusGrantedAt: null as Date | null,
 };
 
 const sitesOf = (): Record<string, any> =>
@@ -332,7 +331,7 @@ describe('consolidated per-site events', () => {
     expectSilent();
   });
 
-  it('a consolidated update with cancel_at_period_end grants no bonus and sends nothing', async () => {
+  it('a consolidated update with cancel_at_period_end sends nothing', async () => {
     seedConsolidating();
 
     await fire(

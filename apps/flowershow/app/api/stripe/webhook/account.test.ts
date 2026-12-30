@@ -127,7 +127,6 @@ const USER = {
   email: 'ada@example.com',
   name: 'Ada',
   stripeCustomerId: 'cus_acct_1' as string | null,
-  cancelBonusGrantedAt: null as Date | null,
 };
 
 function site(id: string, overrides: Record<string, unknown> = {}) {
@@ -266,7 +265,6 @@ describe('account subscription webhooks', () => {
     expect(sitesOf().b).toMatchObject({ plan: 'PREMIUM' });
     expect(sendEmail).not.toHaveBeenCalled();
     expect(sendTransactionalEmail).not.toHaveBeenCalled();
-    expect(db.snapshot().users[0]!.cancelBonusGrantedAt).toBeNull();
     expect(posthogCapture).toHaveBeenCalledTimes(1);
     expect(posthogCapture).toHaveBeenCalledWith(
       expect.objectContaining({

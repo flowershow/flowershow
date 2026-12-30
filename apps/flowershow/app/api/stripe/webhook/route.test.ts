@@ -91,7 +91,6 @@ const USER = {
   id: 'user-1',
   email: 'ada@example.com',
   name: 'Ada Lovelace',
-  cancelBonusGrantedAt: null as Date | null,
 };
 
 function makeDbSubscription(overrides: Record<string, unknown> = {}) {
@@ -287,6 +286,20 @@ describe('stripe webhook — cancellation split', () => {
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         subject: 'Your Flowershow subscription has been cancelled',
+      }),
+    );
+    // The stored and emailed end date is Stripe's: nothing is added to it.
+    const periodEnd = new Date(1893456000 * 1000);
+    expect(prisma.subscription.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ currentPeriodEnd: periodEnd }),
+      }),
+    );
+    expect(lastEmailText()).toContain(
+      periodEnd.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
       }),
     );
   });

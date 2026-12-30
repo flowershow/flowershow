@@ -55,7 +55,7 @@ export function computeUnusedCreditCents(input: {
 
 // The paid invoice for the subscription's current Stripe period. Matching on
 // the line period skips later proration invoices, and uses Stripe's period
-// rather than the DB one, which the cancel bonus may have extended.
+// rather than the DB one, which the old cancel bonus may have extended.
 async function findCurrentPeriodInvoice(
   subscription: Stripe.Subscription,
 ): Promise<Stripe.Invoice | null> {
