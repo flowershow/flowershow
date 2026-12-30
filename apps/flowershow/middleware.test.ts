@@ -9,10 +9,11 @@ import { RENDER_PAGE_HEADER } from './lib/page-like-file';
 import type { SiteRole } from './lib/site-authz';
 import { siteKeyBytes } from './lib/site-hmac-key';
 import { ownerCookieName, STATE_PATTERN } from './lib/site-owner-session';
-import {
+import middleware, {
   ensureSiteAccess,
   fetchSite,
   fetchSiteByDomain,
+  hasNulByte,
   type LookedUpSite,
   legacyDashboardRedirect,
   rewriteRawIfNeeded,
@@ -37,6 +38,46 @@ function rewriteTarget(res: ReturnType<typeof rewriteRawIfNeeded>): URL {
   if (!header) throw new Error('expected a rewrite response');
   return new URL(header);
 }
+
+describe('NUL byte in the URL', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    '/api/raw/victim/notes/a%00b',
+    '/tags/x%00',
+    '/api/x?path=a%00b',
+    '/api/raw/victim/notes/a\0b',
+  ])('finds it in %j', (path) => {
+    expect(hasNulByte(makeReq(path).nextUrl)).toBe(true);
+  });
+
+  it.each([
+    '/api/raw/victim/notes/a.png?v=1',
+    '/a%2500b',
+    '/my%20note',
+    '/2000/100',
+  ])('leaves %s alone', (path) => {
+    expect(hasNulByte(makeReq(path).nextUrl)).toBe(false);
+  });
+
+  it.each([
+    'http://localhost/api/raw/victim/notes/a%00b',
+    'http://notes-victim.test.localhost/tags/x%00',
+  ])('answers 400 without a site lookup for %s', async (address) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const req = new NextRequest(address, {
+      headers: { host: new URL(address).host },
+    });
+    expect((await middleware(req)).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('lets an encoded percent sign through to the API route', async () => {
+    const res = await middleware(makeReq('/api/raw/victim/notes/a%2500b'));
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+  });
+});
 
 describe('rewriteRawIfNeeded — query strings on raw files (#1345)', () => {
   it('serves a raw .html file that carries a query string, with the query kept out of the blob path', () => {

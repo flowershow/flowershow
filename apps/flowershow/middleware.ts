@@ -44,6 +44,10 @@ export const config = {
 export default async function middleware(req: NextRequest) {
   const url = req.nextUrl;
 
+  if (hasNulByte(url)) {
+    return new NextResponse('400 Bad Request', { status: 400 });
+  }
+
   // Handle CORS for API routes (Obsidian plugin)
   if (url.pathname.startsWith('/api/')) {
     const origin = req.headers.get('origin');
@@ -394,6 +398,15 @@ const OAUTH_ENDPOINTS = new Set([
   '/oauth/register',
   '/oauth/revoke',
 ]);
+
+/**
+ * Postgres refuses a NUL byte in text, so a query with one fails with a 500.
+ * The URL parser keeps `%00` encoded and encodes a raw NUL the same way.
+ * `%2500` does not match: it is a percent sign and `00`, valid in a file name.
+ */
+export function hasNulByte(url: Pick<URL, 'pathname' | 'search'>): boolean {
+  return url.pathname.includes('%00') || url.search.includes('%00');
+}
 
 /**
  * Old dashboard URLs on the cloud domain that now live elsewhere. Handled here
