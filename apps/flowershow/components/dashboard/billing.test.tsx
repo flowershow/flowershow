@@ -304,6 +304,47 @@ describe('Billing (site settings)', () => {
     ).toBeTruthy();
   });
 
+  describe('Premium we gave for free', () => {
+    const granted = {
+      status: 'active',
+      interval: 'year',
+      discountPercent: 0,
+      ownPrice: { amount: 77, currency: 'USD' },
+      currentPeriodEnd: new Date('2027-12-30T00:00:00Z'),
+      cancelAtPeriodEnd: true,
+      granted: true,
+    };
+
+    it('shows no price and no credit for unused time while it is set to end', () => {
+      render(
+        <Billing
+          {...base}
+          accountPlansEnabled
+          planSource="SITE"
+          subscription={granted}
+        />,
+      );
+      expect(screen.getByText('Free, granted by Flowershow')).toBeTruthy();
+      expect(screen.queryByText('$77')).toBeNull();
+      expect(screen.queryByText(/billed annually/)).toBeNull();
+      expect(screen.queryByText(/credited/)).toBeNull();
+      expect(screen.getByText(/Your subscription will end on/)).toBeTruthy();
+    });
+
+    it('shows the price again once the owner un-cancels', () => {
+      render(
+        <Billing
+          {...base}
+          accountPlansEnabled
+          planSource="SITE"
+          subscription={{ ...granted, cancelAtPeriodEnd: false }}
+        />,
+      );
+      expect(screen.getByText('$77')).toBeTruthy();
+      expect(screen.queryByText('Free, granted by Flowershow')).toBeNull();
+    });
+  });
+
   it("shows the subscriber's own price, not today's Premium price", () => {
     render(
       <Billing

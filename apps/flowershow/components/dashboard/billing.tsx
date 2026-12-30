@@ -402,6 +402,13 @@ export default function Billing({
 
         {subscription?.status === 'active' &&
           (() => {
+            // A once-only coupon is gone after the first invoice, so a gift
+            // would show the full price.
+            if (gift) {
+              return (
+                <p className="font-semibold">Free, granted by Flowershow</p>
+              );
+            }
             const interval = subscription.interval as 'month' | 'year';
             const fallback = plans.PREMIUM.price?.[interval];
             const price =
@@ -472,6 +479,7 @@ export default function Billing({
 
         {accountPlansEnabled &&
           !accountPlan &&
+          !gift &&
           subscription?.status === 'active' && (
             <p className="text-sm text-stone-600 dark:text-zinc-300">
               {siteCount > activeSiteCount && siteCount > 1

@@ -457,6 +457,8 @@ export const stripeRouter = createTRPCRouter({
       // stored locally (no schema change), so we read it live. Best-effort:
       // any failure just falls back to no discount / full price.
       let discountPercent = 0;
+      // Premium we gave for free (scripts/grant-premium.ts), also not stored.
+      let granted = false;
       if (site.subscription.stripeSubscriptionId) {
         try {
           const subId = site.subscription.stripeSubscriptionId;
@@ -475,6 +477,7 @@ export const stripeRouter = createTRPCRouter({
             (stripeSub as any).discounts?.[0]?.coupon ??
             (stripeSub as any).discounts?.[0];
           discountPercent = coupon?.percent_off ?? 0;
+          granted = Boolean(stripeSub.metadata?.grant);
         } catch {
           // ignore — fall back to full price display
         }
@@ -486,6 +489,6 @@ export const stripeRouter = createTRPCRouter({
         ? await getPriceAmount(site.subscription.stripePriceId)
         : null;
 
-      return { ...site.subscription, discountPercent, ownPrice };
+      return { ...site.subscription, discountPercent, ownPrice, granted };
     }),
 });
