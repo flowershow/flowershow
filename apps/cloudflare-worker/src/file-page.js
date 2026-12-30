@@ -179,7 +179,7 @@ export async function processFilePage({
       body: '',
       metadata,
     });
-    await recheckSearchedPage({
+    const replacedBy = await recheckSearchedPage({
       sql,
       typesense,
       env,
@@ -188,6 +188,22 @@ export async function processFilePage({
       path,
       sha,
     });
+    if (replacedBy) {
+      await updatePublishFile(sql, publishId, path, 'success');
+      // As a retry, so that the stored version is indexed again, PDF text
+      // included, although its Blob is already there.
+      return processFilePage({
+        storage,
+        sql,
+        typesense,
+        env,
+        siteId,
+        path,
+        key,
+        publishId,
+        attempt: attempt + 1,
+      });
+    }
   }
   await updatePublishFile(sql, publishId, path, 'success');
 

@@ -366,7 +366,7 @@ async function processMarkdownFile({
   const sha = await computeGitBlobSha(contentBytes);
   const size = contentBytes.length;
 
-  const { blobId, fileError, replacedBy } = await indexMarkdownPage({
+  const { fileError } = await indexMarkdownPage({
     storage,
     sql,
     typesense,
@@ -378,44 +378,24 @@ async function processMarkdownFile({
     sha,
     size,
     publishId,
+    readVersion: (version) => readMarkdownVersion(storage, key, version),
   });
   if (fileError) {
     await updatePublishFile(sql, publishId, path, 'error', fileError);
   } else {
     await updatePublishFile(sql, publishId, path, 'success');
   }
+}
 
-  // Search may now hold this older version: write the stored one again. Each
-  // round means yet another edit landed during the last one.
-  let newerSha = replacedBy;
-  while (newerSha) {
-    let bytes;
-    try {
-      bytes = await readFileBytes(storage, key);
-    } catch (err) {
-      // Deleted: its DeleteObject event cleans up.
-      if (err?.code === 'NOT_FOUND') return;
-      throw err;
-    }
-    // An even newer version, whose own event will index it.
-    if ((await computeGitBlobSha(bytes)) !== newerSha) return;
-    const newer = await parseMarkdown({
-      markdown: new TextDecoder().decode(bytes),
-      path,
-    });
-    const result = await updatePageSearch({
-      sql,
-      typesense,
-      env,
-      siteId,
-      blobId,
-      path,
-      sha: newerSha,
-      body: newer.body,
-      metadata: newer.metadata,
-      tags: extractTags(newer.body, newer.metadata),
-    });
-    newerSha = result.replacedBy;
+/** The stored Markdown if it is still version `sha`, else null. */
+async function readMarkdownVersion(storage, key, sha) {
+  try {
+    const bytes = await readFileBytes(storage, key);
+    if ((await computeGitBlobSha(bytes)) !== sha) return null;
+    return new TextDecoder().decode(bytes);
+  } catch (err) {
+    if (err?.code === 'NOT_FOUND' || err?.code === 'TOO_LARGE') return null;
+    throw err;
   }
 }
 
@@ -427,10 +407,12 @@ async function processMarkdownFile({
  *
  * The caller sets the PublishFile status: `fileError` is an author-facing
  * problem with a live page (bad frontmatter, a document search rejected);
- * `blobId` is null when the page was not published; `replacedBy` is the sha of
- * a newer version stored meanwhile, which search may not reflect.
+ * `blobId` is null when the page was not published; `replaced` says that a
+ * newer version was stored meanwhile. Search is then written again from
+ * `readVersion(sha)`: that version's markdown, or null when it is gone too
+ * (the event of what came after it updates search).
  *
- * @returns {Promise<{ blobId: string|null, fileError: string|null, replacedBy: string|null }>}
+ * @returns {Promise<{ blobId: string|null, fileError: string|null, replaced: boolean }>}
  */
 export async function indexMarkdownPage({
   storage,
@@ -445,6 +427,7 @@ export async function indexMarkdownPage({
   size,
   publishId,
   extraMetadata,
+  readVersion,
 }) {
   const { metadata, body, permalink, shouldPublish, frontmatterError } =
     await parseMarkdown({
@@ -458,7 +441,7 @@ export async function indexMarkdownPage({
     // unnoticed. The resulting DeleteObject event drives Blob/Typesense cleanup.
     await updatePublishFile(sql, publishId, path, 'success');
     await deleteFile(storage, siteId, branch, path);
-    return { blobId: null, fileError: null, replacedBy: null };
+    return { blobId: null, fileError: null, replaced: false };
   }
 
   const pageMetadata = extraMetadata
@@ -481,21 +464,36 @@ export async function indexMarkdownPage({
   await syncLinks(sql, siteId, blobId, markdown);
   const tags = extractTags(body, metadata);
   await syncTags(sql, siteId, blobId, tags);
+  const page = { sql, typesense, env, siteId, blobId, path };
   const { searchError, replacedBy } = await updatePageSearch({
-    sql,
-    typesense,
-    env,
-    siteId,
-    blobId,
-    path,
+    ...page,
     sha,
     body,
     metadata,
     tags,
   });
+  // Each round means that yet another version was stored during the last one.
+  let newerSha = replacedBy;
+  while (newerSha) {
+    const newerMarkdown = await readVersion(newerSha);
+    if (newerMarkdown === null) break;
+    const newer = await parseMarkdown({ markdown: newerMarkdown, path });
+    const result = await updatePageSearch({
+      ...page,
+      sha: newerSha,
+      body: newer.body,
+      metadata: newer.metadata,
+      tags: extractTags(newer.body, newer.metadata),
+    });
+    newerSha = result.replacedBy;
+  }
   // The page is live, but bad frontmatter or a document search rejected is
   // still an error the author must see (fl output, dashboard publish history).
-  return { blobId, fileError: frontmatterError ?? searchError, replacedBy };
+  return {
+    blobId,
+    fileError: frontmatterError ?? searchError,
+    replaced: replacedBy !== null && replacedBy !== sha,
+  };
 }
 
 /** Write or drop the search document of a stored page, as its content asks. */
@@ -1047,9 +1045,9 @@ export async function removeFromTypesense({
  * seconds, and the page can be deleted, replaced or lose its address meanwhile.
  * The event that did so has then already updated search, before our write. So
  * drop the document if its page is gone. A replaced page keeps it, as it may
- * already be the newer version's.
+ * already be the newer version's: the caller indexes that version again.
  *
- * @returns {Promise<string|null>} the newer version's sha if it was replaced
+ * @returns {Promise<string|null>} the sha to index again, if any
  */
 export async function recheckSearchedPage({
   sql,
@@ -1061,14 +1059,17 @@ export async function recheckSearchedPage({
   sha,
 }) {
   if (!typesense) return null;
-  const [row] = await sql`
-    SELECT sha, app_path FROM "Blob" WHERE id = ${blobId}
-  `;
-  if (!row || row.app_path === null) {
-    await removeFromTypesense({ typesense, env, siteId, blobId, path });
-    return null;
-  }
-  return row.sha === sha ? null : row.sha;
+  const readPageSha = async () => {
+    const [row] = await sql`
+      SELECT sha FROM "Blob" WHERE id = ${blobId} AND app_path IS NOT NULL
+    `;
+    return row?.sha ?? null;
+  };
+  const current = await readPageSha();
+  if (current) return current === sha ? null : current;
+  await removeFromTypesense({ typesense, env, siteId, blobId, path });
+  // The page may have got its address back while the delete was in flight
+  return readPageSha();
 }
 
 /**

@@ -46,7 +46,7 @@ function createSql(respond = () => undefined) {
       blob = { app_path: values[3], sha: values[5] };
       return [{ id: 'blob-new' }];
     }
-    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && blob) {
+    if (text.startsWith('SELECT sha FROM "Blob"') && blob?.app_path) {
       return [blob];
     }
     return [];
@@ -169,11 +169,31 @@ describe('processFilePage', () => {
   test('a PDF deleted while it is indexed does not stay in search', async () => {
     const { run, typesense } = setup({
       respond: (text) =>
-        text.startsWith('SELECT sha, app_path FROM "Blob"') ? [] : undefined,
+        text.startsWith('SELECT sha FROM "Blob"') ? [] : undefined,
     });
     await run();
     expect(typesense.upsertDocument).toHaveBeenCalledTimes(1);
     expect(typesense.deleteDocument).toHaveBeenCalledWith(SITE, 'blob-new');
+  });
+
+  test('a PDF replaced while it is indexed is indexed again, and its text too', async () => {
+    let checks = 0;
+    const { run, queries, typesense, create } = setup({
+      respond: (text) =>
+        text.startsWith('SELECT sha FROM "Blob"') && ++checks === 1
+          ? [{ sha: 'newer' }]
+          : undefined,
+    });
+    await run();
+    expect(typesense.upsertDocument).toHaveBeenCalledTimes(2);
+    // Only the stored version's text is extracted, under an id of its own
+    expect(create).toHaveBeenCalledTimes(1);
+    const plain = setup();
+    await plain.run();
+    expect(create.mock.calls[0][0].id).not.toBe(
+      plain.create.mock.calls[0][0].id,
+    );
+    expect(publishFileUpdates(queries)[0].text).toContain("'success'");
   });
 
   test('a page that lost its address gets no search document', async () => {

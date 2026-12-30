@@ -80,7 +80,7 @@ function createSql(respond = () => undefined, log = []) {
       blob = { app_path: values[3], sha: values[5] };
       return [{ id: 'blob-1' }];
     }
-    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && blob) {
+    if (text.startsWith('SELECT sha FROM "Blob"') && blob?.app_path) {
       return [blob];
     }
     return [];
@@ -252,6 +252,30 @@ describe('indexConvertedDocument', () => {
     const update = publishFileUpdate(ctx);
     expect(update.text).toContain("SET status = 'canceled'");
     expect(update.text).toContain("status = 'uploading'");
+  });
+
+  test('replaced while it is indexed: search gets the newer text, whose folder is kept', async () => {
+    const newerSha = 'b'.repeat(40);
+    const newer = `${DERIVED}${newerSha}/index.md`;
+    const contents = [];
+    const ctx = await setup({
+      respond: (text) =>
+        text.startsWith('SELECT sha FROM "Blob"')
+          ? [{ sha: newerSha }]
+          : undefined,
+    });
+    const recordingTypesense = {
+      upsertDocument: async (_, document) => {
+        contents.push(document.content);
+        ctx.objects.set(newer, { bytes: new TextEncoder().encode('# Newer') });
+      },
+    };
+
+    await indexConvertedDocument(args(ctx, { typesense: recordingTypesense }));
+
+    expect(contents).toEqual(['# Q3 Report\n\nRevenue grew.', '# Newer']);
+    expect(derivedKeys(ctx.objects)).toContain(newer);
+    expect(publishFileUpdate(ctx).text).toContain("status = 'success'");
   });
 
   test('when report.md has the same URL, stores the docx as a plain download and succeeds', async () => {

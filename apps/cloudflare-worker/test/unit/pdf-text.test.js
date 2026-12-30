@@ -42,15 +42,17 @@ function memoryR2(files) {
 function setup({
   bytes = TEXT_PDF,
   updateRows = [{ id: 'blob-1' }],
-  deleted = false,
+  pageSha = async () => computeGitBlobSha(bytes ?? TEXT_PDF),
 } = {}) {
   const queries = [];
-  const sql = (strings, ...values) => {
+  const files = bytes ? { [KEY]: bytes } : {};
+  const sql = async (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
     if (text.startsWith('UPDATE "Blob"')) return updateRows;
-    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && !deleted) {
-      return [{ sha: 'any', app_path: '/report' }];
+    if (text.startsWith('SELECT sha FROM "Blob"')) {
+      const sha = await pageSha();
+      return sha ? [{ sha }] : [];
     }
     return [];
   };
@@ -60,7 +62,7 @@ function setup({
   };
   const run = async (overrides = {}) =>
     indexPdfText({
-      storage: memoryR2(bytes ? { [KEY]: bytes } : {}),
+      storage: memoryR2(files),
       sql,
       typesense,
       env: {},
@@ -78,7 +80,7 @@ function setup({
     expect(typeof update.values[0]).toBe('object');
     return update.values[0];
   };
-  return { run, queries, typesense, patch };
+  return { run, queries, typesense, patch, files };
 }
 
 describe('extractPdfText', () => {
@@ -171,10 +173,23 @@ describe('indexPdfText', () => {
   });
 
   test('a PDF deleted while its text is indexed does not stay in search', async () => {
-    const { run, typesense } = setup({ deleted: true });
+    const { run, typesense } = setup({ pageSha: async () => null });
     await run();
     expect(typesense.upsertDocument).toHaveBeenCalledTimes(1);
     expect(typesense.deleteDocument).toHaveBeenCalledWith(SITE, 'blob-1');
+  });
+
+  test('a PDF replaced while its text is indexed ends with the newer text', async () => {
+    const { run, typesense, files } = setup({
+      pageSha: async () => computeGitBlobSha(files[KEY]),
+    });
+    typesense.upsertDocument.mockImplementationOnce(async () => {
+      files[KEY] = SCANNED_PDF;
+    });
+    await run();
+    expect(typesense.upsertDocument).toHaveBeenCalledTimes(2);
+    expect(typesense.upsertDocument.mock.calls[0][1].content).not.toBe('');
+    expect(typesense.upsertDocument.mock.calls[1][1].content).toBe('');
   });
 
   test('a changed file (sha mismatch) is left alone', async () => {

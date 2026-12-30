@@ -134,7 +134,7 @@ export async function indexPdfText({
     body: text.slice(0, MAX_SEARCH_CHARS),
     metadata: patch,
   });
-  await recheckSearchedPage({
+  const replacedBy = await recheckSearchedPage({
     sql,
     typesense,
     env,
@@ -143,5 +143,16 @@ export async function indexPdfText({
     path,
     sha,
   });
+  if (replacedBy) {
+    return indexPdfText({
+      storage,
+      sql,
+      typesense,
+      env,
+      siteId,
+      path,
+      sha: replacedBy,
+    });
+  }
   await revalidateSite({ env, siteId });
 }

@@ -665,7 +665,7 @@ function createRecordingSql() {
       blob = { app_path: values[3], sha: values[5] };
       return [{ id: 'blob-1' }];
     }
-    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && blob) {
+    if (text.startsWith('SELECT sha FROM "Blob"') && blob?.app_path) {
       return [blob];
     }
     return [];

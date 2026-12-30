@@ -113,8 +113,8 @@ function createRecordingSql(rows = {}) {
       rows.blob = { app_path: values[3], sha: values[5] };
       return [{ id: 'blob-1' }];
     }
-    if (text.startsWith('SELECT sha, app_path FROM "Blob"')) {
-      return rows.blob ? [rows.blob] : [];
+    if (text.startsWith('SELECT sha FROM "Blob"')) {
+      return rows.blob?.app_path && values[0] === 'blob-1' ? [rows.blob] : [];
     }
     if (text.startsWith('DELETE FROM "Blob"')) return rows.deleted ?? [];
     return [];
@@ -131,7 +131,7 @@ function createR2Storage(file) {
       get: async () => {
         const bytes = new TextEncoder().encode(file.content);
         return {
-          size: bytes.length,
+          size: file.size ?? bytes.length,
           arrayBuffer: async () => bytes.buffer,
         };
       },
@@ -308,6 +308,32 @@ test('a page replaced twice during its upserts ends with the last version in sea
 
   expect(documents).toEqual({ 'blob-1': '# Third' });
   expect(result).toEqual({ status: 'success', error: null });
+});
+
+test('a newer version too large to index does not fail the older publish', async () => {
+  const state = { rows: {}, file: {} };
+  mockCollection(async (n) => {
+    if (n !== 1) return;
+    await replaceWith('# Second', state);
+    state.file.size = 1024 ** 3;
+  });
+
+  const result = await publish('# First', state);
+
+  expect(result).toEqual({ status: 'success', error: null });
+  expect(posthogEvents).toEqual([]);
+});
+
+test('a page that got its address back during the delete is in search', async () => {
+  const rows = {};
+  const documents = mockCollection((n) => {
+    if (n === 1) rows.blob = { ...rows.blob, app_path: null };
+    if (n === 2) rows.blob = { ...rows.blob, app_path: '/a' };
+  });
+
+  await publish('# Hello', { rows });
+
+  expect(documents).toEqual({ 'blob-1': '# Hello' });
 });
 
 test('a page made a draft during its upsert does not stay in search', async () => {

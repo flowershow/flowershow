@@ -151,7 +151,7 @@ export async function indexConvertedDocument({
 
   // Deferred: the file could still be replaced between the sha check above and
   // these writes; the newer version's workflow then rewrites the Blob.
-  const { blobId, fileError } = await indexMarkdownPage({
+  const { blobId, fileError, replaced } = await indexMarkdownPage({
     storage,
     sql,
     typesense,
@@ -163,6 +163,8 @@ export async function indexConvertedDocument({
     size,
     publishId,
     extraMetadata: { convertedWith: CONVERTED_WITH },
+    readVersion: (version) =>
+      readDerivedMarkdown(storage, siteId, path, version),
   });
 
   if (blobId === null) {
@@ -204,6 +206,8 @@ export async function indexConvertedDocument({
   // This purge comes after the PublishFile flip, so it also covers the
   // publish-completion purge that revalidateIfPublishDone would make.
   await revalidateSite({ env, siteId });
+  // The newer version's folder is in use, and its own workflow deletes ours.
+  if (replaced) return;
   await deleteStoragePrefix(storage, `${siteId}/main/${derivedPrefix(path)}`, {
     except: ownFolder,
   });
