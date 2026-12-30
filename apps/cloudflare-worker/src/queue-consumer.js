@@ -31,6 +31,8 @@ import { captureError, generateId } from './utils.js';
 // They are not Blobs, so their own R2 events are ignored.
 const DERIVED_KEY = /^[^/]+\/main\/derived\//;
 
+const RAW_PREFIX = /^[^/]+\/[^/]+\/raw\//;
+
 /** Seconds to wait before each retry: one per `max_retries` in wrangler.flowershow.toml. */
 export const RETRY_DELAYS = [5, 30, 120];
 
@@ -48,7 +50,20 @@ function isPermanent(err) {
 export async function handleMessage({ msg, storage, sql, typesense, env }) {
   const rawKey = msg.body.object.key;
   if (DERIVED_KEY.test(rawKey)) return msg.ack();
-  const { siteId, branch, path } = parseObjectKey(rawKey);
+  const parsed = parseObjectKey(rawKey);
+  if (!parsed) {
+    // Objects outside raw/ (site logos, `_restricted/`) are not site content.
+    // A raw/ key without a path is a bug in whatever wrote it.
+    if (RAW_PREFIX.test(rawKey)) {
+      await captureError(env, {
+        source: 'worker_queue',
+        error_name: 'Error',
+        error_message: `Invalid key format: ${rawKey}`,
+      });
+    }
+    return msg.ack();
+  }
+  const { siteId, branch, path } = parsed;
 
   // The app serves content only from `{siteId}/main/raw/`. Ignore other
   // prefixes (leftovers from syncs that wrote under the git branch): Blob rows
@@ -511,11 +526,13 @@ globalThis.Buffer = globalThis.Buffer || NodeBuffer;
 
 /**
  * Parse the R2/S3 object key into its components.
- * Expected format: {siteId}/{branch}/raw/{path}
+ * Expected format: {siteId}/{branch}/raw/{path}. Returns null for any other
+ * key: the bucket also holds objects that are not site content.
  */
 export function parseObjectKey(rawKey) {
-  const m = rawKey.match(/^([^/]+)\/([^/]+)\/raw\/(.+)$/);
-  if (!m) throw new Error(`Invalid key format: ${rawKey}`);
+  // `s`: a file name may contain a newline
+  const m = rawKey.match(/^([^/]+)\/([^/]+)\/raw\/(.+)$/s);
+  if (!m) return null;
   const [, siteId, branch, path] = m;
   return { siteId, branch, path };
 }

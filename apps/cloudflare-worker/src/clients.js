@@ -38,6 +38,9 @@ export function getPostgresClient(env) {
   });
 }
 
+// One entry per try.
+const TYPESENSE_TIMEOUTS_MS = [5000, 10_000];
+
 /**
  * Typesense client built on the runtime's `fetch`, not the `typesense` SDK: the
  * SDK sends requests through axios, whose fetch adapter (>= 1.20) always sets
@@ -45,20 +48,26 @@ export function getPostgresClient(env) {
  * Non-2xx responses throw an Error carrying `httpStatus` and `reason` (the
  * `message` from Typesense's JSON error body, e.g. "Field `authors` must be an
  * array.").
+ *
+ * A request that times out, loses its connection or gets a 429 or 5xx is tried
+ * once more, because a page whose request fails is left out of search. The
+ * timeouts are long because a queue batch sends more requests at once than the
+ * six connections a Worker may have waiting for headers, and a request's
+ * timeout also runs while it waits for its turn.
  */
 export function getTypesenseClient(env) {
   if (!env.TYPESENSE_API_KEY || !env.TYPESENSE_HOST) return null;
   const baseUrl = `${env.TYPESENSE_PROTOCOL}://${env.TYPESENSE_HOST}:${env.TYPESENSE_PORT}`;
 
-  async function request(method, path, body) {
+  async function send(method, path, body, timeoutMs) {
     const res = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
         'X-TYPESENSE-API-KEY': env.TYPESENSE_API_KEY,
         'Content-Type': 'application/json',
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(2000),
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       const text = await res.text();
@@ -75,7 +84,26 @@ export function getTypesenseClient(env) {
       error.reason = reason;
       throw error;
     }
-    return res.json();
+    // The timeout can also fire while the body is read
+    return await res.json();
+  }
+
+  async function request(method, path, document) {
+    const body = document === undefined ? undefined : JSON.stringify(document);
+    const [firstTimeout, secondTimeout] = TYPESENSE_TIMEOUTS_MS;
+    try {
+      return await send(method, path, body, firstTimeout);
+    } catch (error) {
+      // No status: a timeout or a network failure. workerd throws a plain
+      // Error for the latter, so the error's class says nothing.
+      const status = error.httpStatus;
+      if (status && status !== 429 && status < 500) throw error;
+    }
+    // Random, so that a batch's failed requests don't all come back at once
+    await new Promise((resolve) =>
+      setTimeout(resolve, 250 + Math.random() * 500),
+    );
+    return send(method, path, body, secondTimeout);
   }
 
   const collection = (name) => `/collections/${encodeURIComponent(name)}`;
