@@ -10,6 +10,15 @@ import {
 } from '@/lib/account-plans';
 import { formatVisits, perMonthDisplay } from '@/lib/price-display';
 
+// UTC: the calendar day stored, whatever the viewer's timezone.
+export const formatBillingDate = (date: Date | string) =>
+  new Date(date).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+
 export const PREMIUM_BLURB =
   'Your own domain, full-text search, password protection and no Flowershow badge.';
 

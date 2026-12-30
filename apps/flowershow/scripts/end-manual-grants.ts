@@ -17,7 +17,8 @@
  * telling us why they cancelled (bead flowershow-16b7).
  */
 
-import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { Plan, PlanSource } from '@prisma/client';
 import { env } from '@/env.mjs';
 import { isManualSite } from '@/lib/account-plans';
@@ -41,7 +42,8 @@ type DatedSite = {
  * End one grant, as read. The date is cleared last, so a run that fails
  * halfway leaves the site listed and the next run finishes its plan (a custom
  * domain already gone from the database is not retried on Vercel). A grant
- * whose date changed before the first write is left alone.
+ * whose date changed before the first write is left alone, and so is a site
+ * granted again by hand while it was being ended.
  */
 export async function endGrant(site: DatedSite): Promise<string> {
   const { id, manualGrantEndsAt } = site;
@@ -59,15 +61,20 @@ export async function endGrant(site: DatedSite): Promise<string> {
     if (count === 0) return 'changed since it was read, skipped';
   }
   await reconcileUserSitePlans(site.userId);
-  const { count } = await prisma.site.updateMany({
-    where: { id, manualGrantEndsAt },
-    data: { manualGrantEndsAt: null },
-  });
   const after = await prisma.site.findUnique({
     where: { id },
     select: { plan: true, planSource: true },
   });
-  const ended = `ended, now ${after?.plan}/${after?.planSource ?? '-'}`;
+  if (!after) return 'deleted meanwhile';
+  // The date stays, so the site is listed again until someone decides.
+  if (isManualSite(after)) {
+    return 'granted again meanwhile, not ended: set its date or clear it';
+  }
+  const { count } = await prisma.site.updateMany({
+    where: { id, manualGrantEndsAt },
+    data: { manualGrantEndsAt: null },
+  });
+  const ended = `ended, now ${after.plan}/${after.planSource ?? '-'}`;
   return count === 1
     ? ended
     : `${ended}, but its date changed meanwhile: check the site`;
@@ -86,10 +93,21 @@ export async function run(apply: boolean, now = Date.now()): Promise<void> {
       plan: true,
       planSource: true,
       manualGrantEndsAt: true,
+      customDomain: true,
     },
     orderBy: { manualGrantEndsAt: 'asc' },
   });
   if (sites.length === 0) console.log('No site has a grant end date.');
+  // A grant that was meant to end but got no date is not in the list above.
+  const undated = await prisma.site.count({
+    where: {
+      plan: 'PREMIUM',
+      OR: [{ planSource: 'MANUAL' }, { planSource: null }],
+      manualGrantEndsAt: null,
+      isTemporary: false,
+    },
+  });
+  console.log(`Manual grants with no end date (they never end): ${undated}`);
 
   for (const site of sites) {
     const { manualGrantEndsAt } = site;
@@ -108,14 +126,25 @@ export async function run(apply: boolean, now = Date.now()): Promise<void> {
         }
       }
     }
+    // A Free site loses this domain; a failed removal on Vercel is only
+    // logged, so the domain is named here for a check by eye.
+    const domain = site.customDomain ? `  ${site.customDomain}` : '';
     console.log(
-      `${site.id}  until ${manualGrantEndsAt.toISOString().slice(0, 10)}  ${site.plan}/${site.planSource ?? '-'}  ${action}`,
+      `${site.id}  until ${manualGrantEndsAt.toISOString().slice(0, 10)}  ${site.plan}/${site.planSource ?? '-'}${domain}  ${action}`,
     );
   }
 }
 
 async function main() {
-  const apply = process.argv.includes('--apply');
+  const args = process.argv.slice(2);
+  const unknown = args.filter((arg) => arg !== '--apply');
+  if (unknown.length > 0) {
+    // The script used to take a list file and end only the sites in it.
+    throw new Error(
+      `Unknown argument ${unknown.join(' ')}: the only one is --apply`,
+    );
+  }
+  const apply = args.includes('--apply');
 
   // Without these the site loses its custom domain but Vercel keeps it.
   if (
@@ -138,9 +167,11 @@ async function main() {
   await run(apply);
 }
 
+// Real paths on both sides: run through a symlink, a plain comparison would
+// skip main() and exit 0 having done nothing.
 if (
   process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
+  fileURLToPath(import.meta.url) === realpathSync(process.argv[1])
 ) {
   main()
     .catch((error) => {

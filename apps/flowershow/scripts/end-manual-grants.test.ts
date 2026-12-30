@@ -4,7 +4,12 @@ vi.mock('@/env.mjs', () => ({ env: {} }));
 
 vi.mock('@/server/db', () => ({
   default: {
-    site: { findMany: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
+    site: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
+      count: vi.fn(),
+    },
   },
 }));
 
@@ -45,6 +50,7 @@ const writes = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(prisma.site.updateMany).mockResolvedValue({ count: 1 });
+  vi.mocked(prisma.site.count).mockResolvedValue(0);
   vi.mocked(reconcileUserSitePlans).mockResolvedValue({ changed: [] });
   // Only the two selected fields matter here, not a whole Site row.
   vi.mocked(prisma.site.findUnique).mockResolvedValue({
@@ -93,6 +99,17 @@ describe('endGrant', () => {
 
     expect(await endGrant(granted)).toMatch(/date changed meanwhile/);
   });
+
+  it('keeps the date of a site granted again while it was being ended', async () => {
+    vi.mocked(prisma.site.findUnique).mockResolvedValue({
+      plan: 'PREMIUM',
+      planSource: 'MANUAL',
+    } as never);
+
+    expect(await endGrant(granted)).toMatch(/granted again meanwhile/);
+
+    expect(writes()).toEqual([flip]);
+  });
 });
 
 describe('run', () => {
@@ -115,6 +132,12 @@ describe('run', () => {
 
     await run(false, dueAt);
 
+    // Temporary sites stay out: the reconciler would never finish them.
+    expect(prisma.site.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { manualGrantEndsAt: { not: null }, isTemporary: false },
+      }),
+    );
     expect(prisma.site.updateMany).not.toHaveBeenCalled();
     expect(reconcileUserSitePlans).not.toHaveBeenCalled();
   });
@@ -144,5 +167,16 @@ describe('run', () => {
       expect.stringMatching(/^site-2 .*ended, now FREE\/-$/),
     );
     expect(process.exitCode).toBe(1);
+  });
+
+  it('counts the manual grants that have no end date', async () => {
+    listed();
+    vi.mocked(prisma.site.count).mockResolvedValue(3);
+
+    await run(false, dueAt);
+
+    expect(console.log).toHaveBeenCalledWith(
+      'Manual grants with no end date (they never end): 3',
+    );
   });
 });

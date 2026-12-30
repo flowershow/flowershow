@@ -13,6 +13,7 @@ import type { AppRouter } from '@/server/api/root';
 import { api } from '@/trpc/react';
 import { LoadingButton } from './loading-button';
 import {
+  formatBillingDate,
   IntervalToggle,
   PlanCard,
   PREMIUM_BLURB,
@@ -26,14 +27,6 @@ export type AccountPlanData =
 
 type Plan = 'UNLIMITED' | 'ULTRA';
 type Interval = 'month' | 'year';
-
-const formatDate = (date: Date | string) =>
-  new Date(date).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
 
 const PLAN_NAME: Record<Plan, string> = {
   UNLIMITED: 'Unlimited',
@@ -296,7 +289,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
             {creditLine}
             {data.cancelAtPeriodEnd && data.currentPeriodEnd && (
               <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
-                Ends on {formatDate(data.currentPeriodEnd)}
+                Ends on {formatBillingDate(data.currentPeriodEnd)}
               </p>
             )}
           </>

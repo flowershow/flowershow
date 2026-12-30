@@ -14,6 +14,7 @@ import type { Plan, PlanType } from '@/lib/stripe-plans';
 import { applyDiscount } from '@/lib/stripe-plans';
 import { api } from '@/trpc/react';
 import { LoadingButton } from './loading-button';
+import { formatBillingDate } from './plan-card';
 import SitePlanPicker from './site-plan-picker';
 
 const frequencies = [
@@ -219,14 +220,7 @@ export default function Billing({
               <p className="font-semibold">Premium (granted by Flowershow)</p>
               {manualGrantEndsAt && (
                 <p className="text-sm text-stone-500 dark:text-zinc-400">
-                  Granted until{' '}
-                  {/* UTC: the calendar day stored, whatever the viewer's timezone. */}
-                  {manualGrantEndsAt.toLocaleDateString('en-US', {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                    timeZone: 'UTC',
-                  })}
+                  Granted until {formatBillingDate(manualGrantEndsAt)}
                 </p>
               )}
             </>

@@ -443,6 +443,19 @@ describe('stripe.getSiteBillingStatus', () => {
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
 
+  it('gives the owner the end date of a manual grant', async () => {
+    const manualGrantEndsAt = new Date('2027-12-30T00:00:00Z');
+    const result = await createCaller(
+      dbFor(siteRow({ planSource: 'MANUAL', manualGrantEndsAt })),
+      'owner-1',
+    ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
+    expect(result).toEqual({
+      planSource: 'MANUAL',
+      manualGrantEndsAt,
+      accountPlan: null,
+    });
+  });
+
   it('gives the owner no plan when the account plan does not cover sites', async () => {
     const result = await createCaller(
       dbFor(siteRow(), { plan: 'ULTRA', status: 'canceled' }),
