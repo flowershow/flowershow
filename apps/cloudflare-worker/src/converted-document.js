@@ -151,7 +151,7 @@ export async function indexConvertedDocument({
 
   // Deferred: the file could still be replaced between the sha check above and
   // these writes; the newer version's workflow then rewrites the Blob.
-  const { blobId, fileError, replaced } = await indexMarkdownPage({
+  const { blobId, fileError } = await indexMarkdownPage({
     storage,
     sql,
     typesense,
@@ -206,8 +206,9 @@ export async function indexConvertedDocument({
   // This purge comes after the PublishFile flip, so it also covers the
   // publish-completion purge that revalidateIfPublishDone would make.
   await revalidateSite({ env, siteId });
-  // The newer version's folder is in use, and its own workflow deletes ours.
-  if (replaced) return;
+  // Replaced meanwhile: the newer version's folder may be in use, and its own
+  // workflow deletes ours.
+  if ((await storedSha(storage, rawKey(siteId, path))) !== sha) return;
   await deleteStoragePrefix(storage, `${siteId}/main/${derivedPrefix(path)}`, {
     except: ownFolder,
   });

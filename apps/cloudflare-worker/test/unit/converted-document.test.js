@@ -267,6 +267,7 @@ describe('indexConvertedDocument', () => {
     const recordingTypesense = {
       upsertDocument: async (_, document) => {
         contents.push(document.content);
+        ctx.objects.set(RAW, { bytes: new TextEncoder().encode('newer') });
         ctx.objects.set(newer, { bytes: new TextEncoder().encode('# Newer') });
       },
     };
@@ -276,6 +277,21 @@ describe('indexConvertedDocument', () => {
     expect(contents).toEqual(['# Q3 Report\n\nRevenue grew.', '# Newer']);
     expect(derivedKeys(ctx.objects)).toContain(newer);
     expect(publishFileUpdate(ctx).text).toContain("status = 'success'");
+  });
+
+  test('replaced after its search check: the newer folder is kept', async () => {
+    const newer = `${DERIVED}${'b'.repeat(40)}/index.md`;
+    const ctx = await setup({
+      respond: (text) => {
+        if (!text.startsWith('UPDATE "PublishFile"')) return;
+        ctx.objects.set(RAW, { bytes: new TextEncoder().encode('newer') });
+        ctx.objects.set(newer, { bytes: new TextEncoder().encode('# Newer') });
+      },
+    });
+
+    await indexConvertedDocument(args(ctx));
+
+    expect(derivedKeys(ctx.objects)).toContain(newer);
   });
 
   test('when report.md has the same URL, stores the docx as a plain download and succeeds', async () => {

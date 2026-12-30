@@ -407,12 +407,12 @@ async function readMarkdownVersion(storage, key, sha) {
  *
  * The caller sets the PublishFile status: `fileError` is an author-facing
  * problem with a live page (bad frontmatter, a document search rejected);
- * `blobId` is null when the page was not published; `replaced` says that a
- * newer version was stored meanwhile. Search is then written again from
- * `readVersion(sha)`: that version's markdown, or null when it is gone too
- * (the event of what came after it updates search).
+ * `blobId` is null when the page was not published. If a newer version is
+ * stored meanwhile, search is written again from `readVersion(sha)`: that
+ * version's markdown, or null when it is gone too (the event of what came
+ * after it updates search).
  *
- * @returns {Promise<{ blobId: string|null, fileError: string|null, replaced: boolean }>}
+ * @returns {Promise<{ blobId: string|null, fileError: string|null }>}
  */
 export async function indexMarkdownPage({
   storage,
@@ -441,7 +441,7 @@ export async function indexMarkdownPage({
     // unnoticed. The resulting DeleteObject event drives Blob/Typesense cleanup.
     await updatePublishFile(sql, publishId, path, 'success');
     await deleteFile(storage, siteId, branch, path);
-    return { blobId: null, fileError: null, replaced: false };
+    return { blobId: null, fileError: null };
   }
 
   const pageMetadata = extraMetadata
@@ -489,11 +489,7 @@ export async function indexMarkdownPage({
   }
   // The page is live, but bad frontmatter or a document search rejected is
   // still an error the author must see (fl output, dashboard publish history).
-  return {
-    blobId,
-    fileError: frontmatterError ?? searchError,
-    replaced: replacedBy !== null && replacedBy !== sha,
-  };
+  return { blobId, fileError: frontmatterError ?? searchError };
 }
 
 /** Write or drop the search document of a stored page, as its content asks. */
