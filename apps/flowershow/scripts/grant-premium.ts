@@ -66,19 +66,106 @@ async function ensureCoupon(): Promise<void> {
   }
 }
 
-// A checkout link opened before the grant could still be paid, and the webhook
-// could not record it: the site has a subscription by then.
-async function expireOpenCheckouts(siteId: string): Promise<void> {
+// This site's checkouts of the last hour (our links live that long): the
+// links that can still be paid, and the subscriptions of the paid ones.
+async function recentCheckouts(
+  siteId: string,
+): Promise<{ open: string[]; paid: string[] }> {
+  const open: string[] = [];
+  const paid: string[] = [];
   const since = Math.floor(Date.now() / 1000) - LINK_LIFETIME_S - 60;
   for await (const session of stripe.checkout.sessions.list({
     created: { gte: since },
-    status: 'open',
     limit: 100,
   })) {
-    if (session.metadata?.siteId === siteId) {
-      await stripe.checkout.sessions.expire(session.id);
+    if (session.metadata?.siteId !== siteId) continue;
+    if (session.status === 'open') {
+      open.push(session.id);
+    } else if (session.status === 'complete' && session.subscription) {
+      paid.push(
+        typeof session.subscription === 'string'
+          ? session.subscription
+          : session.subscription.id,
+      );
     }
   }
+  return { open, paid };
+}
+
+// A link left open could be paid after the grant is recorded, and the webhook
+// could not record that payment: the site has a subscription by then.
+async function expireCheckouts(sessionIds: string[]): Promise<void> {
+  for (const id of sessionIds) {
+    try {
+      await stripe.checkout.sessions.expire(id);
+    } catch (error) {
+      throw new Error(
+        `Checkout ${id} could not be closed (paid a moment ago?): run the same command again.`,
+        { cause: error },
+      );
+    }
+  }
+}
+
+// A subscription paid for in the last hour that the site's row does not hold:
+// the webhook has not recorded it yet, or cannot once the grant is recorded.
+async function paidUnrecorded(
+  paid: string[],
+  recorded: (string | undefined)[],
+): Promise<string | null> {
+  for (const id of paid) {
+    if (recorded.includes(id)) continue;
+    const { status } = await stripe.subscriptions.retrieve(id);
+    if (isLiveSiteStatus(status)) return id;
+  }
+  return null;
+}
+
+/**
+ * Everything after the grant's row is written. Safe to repeat: a rerun after
+ * a run that stopped here comes back to it.
+ */
+async function settle(
+  site: { id: string; userId: string },
+  grant: Stripe.Subscription,
+): Promise<{ plan: string; planSource: string | null }> {
+  const { changed } = await reconcileUserSitePlans(site.userId);
+  for (const { id, plan, planSource } of changed) {
+    console.log(`Site ${id} set to ${plan}/${planSource ?? '-'}`);
+  }
+
+  // The paid subscription the grant took over. Its row is gone, so the webhook
+  // ignores it; left running it could be reactivated and charge its card with
+  // nothing to record it.
+  const replaced = grant.metadata.replaces;
+  if (replaced) {
+    const { status } = await stripe.subscriptions.retrieve(replaced);
+    if (isLiveSiteStatus(status)) {
+      await stripe.subscriptions.cancel(replaced, { prorate: false });
+      console.log(`Cancelled the paid subscription ${replaced} in Stripe`);
+    }
+  }
+
+  const { open, paid } = await recentCheckouts(site.id);
+  await expireCheckouts(open);
+  const stray = await paidUnrecorded(paid, [grant.id, replaced]);
+  if (stray) {
+    throw new Error(
+      `A checkout for this site was paid during the run: ${stray} was charged and is not recorded. Cancel and refund it in Stripe.`,
+    );
+  }
+
+  const after = await prisma.site.findUnique({
+    where: { id: site.id },
+    select: { plan: true, planSource: true },
+  });
+  // Anything but SITE would not end with the subscription.
+  if (after?.plan !== 'PREMIUM' || after.planSource !== 'SITE') {
+    throw new Error(
+      `The subscription is recorded but the site is ${after?.plan}/${after?.planSource ?? '-'}, not PREMIUM/SITE: run the same command again. If it says the same, set the site's plan by hand.`,
+    );
+  }
+  return after;
 }
 
 export type GrantOptions = {
@@ -155,8 +242,8 @@ export async function grantPremium(
     const ends = fromStripe(current.current_period_end);
     if (isLiveSiteStatus(current.status)) {
       if (isFreeGrant(current)) {
-        // A run that stopped after writing the row left the plan behind.
-        if (apply) await reconcileUserSitePlans(site.userId);
+        // A run that stopped after writing the row left the rest undone.
+        if (apply) await settle(site, current);
         return refuse(
           `already granted (${current.metadata.grant}) until ${day(ends)}`,
         );
@@ -182,11 +269,22 @@ export async function grantPremium(
       'Is a manual grant: handed over, so it ends when the subscription ends',
     );
   }
+  const checkouts = await recentCheckouts(site.id);
+  const justPaid = await paidUnrecorded(checkouts.paid, [
+    old?.stripeSubscriptionId,
+  ]);
+  if (justPaid) {
+    return refuse(
+      `a checkout for it was paid in the last hour and ${justPaid} is not recorded yet: look again in a few minutes`,
+    );
+  }
   if (!apply) {
     console.log('Would be granted (dry run, nothing written)');
     return true;
   }
 
+  // Before anything is made, so that nothing can be paid from here on.
+  await expireCheckouts(checkouts.open);
   await ensureCoupon();
   // The keys make a rerun after a crash return the same customer and
   // subscription, for as long as Stripe keeps them (24 hours).
@@ -210,6 +308,8 @@ export async function grantPremium(
         siteId: site.id,
         userId: site.userId,
         grant: label,
+        // For a rerun: what is still to be cancelled once the row is written.
+        ...(paid && { replaces: paid.id }),
       },
     },
     { idempotencyKey: `grant-subscription:${site.id}:${label}` },
@@ -239,64 +339,60 @@ export async function grantPremium(
   }
 
   const until = fromStripe(subscription.current_period_end);
-  // Only the row that was read is replaced: one written since (a checkout
-  // paid a moment ago) makes the create fail, and nothing changes.
-  await prisma.$transaction([
-    ...(old
-      ? [
-          prisma.subscription.deleteMany({
-            where: {
-              siteId: site.id,
-              stripeSubscriptionId: old.stripeSubscriptionId,
-            },
-          }),
-        ]
-      : []),
-    prisma.subscription.create({
-      data: {
-        siteId: site.id,
-        stripeCustomerId: customer.id,
-        stripeSubscriptionId: id,
-        stripePriceId: item.price.id,
-        status: subscription.status,
-        interval: item.price.recurring.interval,
-        currentPeriodStart: fromStripe(subscription.current_period_start),
-        currentPeriodEnd: until,
-        cancelAtPeriodEnd: true,
-      },
-    }),
-    // The reconciler never ends a manual grant; with SITE the row decides.
-    ...(isManualSite(site)
-      ? [
-          prisma.site.updateMany({
-            where: {
-              id: site.id,
-              plan: site.plan,
-              planSource: site.planSource,
-            },
-            data: { planSource: 'SITE' },
-          }),
-        ]
-      : []),
-  ]);
-  await reconcileUserSitePlans(site.userId);
-
-  // Its row is gone, so the webhook ignores this. Left running it could be
-  // reactivated and charge its card with nothing to record it.
-  if (paid) await stripe.subscriptions.cancel(paid.id, { prorate: false });
-  await expireOpenCheckouts(site.id);
-
-  const after = await prisma.site.findUnique({
-    where: { id: site.id },
-    select: { plan: true, planSource: true },
-  });
-  if (after?.plan !== 'PREMIUM') {
+  try {
+    // Only the row that was read is replaced: one written since (a checkout
+    // recorded a moment ago) makes the create fail and the database is left
+    // as it was.
+    await prisma.$transaction([
+      ...(old
+        ? [
+            prisma.subscription.deleteMany({
+              where: {
+                siteId: site.id,
+                stripeSubscriptionId: old.stripeSubscriptionId,
+              },
+            }),
+          ]
+        : []),
+      prisma.subscription.create({
+        data: {
+          siteId: site.id,
+          stripeCustomerId: customer.id,
+          stripeSubscriptionId: id,
+          stripePriceId: item.price.id,
+          status: subscription.status,
+          interval: item.price.recurring.interval,
+          currentPeriodStart: fromStripe(subscription.current_period_start),
+          currentPeriodEnd: until,
+          cancelAtPeriodEnd: true,
+        },
+      }),
+      // The reconciler never ends a manual grant; with SITE the row decides.
+      ...(isManualSite(site)
+        ? [
+            prisma.site.updateMany({
+              where: {
+                id: site.id,
+                plan: site.plan,
+                planSource: site.planSource,
+              },
+              data: { planSource: 'SITE' },
+            }),
+          ]
+        : []),
+    ]);
+  } catch (error) {
+    // Not recorded, so nothing would ever end it for us.
+    await stripe.subscriptions.cancel(id);
     throw new Error(
-      `The subscription is recorded but the site is ${after?.plan}: run the same command again.`,
+      `Could not record ${id} (did the site's subscription change during the run?): cancelled it in Stripe, site not changed. Look at the site again; to grant it after all, use another label.`,
+      { cause: error },
     );
   }
+
+  const after = await settle(site, subscription);
   console.log(
-    `Granted: now ${after.plan}/${after.planSource ?? '-'}, free until ${day(until)}`,
+    `Granted: now ${after.plan}/${after.planSource}, free until ${day(until)}`,
   );
   return true;
 }
@@ -328,10 +424,16 @@ export function parseArgs(argv: string[]): GrantOptions {
  * needs the live Stripe key (a test subscription would never send its end to
  * the production webhook, and Premium would never end) and Vercel access
  * (reconciling the owner's sites can take a custom domain off another of
- * them). A local database is for trying it out against a Stripe sandbox.
+ * them). A local database is for trying it out against a Stripe sandbox: with
+ * the live key it would make real subscriptions and cancel real ones.
  */
 export function applyBlocked(databaseHost: string): string | null {
-  if (databaseHost === 'localhost' || databaseHost === '127.0.0.1') return null;
+  if (databaseHost === 'localhost' || databaseHost === '127.0.0.1') {
+    return stripeMode() === 'test' &&
+      env.NEXT_PUBLIC_VERCEL_ENV !== 'production'
+      ? null
+      : '--apply on a local database needs a Stripe test key and an env that is not production';
+  }
   if (stripeMode() !== 'live') {
     return '--apply on a database that is not local needs the live Stripe key';
   }
@@ -348,10 +450,11 @@ export function applyBlocked(databaseHost: string): string | null {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const host = new URL(process.env.POSTGRES_PRISMA_URL ?? '').hostname;
-  const blocked = options.apply ? applyBlocked(host) : null;
-  if (blocked) throw new Error(blocked);
+  const blocked = applyBlocked(host);
+  if (blocked && options.apply) throw new Error(blocked);
 
   console.log(`Stripe ${stripeMode()} mode, database ${host}`);
+  if (blocked) console.log(`With --apply this would be refused: ${blocked}`);
   if (!(await grantPremium(options))) process.exitCode = 1;
 }
 

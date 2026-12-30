@@ -31,14 +31,15 @@ It refuses, with the reason printed, when:
 
 Otherwise, with `--apply`:
 
+0. Refuse if a checkout for the site was paid in the last hour and is not recorded yet, then close the site's open checkout links (added after the pre-merge review: a payment the webhook records after the grant's row would be charged and lost).
 1. Make sure the coupon exists (100% off, once).
 2. Create a new Stripe customer with the owner's email and no card, so nothing can be charged unless the owner adds one. Create the subscription: the Premium yearly price, the coupon, `cancel_at_period_end`, metadata `platform`, `siteId`, `userId`, `grant`. Both calls carry an idempotency key, so a rerun within a day after a crash picks up the same subscription.
 3. Read the subscription back and stop unless it is `active`, set to end, and its first invoice is $0.
-4. In one transaction, replace the site's `Subscription` row (only the row that was read, so a checkout paid in between makes the write fail). A manual grant is handed over (`planSource` MANUAL → SITE): the reconciler never ends a manual grant, so without this the site would stay Premium after the subscription ends.
+4. In one transaction, replace the site's `Subscription` row (only the row that was read, so a checkout recorded in between makes the write fail; the new subscription is then cancelled). A manual grant is handed over (`planSource` MANUAL → SITE): the reconciler never ends a manual grant, so without this the site would stay Premium after the subscription ends.
 5. `reconcileUserSitePlans`.
-6. Cancel the paid subscription it took over, if any, and expire open checkout links for the site. Fail unless the site is Premium.
+6. Cancel the paid subscription it took over, if any (its id is kept on the grant as `metadata.replaces`, so a rerun can finish this), and expire open checkout links for the site. Fail if a checkout was paid meanwhile, or unless the site is PREMIUM/SITE.
 
-A site whose paid subscription is still running but set to end is taken over in its last 31 days: the new row replaces the old one, the site stays Premium and keeps its custom domain. The old Stripe subscription is cancelled once its row is gone, so its event finds no row and is ignored, and it cannot be reactivated and charge a card with nothing to record it.
+A site whose paid subscription is still running but set to end is taken over in its last 31 days: the new row replaces the old one, the site stays Premium and keeps its custom domain. The old Stripe subscription is cancelled once its row is gone, so its event finds no row and is ignored, and it cannot be reactivated and charge a card with nothing to record it. A run that stops between the row and the cancellation leaves it running: the same command with `--apply` finishes it.
 
 `--apply` on a database that is not local needs the live Stripe key and Vercel access. A test subscription recorded in production would never end.
 

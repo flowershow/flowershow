@@ -86,19 +86,43 @@ const siteIs = (
     .mockReset()
     .mockResolvedValueOnce({ ...freeSite, ...over } as never)
     .mockResolvedValue(after as never);
-// What Stripe says about the site's existing subscription.
-const stripeSays = (existing: Record<string, unknown>) =>
-  vi
-    .mocked(stripe.subscriptions.retrieve)
-    .mockReset()
-    .mockResolvedValueOnce(existing as never)
-    .mockResolvedValue(stripeGrant as never);
-const openCheckouts = (...sessions: Record<string, unknown>[]) =>
-  vi.mocked(stripe.checkout.sessions.list).mockReturnValue(
-    (async function* () {
-      yield* sessions;
-    })() as never,
-  );
+// What Stripe holds, by subscription id.
+const stripeHas = (subscriptions: Record<string, unknown>) =>
+  vi.mocked(stripe.subscriptions.retrieve).mockImplementation((async (
+    id: string,
+  ) => {
+    if (!subscriptions[id]) throw new Error(`No such subscription: ${id}`);
+    return subscriptions[id];
+  }) as never);
+// What Stripe says about the subscription in the site's row (sub_old), and
+// the grant as it is read back.
+const stripeSays = (
+  existing: Record<string, unknown>,
+  grant: Record<string, unknown> = stripeGrant,
+) => stripeHas({ sub_old: existing, sub_grant: grant });
+// This site's checkouts, as each listing finds them.
+const checkouts = (...listings: Record<string, unknown>[][]) => {
+  const list = vi.mocked(stripe.checkout.sessions.list).mockReset();
+  listings.forEach((sessions, at) => {
+    const listing = () =>
+      (async function* () {
+        yield* sessions;
+      })() as never;
+    if (at === listings.length - 1) list.mockImplementation(listing);
+    else list.mockImplementationOnce(listing);
+  });
+};
+const openLink = {
+  id: 'cs_this',
+  status: 'open',
+  metadata: { siteId: 'site-1' },
+};
+const paidLink = {
+  id: 'cs_paid',
+  status: 'complete',
+  subscription: 'sub_paid',
+  metadata: { siteId: 'site-1' },
+};
 const grant = (apply = true) =>
   grantPremium(
     { siteId: 'site-1', label: 'why-cancelled', priceId: PRICE, apply },
@@ -116,7 +140,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, 'log').mockImplementation(() => {});
   siteIs();
-  openCheckouts();
+  checkouts([]);
+  vi.mocked(reconcileUserSitePlans).mockResolvedValue({ changed: [] });
   vi.mocked(stripe.coupons.retrieve).mockResolvedValue({
     percent_off: 100,
     duration: 'once',
@@ -127,9 +152,7 @@ beforeEach(() => {
   vi.mocked(stripe.subscriptions.create).mockResolvedValue({
     id: 'sub_grant',
   } as never);
-  vi.mocked(stripe.subscriptions.retrieve).mockResolvedValue(
-    stripeGrant as never,
-  );
+  stripeHas({ sub_grant: stripeGrant });
 });
 
 // Nothing was made in Stripe and nothing was written.
@@ -219,34 +242,123 @@ describe('grantPremium', () => {
     });
   });
 
-  it('fails when the site is not Premium at the end', async () => {
-    siteIs({}, { plan: 'FREE', planSource: null });
+  it.each([
+    ['Free', { plan: 'FREE', planSource: null }],
+    // Made a manual grant during the run: it would never end.
+    ['a manual grant', { plan: 'PREMIUM', planSource: 'MANUAL' }],
+  ])('fails when the site is %s at the end', async (_name, after) => {
+    siteIs({}, after);
 
-    await expect(grant()).rejects.toThrow(/run the same command again/);
+    await expect(grant()).rejects.toThrow(/not PREMIUM\/SITE/);
   });
 
-  it('expires an open checkout link for this site, not for others', async () => {
-    openCheckouts(
-      { id: 'cs_this', metadata: { siteId: 'site-1' } },
-      { id: 'cs_other', metadata: { siteId: 'site-2' } },
-    );
+  it('says which of the owner’s other sites changed plan', async () => {
+    vi.mocked(reconcileUserSitePlans).mockResolvedValue({
+      changed: [{ id: 'site-2', plan: 'FREE', planSource: null }],
+    });
 
     await grant();
 
-    expect(stripe.checkout.sessions.expire).toHaveBeenCalledTimes(1);
-    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith('cs_this');
+    expect(printed()).toContain('Site site-2 set to FREE/-');
+  });
+
+  it('cancels the new subscription when it cannot be recorded', async () => {
+    vi.mocked(prisma.$transaction).mockRejectedValue(
+      new Error('Unique constraint failed'),
+    );
+
+    await expect(grant()).rejects.toThrow(/cancelled it in Stripe/);
+
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_grant');
+    expect(reconcileUserSitePlans).not.toHaveBeenCalled();
+  });
+
+  describe('checkouts for the site', () => {
+    it('closes an open link before making anything, and leaves other sites’ links', async () => {
+      checkouts([
+        openLink,
+        { id: 'cs_other', status: 'open', metadata: { siteId: 'site-2' } },
+      ]);
+
+      await grant();
+
+      expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith('cs_this');
+      expect(stripe.checkout.sessions.expire).not.toHaveBeenCalledWith(
+        'cs_other',
+      );
+      expect(order(stripe.checkout.sessions.expire)).toBeLessThan(
+        order(stripe.customers.create),
+      );
+    });
+
+    it('leaves links open in a dry run', async () => {
+      checkouts([openLink]);
+
+      expect(await grant(false)).toBe(true);
+
+      expect(stripe.checkout.sessions.expire).not.toHaveBeenCalled();
+    });
+
+    it('refuses when one was paid and the webhook has not recorded it yet', async () => {
+      checkouts([paidLink]);
+      stripeHas({ sub_paid: { status: 'active' }, sub_grant: stripeGrant });
+
+      expect(await grant()).toBe(false);
+
+      expect(printed()).toMatch(/sub_paid is not recorded yet/);
+      expectUntouched();
+    });
+
+    it('goes ahead when the paid one is the subscription the site already has', async () => {
+      // Bought and cancelled at once, within the hour.
+      siteIs({ subscription: { ...oldRow, status: 'canceled' } });
+      checkouts([{ ...paidLink, subscription: 'sub_old' }]);
+      stripeSays({ ...paidEnding, status: 'canceled' });
+
+      expect(await grant()).toBe(true);
+    });
+
+    it('fails loudly when one was paid while the grant was being made', async () => {
+      checkouts([], [paidLink]);
+      stripeHas({ sub_paid: { status: 'active' }, sub_grant: stripeGrant });
+
+      await expect(grant()).rejects.toThrow(
+        /sub_paid was charged and is not recorded/,
+      );
+    });
+
+    it('says to run again when a link cannot be closed', async () => {
+      checkouts([openLink]);
+      vi.mocked(stripe.checkout.sessions.expire).mockRejectedValue(
+        new Error('Only Checkout Sessions with a status in ["open"]'),
+      );
+
+      await expect(grant()).rejects.toThrow(/run the same command again/);
+
+      expectUntouched();
+    });
   });
 
   describe('a site with a paid subscription that is running out', () => {
+    const grantOver = {
+      ...stripeGrant,
+      metadata: { grant: 'why-cancelled', replaces: 'sub_old' },
+    };
     beforeEach(() => {
       siteIs({ plan: 'PREMIUM', planSource: 'SITE', subscription: oldRow });
-      stripeSays(paidEnding);
+      stripeSays(paidEnding, grantOver);
     });
 
     it('takes it over in its last month and cancels the paid one after the row is replaced', async () => {
       expect(await grant()).toBe(true);
 
       expect(printed()).toContain('runs until 2027-01-19');
+      expect(stripe.subscriptions.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ replaces: 'sub_old' }),
+        }),
+        expect.anything(),
+      );
       expect(prisma.subscription.deleteMany).toHaveBeenCalledWith({
         where: { siteId: 'site-1', stripeSubscriptionId: 'sub_old' },
       });
@@ -298,6 +410,32 @@ describe('grantPremium', () => {
       expect(printed()).toContain('already granted (why-cancelled) until');
       expectUntouched();
       expect(reconcileUserSitePlans).toHaveBeenCalledWith('user-1');
+    });
+
+    it('finishes a takeover that stopped after the row was written', async () => {
+      siteIs({
+        plan: 'PREMIUM',
+        planSource: 'SITE',
+        subscription: { status: 'active', stripeSubscriptionId: 'sub_grant' },
+      });
+      stripeHas({
+        sub_grant: {
+          ...stripeGrant,
+          metadata: { grant: 'why-cancelled', replaces: 'sub_old' },
+        },
+        sub_old: paidEnding,
+      });
+      checkouts([openLink]);
+
+      expect(await grant()).toBe(false);
+
+      expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_old', {
+        prorate: false,
+      });
+      expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith('cs_this');
+      expect(printed()).toContain('Cancelled the paid subscription sub_old');
+      expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('changes nothing in a dry run', async () => {
@@ -471,5 +609,15 @@ describe('applyBlocked', () => {
   it('allows a local database, for a Stripe sandbox', () => {
     withEnv({ STRIPE_SECRET_KEY: 'sk_test_x' });
     expect(applyBlocked('localhost')).toBeNull();
+  });
+
+  it('blocks the live key on a local database: it would cancel real subscriptions', () => {
+    withEnv({ STRIPE_SECRET_KEY: 'sk_live_x' });
+    expect(applyBlocked('localhost')).toMatch(/test key/);
+  });
+
+  it('blocks a production env on a local host: production through a tunnel', () => {
+    withEnv({ ...production, STRIPE_SECRET_KEY: 'sk_test_x' });
+    expect(applyBlocked('127.0.0.1')).toMatch(/not production/);
   });
 });
