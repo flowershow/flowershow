@@ -31,7 +31,7 @@ It refuses, with the reason printed, when:
 
 Otherwise, with `--apply`:
 
-0. Refuse if a checkout for the site was paid in the last hour and is not recorded yet, then close the site's open checkout links (added after the pre-merge review: a payment the webhook records after the grant's row would be charged and lost).
+0. Refuse if a checkout link for the site made in the last hour was paid and is not recorded yet, then close the site's open checkout links (added after the pre-merge review: a payment the webhook records after the grant's row would be charged and lost).
 1. Make sure the coupon exists (100% off, once).
 2. Create a new Stripe customer with the owner's email and no card, so nothing can be charged unless the owner adds one. Create the subscription: the Premium yearly price, the coupon, `cancel_at_period_end`, metadata `platform`, `siteId`, `userId`, `grant`. Both calls carry an idempotency key, so a rerun within a day after a crash picks up the same subscription.
 3. Read the subscription back and stop unless it is `active`, set to end, and its first invoice is $0.

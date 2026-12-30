@@ -28,7 +28,7 @@ The label says why, in lower case with dashes (`why-cancelled`). It is stored on
 - `STRIPE_SECRET_KEY`: the live key. A restricted key must be able to write customers, subscriptions, coupons and checkout sessions, and read invoices.
 - For `--apply`: `NEXT_PUBLIC_VERCEL_ENV=production`, `PROJECT_ID_VERCEL` and `AUTH_BEARER_TOKEN`. Bringing the owner's sites in line can take a custom domain off another of their sites, and without these Vercel would keep it.
 
-`--apply` refuses a test key on any database that is not local: the production webhook would never hear that a test subscription ended, and the site would stay Premium. On a local database it is the other way round: it refuses the live key and a production env, because it would make real subscriptions and cancel real ones. The first line printed names the Stripe mode and the database host, and a dry run says if `--apply` would be refused here.
+`--apply` refuses a test key on any database that is not local: the production webhook would never hear that a test subscription ended, and the site would stay Premium. On a local database it is the other way round: it refuses the live key, which would make real subscriptions and cancel real ones, and a production env, which on a local host means production through a tunnel. It cannot tell a tunnel from a local database when the env is not production: do not point a dev env at the production database. The first line printed names the Stripe mode and the database host, and a dry run says if `--apply` would be refused here.
 
 The dry run does not check that you have the right site: read the project name and the owner's email it prints before you add `--apply`.
 
@@ -43,10 +43,10 @@ The dry run does not check that you have the right site: read the project name a
 - a site with a subscription that is not ending: a paying customer
 - a site with a paid subscription that is cancelled but has more than 31 days left (see below)
 - a site that already has a grant. A second year cannot be given until the first has ended, and by then the site has been Free and has lost its custom domain
-- a site with a checkout paid in the last hour that the webhook has not recorded yet: look again in a few minutes
+- a site with a checkout link made in the last hour that was paid and that the webhook has not recorded yet: look again in a few minutes. A payment through an older link that was never recorded is not seen (flowershow-gyjd): if the webhook has been failing, look in Stripe for a subscription of this site first
 - an owner with no email, a temporary site
 
-With `--apply` it first closes the site's open checkout links, so nothing can be paid while the grant is made.
+With `--apply` it first closes the site's open checkout links. The owner can still open a new one until the grant is recorded, so it looks again at the end and fails loudly if one was paid.
 
 **Sites that are Premium already.**
 
@@ -66,12 +66,15 @@ With `--apply` it first closes the site's open checkout links, so nothing can be
 
 - before the row was written, and within 24 hours: it picks up the same subscription and finishes. If Stripe rejects the repeated call (the owner's email or name, the project name, or the site's paid subscription changed in between), cancel the printed subscription in Stripe and use another label
 - after the row was written: it says "already granted" and exits 1, having finished what was left: the site's plan, the paid subscription it took over ("Cancelled the paid subscription …") and open checkout links
+- after the row was written, if the owner got an account plan in between: it refuses with "has an account plan" and finishes nothing. If the stopped run said "Takes over from a paid subscription …", cancel that subscription in Stripe by hand
 - later than 24 hours with no row written: cancel the printed subscription in Stripe first, or Stripe ends up with two
 - "cancelled since: use another label" means Stripe handed back a subscription of an earlier run that was cancelled
 
 **Errors that need a person.**
 
-- "Could not record …: cancelled it in Stripe, site not changed": the site's subscription changed during the run (a checkout was recorded). Nothing is left behind. Look at the site again.
+- "Could not record …: cancelled it in Stripe, site not changed": the database refused the row, most likely because the site's subscription changed during the run (a checkout was recorded). The new subscription is cancelled and the customer made for it stays in Stripe with no card. Look at the site again.
+- "Could not record …, nor see whether it is recorded: nothing cancelled": the database could not be reached. Run the same command again.
+- "Could not record … and could not cancel it": cancel the named subscription in Stripe.
 - "A checkout for this site was paid during the run: … was charged and is not recorded": the grant is in place and the owner also paid. Cancel and refund that subscription in Stripe.
 - "the site is …, not PREMIUM/SITE": run again; if it says the same, someone changed the site's plan during the run and it has to be set by hand.
 

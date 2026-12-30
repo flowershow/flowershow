@@ -5,7 +5,7 @@ vi.mock('@/env.mjs', () => ({ env: {} }));
 vi.mock('@/server/db', () => {
   const db = {
     site: { findUnique: vi.fn(), updateMany: vi.fn() },
-    subscription: { deleteMany: vi.fn(), create: vi.fn() },
+    subscription: { deleteMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     $transaction: vi.fn(),
   };
   return { default: db };
@@ -262,15 +262,58 @@ describe('grantPremium', () => {
     expect(printed()).toContain('Site site-2 set to FREE/-');
   });
 
-  it('cancels the new subscription when it cannot be recorded', async () => {
-    vi.mocked(prisma.$transaction).mockRejectedValue(
-      new Error('Unique constraint failed'),
-    );
+  describe('when the row cannot be written', () => {
+    beforeEach(() => {
+      vi.mocked(prisma.$transaction).mockRejectedValue(
+        new Error('Unique constraint failed'),
+      );
+    });
 
-    await expect(grant()).rejects.toThrow(/cancelled it in Stripe/);
+    it('cancels the new subscription, which nothing would ever end', async () => {
+      vi.mocked(prisma.subscription.findUnique).mockResolvedValue(null);
 
-    expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_grant');
-    expect(reconcileUserSitePlans).not.toHaveBeenCalled();
+      await expect(grant()).rejects.toThrow(/cancelled it in Stripe/);
+
+      expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_grant');
+      expect(reconcileUserSitePlans).not.toHaveBeenCalled();
+    });
+
+    it('keeps the grant and finishes when the same command, run at the same moment, recorded it', async () => {
+      vi.mocked(prisma.subscription.findUnique).mockResolvedValue({
+        id: 'row-1',
+      } as never);
+
+      expect(await grant()).toBe(true);
+
+      expect(prisma.subscription.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { stripeSubscriptionId: 'sub_grant' },
+        }),
+      );
+      expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+      expect(reconcileUserSitePlans).toHaveBeenCalledWith('user-1');
+    });
+
+    it('cancels nothing when it cannot see whether the grant is recorded', async () => {
+      vi.mocked(prisma.subscription.findUnique).mockRejectedValue(
+        new Error('Connection closed'),
+      );
+
+      await expect(grant()).rejects.toThrow(/nothing cancelled/);
+
+      expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    });
+
+    it('names the subscription when it cannot cancel it either', async () => {
+      vi.mocked(prisma.subscription.findUnique).mockResolvedValue(null);
+      vi.mocked(stripe.subscriptions.cancel).mockRejectedValue(
+        new Error('Stripe is down'),
+      );
+
+      await expect(grant()).rejects.toThrow(
+        /sub_grant and could not cancel it/,
+      );
+    });
   });
 
   describe('checkouts for the site', () => {
@@ -310,10 +353,14 @@ describe('grantPremium', () => {
     });
 
     it('goes ahead when the paid one is the subscription the site already has', async () => {
-      // Bought and cancelled at once, within the hour.
-      siteIs({ subscription: { ...oldRow, status: 'canceled' } });
+      // A monthly plan bought within the hour and set to end: recorded, and
+      // taken over.
+      siteIs({ plan: 'PREMIUM', planSource: 'SITE', subscription: oldRow });
+      stripeSays(paidEnding, {
+        ...stripeGrant,
+        metadata: { grant: 'why-cancelled', replaces: 'sub_old' },
+      });
       checkouts([{ ...paidLink, subscription: 'sub_old' }]);
-      stripeSays({ ...paidEnding, status: 'canceled' });
 
       expect(await grant()).toBe(true);
     });

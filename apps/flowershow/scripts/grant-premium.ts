@@ -66,7 +66,7 @@ async function ensureCoupon(): Promise<void> {
   }
 }
 
-// This site's checkouts of the last hour (our links live that long): the
+// This site's checkouts made in the last hour (our links live that long): the
 // links that can still be paid, and the subscriptions of the paid ones.
 async function recentCheckouts(
   siteId: string,
@@ -107,8 +107,9 @@ async function expireCheckouts(sessionIds: string[]): Promise<void> {
   }
 }
 
-// A subscription paid for in the last hour that the site's row does not hold:
-// the webhook has not recorded it yet, or cannot once the grant is recorded.
+// A subscription paid for through one of those links that the site's row does
+// not hold: the webhook has not recorded it yet, or cannot once the grant is
+// recorded.
 async function paidUnrecorded(
   paid: string[],
   recorded: (string | undefined)[],
@@ -275,7 +276,7 @@ export async function grantPremium(
   ]);
   if (justPaid) {
     return refuse(
-      `a checkout for it was paid in the last hour and ${justPaid} is not recorded yet: look again in a few minutes`,
+      `a checkout for it was just paid and ${justPaid} is not recorded yet: look again in a few minutes`,
     );
   }
   if (!apply) {
@@ -283,7 +284,8 @@ export async function grantPremium(
     return true;
   }
 
-  // Before anything is made, so that nothing can be paid from here on.
+  // Before anything is made. The owner can still open a new link until the
+  // row is written, so settle() looks again.
   await expireCheckouts(checkouts.open);
   await ensureCoupon();
   // The keys make a rerun after a crash return the same customer and
@@ -382,12 +384,36 @@ export async function grantPremium(
         : []),
     ]);
   } catch (error) {
-    // Not recorded, so nothing would ever end it for us.
-    await stripe.subscriptions.cancel(id);
-    throw new Error(
-      `Could not record ${id} (did the site's subscription change during the run?): cancelled it in Stripe, site not changed. Look at the site again; to grant it after all, use another label.`,
-      { cause: error },
-    );
+    // The row can be there all the same: the same command run twice at once
+    // (both get this subscription), or a reply lost after the commit. Then
+    // this is the recorded grant, and cancelling it would end it.
+    let recorded: { id: string } | null;
+    try {
+      recorded = await prisma.subscription.findUnique({
+        where: { stripeSubscriptionId: id },
+        select: { id: true },
+      });
+    } catch {
+      throw new Error(
+        `Could not record ${id}, nor see whether it is recorded: nothing cancelled. Run the same command again.`,
+        { cause: error },
+      );
+    }
+    if (!recorded) {
+      // Not recorded, so nothing would ever end it for us.
+      try {
+        await stripe.subscriptions.cancel(id);
+      } catch {
+        throw new Error(
+          `Could not record ${id} and could not cancel it: cancel it in Stripe. Site not changed.`,
+          { cause: error },
+        );
+      }
+      throw new Error(
+        `Could not record ${id} (did the site's subscription change during the run?): cancelled it in Stripe, site not changed. Look at the site again; to grant it after all, use another label.`,
+        { cause: error },
+      );
+    }
   }
 
   const after = await settle(site, subscription);
