@@ -46,6 +46,17 @@ export type ClaimedSite = { siteId: string; name: string; url: string };
 
 export type SiteFile = { path: string; size: number; updatedAt: string };
 
+/** A site `delete-site` was asked to delete, and whether it did. */
+export type DeleteSiteResult = {
+  siteId: string;
+  name: string;
+  url: string;
+  fileCount: number;
+  deleted: boolean;
+  /** When not deleted: what the next call must send to delete the site. */
+  confirmToken?: string;
+};
+
 /** Most paths `list-files` returns in one call (use `folder` to narrow). */
 export const LIST_FILES_MAX = 1000;
 /** Largest file `read-file` returns. */
@@ -70,6 +81,18 @@ export interface McpDeps extends PublishDeps {
     siteId: string,
     claimToken: string,
   ): Promise<ClaimedSite>;
+  /**
+   * Delete a site the user owns, but only with the `confirmToken` an earlier
+   * call returned for this user and site; without it (or with a wrong or
+   * expired one) nothing is deleted and a token is returned. Throws ApiError
+   * with a message for the model when the site isn't the user's own, or has
+   * to be deleted in the dashboard instead.
+   */
+  deleteSite(
+    userId: string,
+    siteId: string,
+    confirmToken: string | undefined,
+  ): Promise<DeleteSiteResult>;
 }
 
 /** Tools that act on the user's account: anonymous callers must sign in. */
@@ -78,6 +101,7 @@ export const ACCOUNT_TOOLS: Readonly<Record<string, true>> = {
   'list-files': true,
   'read-file': true,
   'claim-site': true,
+  'delete-site': true,
 };
 
 /** Refusal for an anonymous call to an account tool (no quotes: it goes into a header). */
@@ -125,7 +149,7 @@ When the user is not signed in to Flowershow, the result is a temporary unlisted
 // Appended for anonymous callers who can sign in when an account tool is called.
 const LAZY_SIGN_IN = `
 
-To keep a site in the user's Flowershow account, call claim-site; to work with sites already in their account, use list-sites, list-files and read-file. Those tools ask the user to sign in to Flowershow first; after that, publish goes into their account.`;
+To keep a site in the user's Flowershow account, call claim-site; to work with sites already in their account, use list-sites, list-files and read-file; to delete a whole site of theirs, use delete-site. Those tools ask the user to sign in to Flowershow first; after that, publish goes into their account.`;
 
 // Appended to the account tools' descriptions for anonymous callers.
 const SIGN_IN_NOTE =
@@ -137,7 +161,7 @@ Accepts Markdown (.md, rendered as a styled page with navigation), HTML (.html, 
 
 ${CHECK_RULES}
 
-Without siteId this creates a new site in the account (optionally give it a name; otherwise it is named after the home page's first heading). With siteId it updates that site: send only the files you changed or added, since files you don't send are kept as they are. ${UPDATE_RULES} Use list-sites to find a site to update and list-files to see which files it already has. Before changing an existing file (for example adding a link to the home page), get its current text with read-file and send it back with your change, so nothing already on the page is lost. To keep an anonymous site published earlier in the conversation (one with a claimToken), call claim-site first. A site that syncs from a GitHub repository is overwritten by the next push to it, so publishing to it is refused and the refusal says why: tell the user, ask whether to publish anyway, and only if they confirm call again with overwriteGithubSync set to true.`;
+Without siteId this creates a new site in the account (optionally give it a name; otherwise it is named after the home page's first heading). With siteId it updates that site: send only the files you changed or added, since files you don't send are kept as they are. ${UPDATE_RULES} To delete a whole site rather than files on it, use delete-site. Use list-sites to find a site to update and list-files to see which files it already has. Before changing an existing file (for example adding a link to the home page), get its current text with read-file and send it back with your change, so nothing already on the page is lost. To keep an anonymous site published earlier in the conversation (one with a claimToken), call claim-site first. A site that syncs from a GitHub repository is overwritten by the next push to it, so publishing to it is refused and the refusal says why: tell the user, ask whether to publish anyway, and only if they confirm call again with overwriteGithubSync set to true.`;
 
 const fileShape = z.object({
   path: z
@@ -199,7 +223,7 @@ function signInRequired(mode: Extract<McpMode, { kind: 'anon' }>) {
 /**
  * A Flowershow MCP server for one request (stateless). Signed-in callers
  * (PAT, CLI or OAuth token) get `publish` into their account, `list-sites`,
- * `list-files`, `read-file` and `claim-site`. Anonymous callers get `publish`
+ * `list-files`, `read-file`, `claim-site` and `delete-site`. Anonymous callers get `publish`
  * (new or claim-token sites), plus the account tools when they can sign in
  * (`signInChallenge`), which then refuse with a sign-in request.
  */
@@ -518,6 +542,65 @@ export function createFlowershowMcpServer(
           };
         } catch (err) {
           return readError(err, 'claiming the site');
+        }
+      },
+    );
+
+    server.registerTool(
+      'delete-site',
+      {
+        title: 'Delete a Flowershow site',
+        description: `Permanently delete one of the signed-in user's own Flowershow sites: the site, every file on it and its address. Use only when the user asks to delete or remove a whole site; to remove pages or files and keep the site, use publish with delete. It takes two calls. First call it with siteId only: nothing is deleted, and the reply names the site, says how many files it has and returns a confirmToken. Show the user which site would be deleted and ask them to confirm. Only if they say yes, call it again with the same siteId and that confirmToken. Only a site's owner can delete it, and a site with a custom domain, a paid subscription or people invited to it has to be deleted in the Flowershow dashboard: the reply gives the link. Get siteId from list-sites.${signInNote}`,
+        inputSchema: {
+          siteId: z.string().describe('siteId of the site, from list-sites'),
+          confirmToken: z
+            .string()
+            .optional()
+            .describe(
+              'The confirmToken returned by the first call for this site. Send it only after the user has confirmed the deletion.',
+            ),
+        },
+        outputSchema: {
+          siteId: z.string(),
+          name: z.string(),
+          url: z.string(),
+          fileCount: z.number(),
+          deleted: z.boolean(),
+          confirmToken: z.string().optional(),
+          message: z.string(),
+        },
+        annotations: {
+          title: 'Delete a Flowershow site',
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          // Takes a public address offline, as publish puts one up.
+          openWorldHint: true,
+        },
+        _meta: {
+          ...SIGNED_IN_ONLY,
+          // Neutral: the first call deletes nothing.
+          ...toolStatus('Checking the site…', 'Done'),
+        },
+      },
+      async ({ siteId, confirmToken }) => {
+        if (mode.kind !== 'user') return signInRequired(mode);
+        try {
+          const result = await deps.deleteSite(
+            mode.userId,
+            siteId,
+            confirmToken,
+          );
+          const site = `"${result.name}" (${result.url}) and its ${result.fileCount} file(s)`;
+          const message = result.deleted
+            ? `Deleted the site ${site}. Its address no longer works.`
+            : `${confirmToken ? 'That confirmToken is not valid for this site, or it has expired. ' : ''}Nothing has been deleted. Deleting would permanently remove the site ${site}; its address would stop working, and this cannot be undone. Tell the user exactly that and ask them to confirm. Only if they say yes, call delete-site again with siteId "${result.siteId}" and confirmToken "${result.confirmToken}".`;
+          return {
+            content: [{ type: 'text' as const, text: message }],
+            structuredContent: { ...result, message },
+          };
+        } catch (err) {
+          return readError(err, 'deleting the site');
         }
       },
     );

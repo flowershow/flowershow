@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import jwt from 'jsonwebtoken';
 import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
@@ -8,6 +9,7 @@ const mockEnv = vi.hoisted(() => ({
     ANONYMOUS_JWT_SECRET: 'test-secret',
     NEXT_PUBLIC_SITE_DOMAIN: 'flowershow.me',
     NEXT_PUBLIC_HOME_DOMAIN: 'flowershow.app',
+    NEXT_PUBLIC_CLOUD_DOMAIN: 'cloud.flowershow.app',
     NEXT_PUBLIC_VERCEL_ENV: 'production',
     MCP_ANON_HOURLY_LIMIT: undefined as string | undefined,
   },
@@ -16,6 +18,7 @@ vi.mock('@/env.mjs', () => mockEnv);
 vi.mock('@/lib/anon-site', () => ({ createAnonSite: vi.fn() }));
 vi.mock('@/app/api/sites/id/[siteId]/sync/route', () => ({ POST: vi.fn() }));
 vi.mock('@/app/api/sites/id/[siteId]/status/route', () => ({ GET: vi.fn() }));
+vi.mock('@/app/api/sites/id/[siteId]/route', () => ({ DELETE: vi.fn() }));
 vi.mock('@/app/api/sites/route', () => ({ POST: vi.fn() }));
 vi.mock('@/lib/claim-anon-site', () => ({ claimAnonSite: vi.fn() }));
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn() }));
@@ -41,6 +44,7 @@ vi.mock('./limits', () => ({
   MCP_ANON_LIMITS: { perCaller: 10, perIp: 10, perSiteUpdates: 60 },
 }));
 
+import { DELETE as siteDELETE } from '@/app/api/sites/id/[siteId]/route';
 import { GET as statusGET } from '@/app/api/sites/id/[siteId]/status/route';
 import { POST as syncPOST } from '@/app/api/sites/id/[siteId]/sync/route';
 import { POST as createSitePOST } from '@/app/api/sites/route';
@@ -53,7 +57,11 @@ import {
 import { claimAnonSite } from '@/lib/claim-anon-site';
 import { fetchFile } from '@/lib/content-store';
 import prisma from '@/server/db';
-import { MCP_ANON_BUCKET, realMcpDeps } from './deps';
+import {
+  DELETE_CONFIRM_TTL_SECONDS,
+  MCP_ANON_BUCKET,
+  realMcpDeps,
+} from './deps';
 import { mcpInternalCaller } from './internal-request';
 import {
   checkAnonCreateLimits,

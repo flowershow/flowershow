@@ -2,13 +2,17 @@ import {
   type CreateSiteResponse,
   GITHUB_SYNC_OVERWRITE_HEADER,
 } from '@flowershow/api-contract';
+import { createHmac } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import jwt from 'jsonwebtoken';
 import { revalidateTag } from 'next/cache';
 import { NextRequest } from 'next/server';
+import { DELETE as siteDELETE } from '@/app/api/sites/id/[siteId]/route';
 import { GET as statusGET } from '@/app/api/sites/id/[siteId]/status/route';
 import { POST as syncPOST } from '@/app/api/sites/id/[siteId]/sync/route';
 import { POST as createSitePOST } from '@/app/api/sites/route';
 import { env } from '@/env.mjs';
+import { isLiveSiteStatus } from '@/lib/account-plans';
 import { hashIp } from '@/lib/anon-rate-limit';
 import { createAnonSite } from '@/lib/anon-site';
 import { verifySiteClaimToken } from '@/lib/anonymous-user';
@@ -19,6 +23,7 @@ import {
   PREMIUM_REQUIRED,
   PREMIUM_REQUIRED_MESSAGE,
   PUBLISH_ROLES,
+  isSiteOwner,
   restRole,
   roleAllows,
   siteAuthzSelect,
@@ -60,7 +65,7 @@ const DEFAULT_MCP_ANON_HOURLY_LIMIT = 100;
  * (lib/mcp/internal-request.ts), so OAuth access tokens are never forwarded.
  */
 function internalRequest(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   credential: PublishCredential,
   body?: unknown,
@@ -120,6 +125,48 @@ async function assertCanPublish(userId: string, siteId: string) {
       'not_found',
       'Site not found among the sites you can edit. Use list-sites to see them.',
     );
+  }
+}
+
+/** How long the token from delete-site's first call is good for. */
+export const DELETE_CONFIRM_TTL_SECONDS = 60 * 60;
+
+/**
+ * Key for delete-site's confirm tokens: derived with a label of its own, so
+ * no other token signed with ANONYMOUS_JWT_SECRET (claim tokens, anonymous
+ * ownership tokens) verifies as one, and none of these verifies as those.
+ */
+function deleteConfirmKey() {
+  return createHmac('sha256', env.ANONYMOUS_JWT_SECRET)
+    .update('mcp:delete-site-confirm')
+    .digest();
+}
+
+/**
+ * Proof that delete-site was first called without a token for this user and
+ * site, so the model has been shown what would be deleted and told to ask.
+ */
+function signDeleteConfirm(userId: string, siteId: string): string {
+  return jwt.sign({ siteId }, deleteConfirmKey(), {
+    algorithm: 'HS256',
+    subject: userId,
+    expiresIn: DELETE_CONFIRM_TTL_SECONDS,
+  });
+}
+
+function isDeleteConfirmed(
+  token: string,
+  userId: string,
+  siteId: string,
+): boolean {
+  try {
+    const claims = jwt.verify(token, deleteConfirmKey(), {
+      algorithms: ['HS256'],
+      subject: userId,
+    });
+    return typeof claims === 'object' && claims.siteId === siteId;
+  } catch {
+    return false;
   }
 }
 
@@ -453,6 +500,82 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
       });
       if (!site) throw new ApiError(404, 'not_found', 'Site not found.');
       return { siteId: site.id, name: site.projectName, url: siteApiUrl(site) };
+    },
+
+    async deleteSite(userId, siteId, confirmToken) {
+      const site = await prisma.site.findUnique({
+        where: { id: siteId },
+        select: {
+          id: true,
+          userId: true,
+          projectName: true,
+          customDomain: true,
+          customDomainLiveAt: true,
+          subdomain: true,
+          user: { select: { username: true } },
+          subscription: { select: { status: true } },
+          _count: { select: { members: true } },
+        },
+      });
+      // Same answer for a missing site, someone else's and an unclaimed
+      // anonymous one, so the tool can't be used to probe which sites exist.
+      if (!site || !isSiteOwner(userId, site)) {
+        throw new ApiError(
+          404,
+          'not_found',
+          'Site not found among the sites you own. Only the owner of a site can delete it. Use list-sites to see your sites.',
+        );
+      }
+      // The dashboard warns about a live subscription and offers to cancel
+      // it first; the DELETE route does not, so the site would keep billing.
+      const reasons = [
+        site.customDomain && 'a custom domain',
+        site.subscription &&
+          isLiveSiteStatus(site.subscription.status) &&
+          'a paid subscription',
+        site._count.members > 0 && 'people invited to it',
+      ].filter((reason) => typeof reason === 'string');
+      if (reasons.length) {
+        throw new ApiError(
+          409,
+          'use_dashboard',
+          `"${site.projectName}" has ${reasons.join(' and ')}, so it can't be deleted from here. Nothing was deleted. The user can delete it in the Flowershow dashboard: https://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/site/${site.id}/settings#danger`,
+        );
+      }
+      // Same view of the site as list-files.
+      const { existingBlobs } = await loadServerFileState(siteId);
+      const summary = {
+        siteId: site.id,
+        name: site.projectName,
+        url: siteApiUrl(site),
+        fileCount: existingBlobs.length,
+      };
+      if (!confirmToken || !isDeleteConfirmed(confirmToken, userId, siteId)) {
+        return {
+          ...summary,
+          deleted: false,
+          confirmToken: signDeleteConfirm(userId, siteId),
+        };
+      }
+      // The route checks ownership again and is the one place that deletes.
+      const res = await siteDELETE(
+        internalRequest(
+          'DELETE',
+          `/api/sites/id/${encodeURIComponent(siteId)}`,
+          { userId },
+        ),
+        { params: Promise.resolve({ siteId }) },
+      );
+      // The route removes the files before the site itself.
+      if (res.status >= 500) {
+        throw new ApiError(
+          res.status,
+          'delete_unfinished',
+          `Deleting "${site.projectName}" did not finish: some or all of its files may already be gone, but the site is still there. Call delete-site again with the same siteId and confirmToken to finish.`,
+        );
+      }
+      await json(res);
+      return { ...summary, deleted: true };
     },
 
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

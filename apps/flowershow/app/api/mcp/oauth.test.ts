@@ -133,6 +133,7 @@ describe('/api/mcp with a token', () => {
     expect(res.status).toBe(200);
     expect(await toolNames(res)).toEqual([
       'claim-site',
+      'delete-site',
       'list-files',
       'list-sites',
       'publish',
@@ -196,6 +197,7 @@ describe('/api/mcp', () => {
     expect(res.status).toBe(200);
     expect(await toolNames(res)).toEqual([
       'claim-site',
+      'delete-site',
       'list-files',
       'list-sites',
       'publish',
@@ -219,6 +221,7 @@ describe('/api/mcp', () => {
       .sort();
     expect(signedInOnly).toEqual([
       'claim-site',
+      'delete-site',
       'list-files',
       'list-sites',
       'read-file',
