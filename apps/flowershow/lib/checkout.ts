@@ -60,7 +60,7 @@ export const TIER_COUPON_IDS: Record<BundleTierId, string | undefined> = {
   B: env.STRIPE_BUNDLE_COUPON_B,
 };
 
-const LINK_LIFETIME_S = 60 * 60;
+export const LINK_LIFETIME_S = 60 * 60;
 
 /** One checkout per user at a time, so two requests can't both open a link. */
 async function openCheckout(

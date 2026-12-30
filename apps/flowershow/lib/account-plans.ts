@@ -120,6 +120,22 @@ export function isLiveSiteStatus(status: SubscriptionStatus | string): boolean {
   return status !== 'canceled' && status !== 'incomplete_expired';
 }
 
+/**
+ * Premium we gave for free as a Stripe subscription (scripts/grant-premium.ts),
+ * while it is still in the period we gave. From its first renewal on, its
+ * owner pays like anyone else.
+ */
+export function isFreeGrant(subscription: {
+  metadata: Record<string, string> | null;
+  start_date: number;
+  current_period_start: number;
+}): boolean {
+  return (
+    Boolean(subscription.metadata?.grant) &&
+    subscription.start_date === subscription.current_period_start
+  );
+}
+
 // PREMIUM with a null source is an admin grant (an admin who forgot the column).
 // A FREE site is never manual, whatever its source says.
 export function isManualSite(site: {

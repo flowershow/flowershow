@@ -331,7 +331,7 @@ describe('Billing (site settings)', () => {
       expect(screen.getByText(/Your subscription will end on/)).toBeTruthy();
     });
 
-    it('shows the price again once the owner un-cancels', () => {
+    it('shows the price once the owner un-cancels, still with no credit for free time', () => {
       render(
         <Billing
           {...base}
@@ -342,6 +342,20 @@ describe('Billing (site settings)', () => {
       );
       expect(screen.getByText('$77')).toBeTruthy();
       expect(screen.queryByText('Free, granted by Flowershow')).toBeNull();
+      expect(screen.queryByText(/credited/)).toBeNull();
+    });
+
+    it('is an ordinary subscription from its first renewal on', () => {
+      render(
+        <Billing
+          {...base}
+          accountPlansEnabled
+          planSource="SITE"
+          subscription={{ ...granted, granted: false }}
+        />,
+      );
+      expect(screen.getByText('$77')).toBeTruthy();
+      expect(screen.getByText(/credited/)).toBeTruthy();
     });
   });
 

@@ -2,14 +2,14 @@
 
 Two ways, by whether it should end.
 
-| | For a set time | With no end |
+| | For a year | With no end |
 |---|---|---|
 | How | `scripts/grant-premium.ts`: a free Stripe subscription | A manual grant, by SQL (the statement is in `prisma/schema.prisma`, on `Site.planSource`) |
 | Ends | By itself, when Stripe ends the subscription | Never, until someone changes the row |
 | Owner sees | "Free, granted by Flowershow" and the end date | "Premium (granted by Flowershow)" |
 | Owner can pay to keep it | Yes, from the billing portal | No |
 
-## For a set time
+## For a year
 
 From `apps/flowershow`, with the production database and Stripe key in the environment:
 
@@ -25,31 +25,42 @@ The label says why, in lower case with dashes (`why-cancelled`). It is stored on
 **What it needs.**
 
 - `POSTGRES_PRISMA_URL` for production, and the app's other env vars.
-- `STRIPE_SECRET_KEY`: a live key that can write customers, subscriptions and coupons.
+- `STRIPE_SECRET_KEY`: the live key. A restricted key must be able to write customers, subscriptions, coupons and checkout sessions, and read invoices.
 - For `--apply`: `NEXT_PUBLIC_VERCEL_ENV=production`, `PROJECT_ID_VERCEL` and `AUTH_BEARER_TOKEN`. Bringing the owner's sites in line can take a custom domain off another of their sites, and without these Vercel would keep it.
 
-The first line it prints names the Stripe mode and the database host. Check both before `--apply`.
+`--apply` refuses a test key on any database that is not local: the production webhook would never hear that a test subscription ended, and the site would stay Premium. The first line printed names the Stripe mode and the database host.
+
+**Before the first grant, check two settings in live Stripe** (not readable with our keys, and not the same as in a sandbox):
+
+- Billing → Revenue recovery: when all retries of a failed payment are used up, the subscription is **cancelled**. With "mark as unpaid" or "leave past due", an owner who reactivates without a card keeps Premium.
+- Billing → Customer portal: customers cannot switch plans, or switching does not prorate. Otherwise a switch could turn the unpaid year into credit.
 
 **What it refuses**, with the reason printed:
 
 - an owner with an account plan (Unlimited or Ultra, paid or granted): the site is Premium already
 - a site with a subscription that is not ending: a paying customer
+- a site with a paid subscription that is cancelled but has more than 31 days left (see below)
 - a site that already has a grant
-- an owner with no email, a temporary site, a price that is not a Premium price
+- an owner with no email, a temporary site
 
 **Sites that are Premium already.**
 
 - **A manual grant** is handed over to the subscription, so it ends when the subscription ends. If the site is in a private list for `scripts/end-manual-grants.ts`, mark its line `# ended`.
-- **A paid subscription that is cancelled but still running** is taken over at once: the site stays Premium and keeps its custom domain, and the free time starts today, not when the paid time would have run out. The old subscription is left to run out in Stripe. Grant these before the paid time ends; afterwards the site is Free and has lost its custom domain.
+- **A paid subscription that is cancelled but still running** is taken over in its last 31 days. The site stays Premium and keeps its custom domain. The free year starts today, the paid days left are dropped, and the paid subscription is cancelled in Stripe. Earlier than 31 days before the end the script refuses and says the date. Do not wait past the end: then the site is Free and has lost its custom domain.
 
 **Afterwards.**
 
-- The owner sees "Free, granted by Flowershow" and "Your subscription will end on …" in the site's billing panel. "Manage Subscription" opens the Stripe portal, where they can reactivate the plan and add a card; from then on they are a paying subscriber at the full price.
-- At the end Stripe cancels the subscription and the site goes back to whatever its owner pays for. A site that becomes Free loses its custom domain. No email is sent at the end (flowershow-16b7).
-- An owner who reactivates without adding a card: the renewal fails, the site stays Premium while Stripe retries, then goes Free.
-- An owner who buys Unlimited or Ultra during the grant: the grant is folded into the plan and cancelled.
-- To take a grant back early, cancel the subscription in Stripe.
+- The owner sees "Free, granted by Flowershow" and "Your subscription will end on …" in the site's billing panel. "Manage Subscription" opens the Stripe portal, where they can reactivate the plan and add a card. From the first renewal on they are a paying subscriber at the full price.
+- At the end Stripe cancels the subscription and the site goes back to whatever its owner pays for. A site that becomes Free loses its custom domain. No email is sent before or at the end (flowershow-16b7).
+- An owner who reactivates without adding a card: the renewal fails, the site stays Premium while Stripe retries, then goes Free (see the setting above).
+- An owner who buys Unlimited or Ultra during the grant: the grant is folded into the plan and cancelled, with no credit.
+- To take a grant back early, cancel the subscription in Stripe. The site goes Free at once.
 
-**If it stops halfway.** The subscription id is printed as soon as the subscription exists. Run the same command again within 24 hours and it picks up that subscription. Later than that, cancel the printed subscription in Stripe first, or the site ends up with two.
+**If it stops halfway.** The subscription id is printed as soon as the subscription exists. Run the same command again:
 
-**Counting subscribers and churn.** These subscriptions are `active` in Stripe and end with the reason `cancellation_requested`, like a customer who cancelled. Leave out any subscription with `metadata.grant`.
+- within 24 hours it picks up the same subscription and finishes
+- if the row was already written it says "already granted" and brings the site's plan in line
+- later than 24 hours, cancel the printed subscription in Stripe first, or the site ends up with two
+- "cancelled since: use another label" means Stripe handed back a subscription of an earlier run that was cancelled
+
+**Counting subscribers and churn.** A grant is `active` in Stripe and ends with the reason `cancellation_requested`, like a customer who cancelled. Leave out a subscription that has `metadata.grant` and is still in its first period (`start_date` equals `current_period_start`). After its first renewal its owner is a paying customer.

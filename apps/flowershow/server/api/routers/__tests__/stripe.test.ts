@@ -15,7 +15,7 @@ vi.mock('@/server/db', () => ({ db: {} }));
 vi.mock('@/lib/stripe', () => ({
   FLOWERSHOW_PLATFORM: 'flowershow',
   stripe: {
-    subscriptions: { cancel: vi.fn() },
+    subscriptions: { cancel: vi.fn(), retrieve: vi.fn() },
     billingPortal: { sessions: { create: vi.fn() } },
     checkout: { sessions: { create: vi.fn() } },
     customers: { create: vi.fn() },
@@ -127,5 +127,38 @@ describe('stripe.getSiteBillingStatus', () => {
     await expect(
       admin.stripe.getSiteBillingStatus({ siteId: 'site-1' }),
     ).resolves.toBeNull();
+  });
+});
+
+describe('stripe.getSiteSubscription: Premium we gave for free', () => {
+  it.each([
+    ['in the period we gave', {}, true],
+    ['after its first renewal', { current_period_start: 200 }, false],
+    ['bought, not given', { metadata: {} }, false],
+  ])('%s', async (name, over, granted) => {
+    // The Stripe read is cached by subscription id: one id per case.
+    const site = {
+      ...sharedSite,
+      subscription: {
+        ...sharedSite.subscription,
+        stripeSubscriptionId: `sub ${name}`,
+      },
+    };
+    const owner = appRouter.createCaller({
+      session: { user: { id: 'owner-1' }, expires: '' } as any,
+      db: { site: { findUnique: vi.fn().mockResolvedValue(site) } } as any,
+      headers: new Headers(),
+      siteViewerCache: new Map(),
+    });
+    vi.mocked(stripe.subscriptions.retrieve).mockResolvedValue({
+      metadata: { grant: 'why-cancelled' },
+      start_date: 100,
+      current_period_start: 100,
+      ...over,
+    } as never);
+
+    const result = await owner.stripe.getSiteSubscription({ siteId: 'site-1' });
+
+    expect(result?.granted).toBe(granted);
   });
 });

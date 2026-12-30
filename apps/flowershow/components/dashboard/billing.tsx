@@ -482,7 +482,8 @@ export default function Billing({
 
         {accountPlansEnabled &&
           !accountPlan &&
-          !gift &&
+          // Nothing was paid for the free period, so nothing is credited.
+          !subscription?.granted &&
           subscription?.status === 'active' && (
             <p className="text-sm text-stone-600 dark:text-zinc-300">
               {siteCount > activeSiteCount && siteCount > 1
