@@ -109,8 +109,22 @@ describe('Billing (site settings)', () => {
       />,
     );
     expect(screen.getByText('Premium (granted by Flowershow)')).toBeTruthy();
+    expect(screen.queryByText(/granted until/i)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('MANUAL site with an end date shows the day it was granted until', () => {
+    render(
+      <Billing
+        {...base}
+        accountPlansEnabled
+        sitePlan="PREMIUM"
+        planSource="MANUAL"
+        manualGrantEndsAt={new Date('2027-12-30T00:00:00Z')}
+      />,
+    );
+    expect(screen.getByText('Granted until December 30, 2027')).toBeTruthy();
   });
 
   it('PREMIUM with a null source is treated as manual', () => {

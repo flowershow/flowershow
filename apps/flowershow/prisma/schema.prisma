@@ -151,8 +151,11 @@ model Site {
   enableRss               Boolean       @default(false) @map("enable_rss")
   showSidebar             Boolean       @default(true) @map("show_sidebar")
   plan                    Plan          @default(FREE)
-  // Why the site is PREMIUM. Manual grant: UPDATE "Site" SET plan = 'PREMIUM', plan_source = 'MANUAL' WHERE id = ...
+  // Why the site is PREMIUM. Manual grant: UPDATE "Site" SET plan = 'PREMIUM', plan_source = 'MANUAL', manual_grant_ends_at = '2027-12-30' WHERE id = ...
+  // (manual_grant_ends_at = NULL for a grant with no end; always set it, the row may carry an old date)
   planSource              PlanSource?   @map("plan_source")
+  /// When a manual grant ends; null for no end. Only scripts/end-manual-grants.ts acts on it.
+  manualGrantEndsAt       DateTime?     @map("manual_grant_ends_at")
   coveredByAccountPlan    Boolean       @default(false) @map("covered_by_account_plan") // unused since pricing v2; drop later
   storageAllowanceBytes   BigInt?       @map("storage_allowance_bytes") // grandfathered storage limit override
   storageWarningSentAt    DateTime?     @map("storage_warning_sent_at") // last over-limit email for this site

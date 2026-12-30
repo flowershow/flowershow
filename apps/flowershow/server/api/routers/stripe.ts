@@ -390,7 +390,7 @@ export const stripeRouter = createTRPCRouter({
       const userId = ctx.session.user.id;
       const site = await ctx.db.site.findUnique({
         where: { id: input.siteId },
-        select: siteAuthzSelect(userId),
+        select: { ...siteAuthzSelect(userId), manualGrantEndsAt: true },
       });
       if (!site) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
@@ -412,6 +412,7 @@ export const stripeRouter = createTRPCRouter({
       ]);
       return {
         planSource: site.planSource,
+        manualGrantEndsAt: site.manualGrantEndsAt,
         // A covering paid plan first, as on the Billing page.
         accountPlan:
           (account && isCoveringAccountStatus(account.status)

@@ -1355,6 +1355,7 @@ export default async function SiteSettingsPage(props: {
                 bundleInfo={bundleInfo ?? undefined}
                 sitePlan={site.plan}
                 planSource={billingStatus?.planSource ?? null}
+                manualGrantEndsAt={billingStatus?.manualGrantEndsAt}
                 accountPlansEnabled={plansEnabled}
                 accountPlan={billingStatus?.accountPlan ?? null}
               />

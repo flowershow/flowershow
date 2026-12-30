@@ -53,6 +53,8 @@ interface BillingProps {
   bundleInfo?: BundleInfo;
   sitePlan: SitePlan;
   planSource: PlanSource | null;
+  /** When a Premium we granted ends; null or absent for no end. */
+  manualGrantEndsAt?: Date | string | null;
   accountPlansEnabled: boolean;
   accountPlan: AccountPlan | null;
 }
@@ -71,6 +73,7 @@ export default function Billing({
   bundleInfo,
   sitePlan,
   planSource,
+  manualGrantEndsAt,
   accountPlansEnabled,
   accountPlan,
 }: BillingProps) {
@@ -212,7 +215,21 @@ export default function Billing({
               </p>
             </>
           ) : (
-            <p className="font-semibold">Premium (granted by Flowershow)</p>
+            <>
+              <p className="font-semibold">Premium (granted by Flowershow)</p>
+              {manualGrantEndsAt && (
+                <p className="text-sm text-stone-500 dark:text-zinc-400">
+                  Granted until{' '}
+                  {/* UTC: the calendar day stored, whatever the viewer's timezone. */}
+                  {new Date(manualGrantEndsAt).toLocaleDateString('en-US', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                    timeZone: 'UTC',
+                  })}
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
