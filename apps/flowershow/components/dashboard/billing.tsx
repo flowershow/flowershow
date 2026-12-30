@@ -183,6 +183,9 @@ export default function Billing({
     createBillingPortalSession.mutate({ siteId });
   };
 
+  // Premium we gave for free, until its owner un-cancels and pays for it.
+  const gift = Boolean(subscription?.granted && subscription.cancelAtPeriodEnd);
+
   // Premium through the account or granted by us: nothing to buy per site.
   if (
     accountPlansEnabled &&
