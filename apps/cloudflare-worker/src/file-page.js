@@ -10,6 +10,7 @@ import { hashGitBlobStream } from './github.js';
 import {
   computeAppPath,
   indexInTypesense,
+  recheckSearchedPage,
   removeFromTypesense,
   sha1Hex,
   updatePublishFile,
@@ -177,6 +178,15 @@ export async function processFilePage({
       path,
       body: '',
       metadata,
+    });
+    await recheckSearchedPage({
+      sql,
+      typesense,
+      env,
+      siteId,
+      blobId,
+      path,
+      sha,
     });
   }
   await updatePublishFile(sql, publishId, path, 'success');

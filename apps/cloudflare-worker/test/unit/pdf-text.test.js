@@ -39,14 +39,25 @@ function memoryR2(files) {
   };
 }
 
-function setup({ bytes = TEXT_PDF, updateRows = [{ id: 'blob-1' }] } = {}) {
+function setup({
+  bytes = TEXT_PDF,
+  updateRows = [{ id: 'blob-1' }],
+  deleted = false,
+} = {}) {
   const queries = [];
   const sql = (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
-    return text.startsWith('UPDATE "Blob"') ? updateRows : [];
+    if (text.startsWith('UPDATE "Blob"')) return updateRows;
+    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && !deleted) {
+      return [{ sha: 'any', app_path: '/report' }];
+    }
+    return [];
   };
-  const typesense = { upsertDocument: vi.fn(async () => {}) };
+  const typesense = {
+    upsertDocument: vi.fn(async () => {}),
+    deleteDocument: vi.fn(async () => {}),
+  };
   const run = async (overrides = {}) =>
     indexPdfText({
       storage: memoryR2(bytes ? { [KEY]: bytes } : {}),
@@ -157,6 +168,13 @@ describe('indexPdfText', () => {
     });
     expect(doc.content.length).toBeGreaterThan(0);
     expect(doc.content.length).toBeLessThanOrEqual(100_000);
+  });
+
+  test('a PDF deleted while its text is indexed does not stay in search', async () => {
+    const { run, typesense } = setup({ deleted: true });
+    await run();
+    expect(typesense.upsertDocument).toHaveBeenCalledTimes(1);
+    expect(typesense.deleteDocument).toHaveBeenCalledWith(SITE, 'blob-1');
   });
 
   test('a changed file (sha mismatch) is left alone', async () => {

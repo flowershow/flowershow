@@ -5,7 +5,11 @@
 import { extractText, getDocumentProxy, getMeta } from 'unpdf';
 import { humanisedTitle } from './file-page.js';
 import { computeGitBlobSha } from './github.js';
-import { indexInTypesense, revalidateSite } from './queue-consumer.js';
+import {
+  indexInTypesense,
+  recheckSearchedPage,
+  revalidateSite,
+} from './queue-consumer.js';
 import { readFileBytes } from './storage.js';
 import { captureError } from './utils.js';
 
@@ -120,14 +124,24 @@ export async function indexPdfText({
     return;
   }
 
+  const blobId = rows[0].id;
   await indexInTypesense({
     typesense,
     env,
     siteId,
-    blobId: rows[0].id,
+    blobId,
     path,
     body: text.slice(0, MAX_SEARCH_CHARS),
     metadata: patch,
+  });
+  await recheckSearchedPage({
+    sql,
+    typesense,
+    env,
+    siteId,
+    blobId,
+    path,
+    sha,
   });
   await revalidateSite({ env, siteId });
 }

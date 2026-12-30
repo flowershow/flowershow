@@ -68,6 +68,7 @@ function createMemoryR2(initial = {}) {
 /** Recording sql; `respond(text, values)` may return rows for a query. */
 function createSql(respond = () => undefined, log = []) {
   const queries = [];
+  let blob;
   const sql = (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
@@ -75,7 +76,13 @@ function createSql(respond = () => undefined, log = []) {
       log.push(['sql', 'PublishFile']);
     const rows = respond(text, values);
     if (rows) return rows;
-    if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
+    if (text.startsWith('INSERT INTO "Blob"')) {
+      blob = { app_path: values[3], sha: values[5] };
+      return [{ id: 'blob-1' }];
+    }
+    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && blob) {
+      return [blob];
+    }
     return [];
   };
   return { sql, queries };

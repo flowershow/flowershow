@@ -36,12 +36,19 @@ function memoryR2(files) {
 /** Recording sql; `respond(text, values)` may return rows for a query. */
 function createSql(respond = () => undefined) {
   const queries = [];
+  let blob;
   const sql = (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
     const rows = respond(text, values);
     if (rows) return rows;
-    if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-new' }];
+    if (text.startsWith('INSERT INTO "Blob"')) {
+      blob = { app_path: values[3], sha: values[5] };
+      return [{ id: 'blob-new' }];
+    }
+    if (text.startsWith('SELECT sha, app_path FROM "Blob"') && blob) {
+      return [blob];
+    }
     return [];
   };
   return { sql, queries };
@@ -157,6 +164,16 @@ describe('processFilePage', () => {
       }),
     );
     expect(order).toEqual(['upsert', 'workflow']);
+  });
+
+  test('a PDF deleted while it is indexed does not stay in search', async () => {
+    const { run, typesense } = setup({
+      respond: (text) =>
+        text.startsWith('SELECT sha, app_path FROM "Blob"') ? [] : undefined,
+    });
+    await run();
+    expect(typesense.upsertDocument).toHaveBeenCalledTimes(1);
+    expect(typesense.deleteDocument).toHaveBeenCalledWith(SITE, 'blob-new');
   });
 
   test('a page that lost its address gets no search document', async () => {
