@@ -588,6 +588,194 @@ describe('realMcpDeps', () => {
       ).rejects.toBeInstanceOf(ApiError);
     });
   });
+  describe('deleteSite', () => {
+    const findSite = prisma.site.findUnique as unknown as Mock;
+    const findBlobs = prisma.blob.findMany as unknown as Mock;
+    const findPublishFiles = prisma.publishFile.findMany as unknown as Mock;
+    const remove = siteDELETE as unknown as Mock;
+    const site = (over: Record<string, unknown> = {}) => ({
+      id: 'site-1',
+      userId: 'u1',
+      projectName: 'notes',
+      customDomain: null,
+      customDomainLiveAt: null,
+      subdomain: 'notes-alice',
+      user: { username: 'alice' },
+      subscription: null,
+      _count: { members: 0 },
+      ...over,
+    });
+    /** The first call: deletes nothing, returns the token for the second. */
+    const tokenFor = async (userId = 'u1', siteId = 'site-1') => {
+      const first = await realMcpDeps().deleteSite(userId, siteId, undefined);
+      return first.confirmToken as string;
+    };
+
+    beforeEach(() => {
+      findSite.mockResolvedValue(site());
+      findBlobs.mockResolvedValue([
+        { path: 'index.md', sha: 'a', size: 10, updatedAt: new Date() },
+        { path: 'about.md', sha: 'b', size: 10, updatedAt: new Date() },
+      ]);
+      findPublishFiles.mockResolvedValue([]);
+      remove.mockResolvedValue(
+        NextResponse.json({ success: true, message: 'ok', deletedFiles: 2 }),
+      );
+    });
+
+    it('deletes nothing without a token, and says what would go', async () => {
+      const first = await realMcpDeps().deleteSite('u1', 'site-1', undefined);
+      expect(first).toMatchObject({
+        siteId: 'site-1',
+        name: 'notes',
+        url: 'https://notes-alice.flowershow.me',
+        fileCount: 2,
+        deleted: false,
+      });
+      expect(first.confirmToken).toEqual(expect.any(String));
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('deletes through the DELETE route, as that user, with the token from the first call', async () => {
+      const token = await tokenFor();
+      const result = await realMcpDeps().deleteSite('u1', 'site-1', token);
+      expect(result).toMatchObject({ siteId: 'site-1', deleted: true });
+      expect(result.confirmToken).toBeUndefined();
+      expect(remove).toHaveBeenCalledTimes(1);
+      const [req, ctx] = remove.mock.calls[0] ?? [];
+      expect(req.method).toBe('DELETE');
+      expect(new URL(req.url).pathname).toBe('/api/sites/id/site-1');
+      expect(req.headers.get('authorization')).toBeNull();
+      expect(mcpInternalCaller(req)).toEqual({ userId: 'u1' });
+      expect(await ctx.params).toEqual({ siteId: 'site-1' });
+    });
+
+    it.each([
+      ['a made-up token', async () => 'abc.def.ghi'],
+      [
+        "another user's token for their own site",
+        async () => {
+          findSite.mockResolvedValueOnce(site({ userId: 'u2' }));
+          return tokenFor('u2', 'site-1');
+        },
+      ],
+      [
+        'a token for another site of the same user',
+        async () => {
+          findSite.mockResolvedValueOnce(site({ id: 'site-2' }));
+          return tokenFor('u1', 'site-2');
+        },
+      ],
+      [
+        "the site's claim token",
+        async () => generateSiteClaimToken('site-1', 'u1'),
+      ],
+      [
+        'the same claims signed with the secret itself',
+        async () =>
+          jwt.sign({ siteId: 'site-1' }, 'test-secret', { subject: 'u1' }),
+      ],
+    ])('does not accept %s', async (_label, makeToken) => {
+      const token = await makeToken();
+      const result = await realMcpDeps().deleteSite('u1', 'site-1', token);
+      expect(result.deleted).toBe(false);
+      expect(result.confirmToken).toEqual(expect.any(String));
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('stops accepting a token after an hour', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-12-30T10:00:00Z'));
+        const token = await tokenFor();
+        vi.setSystemTime(
+          new Date(
+            Date.parse('2026-12-30T10:00:00Z') +
+              (DELETE_CONFIRM_TTL_SECONDS + 5) * 1000,
+          ),
+        );
+        const late = await realMcpDeps().deleteSite('u1', 'site-1', token);
+        expect(late.deleted).toBe(false);
+        expect(remove).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      ['a missing site', null],
+      ["someone else's site, as its admin", site({ userId: 'u2' })],
+      ['an unclaimed anonymous site', site({ userId: ANONYMOUS_USER_ID })],
+    ])('reports %s as not found, even with a token', async (_label, row) => {
+      const token = await tokenFor();
+      findSite.mockResolvedValue(row);
+      for (const confirm of [undefined, token]) {
+        await expect(
+          realMcpDeps().deleteSite('u1', 'site-1', confirm),
+        ).rejects.toMatchObject({
+          status: 404,
+          message: expect.stringMatching(
+            /^Site not found among the sites you own/,
+          ),
+        });
+      }
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a custom domain', { customDomain: 'notes.example.com' }],
+      ['a paid subscription', { subscription: { status: 'past_due' } }],
+      ['people invited to it', { _count: { members: 2 } }],
+    ])('sends a site with %s to the dashboard', async (reason, over) => {
+      const token = await tokenFor();
+      findSite.mockResolvedValue(site(over));
+      for (const confirm of [undefined, token]) {
+        const refusal = await realMcpDeps()
+          .deleteSite('u1', 'site-1', confirm)
+          .catch((err) => err);
+        expect(refusal).toMatchObject({ status: 409 });
+        expect(refusal.message).toContain(`has ${reason}, so it can't be`);
+        expect(refusal.message).toContain(
+          'https://cloud.flowershow.app/site/site-1/settings#danger',
+        );
+      }
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('deletes a site whose subscription was cancelled', async () => {
+      findSite.mockResolvedValue(
+        site({ subscription: { status: 'canceled' } }),
+      );
+      const token = await tokenFor();
+      const result = await realMcpDeps().deleteSite('u1', 'site-1', token);
+      expect(result.deleted).toBe(true);
+    });
+
+    it('says the call can be repeated when the route fails part-way', async () => {
+      const token = await tokenFor();
+      remove.mockResolvedValue(
+        NextResponse.json(
+          { error: 'internal_error', message: 'Failed to delete site' },
+          { status: 500 },
+        ),
+      );
+      await expect(
+        realMcpDeps().deleteSite('u1', 'site-1', token),
+      ).rejects.toMatchObject({
+        status: 500,
+        message: expect.stringMatching(
+          /did not finish.*files may already be gone.*again with the same siteId and confirmToken/,
+        ),
+      });
+      // The token still works for the retry.
+      remove.mockResolvedValue(
+        NextResponse.json({ success: true, message: 'ok', deletedFiles: 0 }),
+      );
+      const retry = await realMcpDeps().deleteSite('u1', 'site-1', token);
+      expect(retry.deleted).toBe(true);
+    });
+  });
+
   describe('listSites', () => {
     it('listSites returns access and keeps role owner|editor', async () => {
       const findMany = prisma.site.findMany as ReturnType<typeof vi.fn>;
