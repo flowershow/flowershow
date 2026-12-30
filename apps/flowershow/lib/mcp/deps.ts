@@ -128,8 +128,12 @@ async function assertCanPublish(userId: string, siteId: string) {
   }
 }
 
-/** How long the token from delete-site's first call is good for. */
-export const DELETE_CONFIRM_TTL_SECONDS = 60 * 60;
+/**
+ * How long the token from delete-site's first call is good for: time for the
+ * user to answer, and to retry after a failed delete, without leaving a
+ * declined delete open for long.
+ */
+export const DELETE_CONFIRM_TTL_SECONDS = 15 * 60;
 
 /**
  * Key for delete-site's confirm tokens: derived with a label of its own, so
@@ -514,7 +518,12 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           subdomain: true,
           user: { select: { username: true } },
           subscription: { select: { status: true } },
-          _count: { select: { members: true } },
+          _count: {
+            select: {
+              members: true,
+              invites: { where: { expiresAt: { gt: new Date() } } },
+            },
+          },
         },
       });
       // Same answer for a missing site, someone else's and an unclaimed
@@ -526,20 +535,23 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
           'Site not found among the sites you own. Only the owner of a site can delete it. Use list-sites to see your sites.',
         );
       }
-      // The dashboard warns about a live subscription and offers to cancel
-      // it first; the DELETE route does not, so the site would keep billing.
+      // The dashboard cancels a live subscription before deleting (see
+      // delete-site-form.tsx); the DELETE route does not, so the site would
+      // keep billing.
       const reasons = [
         site.customDomain && 'a custom domain',
         site.subscription &&
           isLiveSiteStatus(site.subscription.status) &&
           'a paid subscription',
-        site._count.members > 0 && 'people invited to it',
+        site._count.members + site._count.invites > 0 && 'people invited to it',
       ].filter((reason) => typeof reason === 'string');
+      // The name is the user's own text: quoted, so it reads as data.
+      const name = JSON.stringify(site.projectName);
       if (reasons.length) {
         throw new ApiError(
           409,
           'use_dashboard',
-          `"${site.projectName}" has ${reasons.join(' and ')}, so it can't be deleted from here. Nothing was deleted. The user can delete it in the Flowershow dashboard: https://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/site/${site.id}/settings#danger`,
+          `${name} has ${reasons.join(' and ')}, so it can't be deleted from here. Nothing was deleted. The user can delete it in the Flowershow dashboard: https://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/site/${site.id}/settings#danger`,
         );
       }
       // Same view of the site as list-files.
@@ -571,7 +583,7 @@ export function realMcpDeps(caller?: AnonCaller): McpDeps {
         throw new ApiError(
           res.status,
           'delete_unfinished',
-          `Deleting "${site.projectName}" did not finish: some or all of its files may already be gone, but the site is still there. Call delete-site again with the same siteId and confirmToken to finish.`,
+          `Deleting ${name} did not finish: some or all of its files may already be gone, but the site is still there. Call delete-site again with the same siteId and confirmToken to finish.`,
         );
       }
       await json(res);

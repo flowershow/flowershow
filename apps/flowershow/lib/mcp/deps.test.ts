@@ -602,7 +602,7 @@ describe('realMcpDeps', () => {
       subdomain: 'notes-alice',
       user: { username: 'alice' },
       subscription: null,
-      _count: { members: 0 },
+      _count: { members: 0, invites: 0 },
       ...over,
     });
     /** The first call: deletes nothing, returns the token for the second. */
@@ -683,7 +683,7 @@ describe('realMcpDeps', () => {
       expect(remove).not.toHaveBeenCalled();
     });
 
-    it('stops accepting a token after an hour', async () => {
+    it('stops accepting a token after 15 minutes', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         vi.setSystemTime(new Date('2026-12-30T10:00:00Z'));
@@ -704,7 +704,7 @@ describe('realMcpDeps', () => {
 
     it.each([
       ['a missing site', null],
-      ["someone else's site, as its admin", site({ userId: 'u2' })],
+      ["someone else's site", site({ userId: 'u2' })],
       ['an unclaimed anonymous site', site({ userId: ANONYMOUS_USER_ID })],
     ])('reports %s as not found, even with a token', async (_label, row) => {
       const token = await tokenFor();
@@ -724,9 +724,11 @@ describe('realMcpDeps', () => {
 
     it.each([
       ['a custom domain', { customDomain: 'notes.example.com' }],
+      ['a paid subscription', { subscription: { status: 'active' } }],
       ['a paid subscription', { subscription: { status: 'past_due' } }],
-      ['people invited to it', { _count: { members: 2 } }],
-    ])('sends a site with %s to the dashboard', async (reason, over) => {
+      ['people invited to it', { _count: { members: 2, invites: 0 } }],
+      ['people invited to it', { _count: { members: 0, invites: 1 } }],
+    ])('sends a site with %s to the dashboard (%o)', async (reason, over) => {
       const token = await tokenFor();
       findSite.mockResolvedValue(site(over));
       for (const confirm of [undefined, token]) {

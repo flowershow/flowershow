@@ -8,10 +8,10 @@
 
 - **Who.** Signed in, and the site's owner. An admin or editor of someone else's site, an unclaimed anonymous site and a missing site all get the same "not found among the sites you own" answer, so the tool can't be used to find out which sites exist.
 - **Two calls.** Called with `siteId` only, it deletes nothing. It answers with the site's name, address, file count and a `confirmToken`, and tells the AI to show the site to the user and ask. It deletes only when called again with that `confirmToken`.
-  - The token is signed by the server for this user and this site and lasts one hour. It can't be made up or taken from `list-sites` or `list-files`, so the first call can't be skipped.
+  - The token is signed by the server for this user and this site and lasts 15 minutes. It can't be made up or taken from `list-sites` or `list-files`, so the first call can't be skipped.
   - A missing, wrong or expired token deletes nothing and returns a fresh one.
-- **Sites it won't delete.** A site with a custom domain, a subscription of its own that is still live (`isLiveSiteStatus`), or people invited to it (`SiteMember` rows) is refused with the dashboard link (`https://<cloud domain>/site/<id>/settings#danger`).
-  - The dashboard warns about an active subscription and offers to cancel it before deleting. `DELETE /api/sites/id/:siteId` does not, so a paid site deleted through it would keep billing.
+- **Sites it won't delete.** A site with a custom domain, a subscription of its own that is still live (`isLiveSiteStatus`), or people invited to it (`SiteMember` rows, or `SiteInvite` rows that haven't expired) is refused with the dashboard link (`https://<cloud domain>/site/<id>/settings#danger`).
+  - The dashboard warns about a live subscription and offers to cancel it before deleting. `DELETE /api/sites/id/:siteId` does not, so a paid site deleted through it would keep billing.
   - A site that is Premium through an Unlimited or Ultra account, or once had a subscription that is now cancelled, has no billing of its own and can be deleted.
 - **Deleting.** `deps.deleteSite` makes the checks above with Prisma, then calls the existing route handler `DELETE /api/sites/id/:siteId` in-process, the way `publish` calls the sync route (`internalRequest`, which gains `'DELETE'`). The route checks ownership again, removes the files and search index and deletes the row. No second copy of the deletion steps.
   - The route deletes files before the row. If it answers 500, the tool says that files may already be gone and that the same call can be repeated.
@@ -38,7 +38,7 @@ The tool uses the existing `sites:write` scope. A new scope would make every con
 - Deleting an unclaimed anonymous site with its claim token. Those sites delete themselves after 7 days.
 - Deleting sites with a custom domain, a live subscription or invited people. They stay in the dashboard.
 - A change to the contract. `DELETE /api/sites/id/:siteId` keeps its request and response.
-- The Flowershow skill, the plugin READMEs and the OpenAI listing's "capabilities" in flowershow/skills. Changing the plugin folder starts a new scan of the Claude plugin while its review is open, and the OpenAI listing needs a new ZIP and review; follow-up bead.
+- The Flowershow skill, the plugin READMEs and the OpenAI listing's "capabilities" in flowershow/skills. Changing the plugin folder starts a new scan of the Claude plugin while its review is open, and the OpenAI listing needs a new ZIP and review; bead flwrprd-4oi.5.10.
 
 ## Steps
 
@@ -68,3 +68,15 @@ An independent review found one blocker and four things to fix; all are in the t
 - "Plan other than FREE" refused every site on an Unlimited or Ultra account: dropped. Invited people added as a reason instead.
 - A 500 from the route can mean files are gone and the row is not: the tool says so.
 - Two test files (`route.test.ts`, `partial-publish.test.ts`) and `privacy.md` were missing from the steps.
+
+## Code review (2026-12-30)
+
+An independent review of the branch found no blockers and no way for anyone but the owner to delete a site, or to delete in one call. Fixed from it:
+
+- **The dashboard only offered to cancel an `active` subscription.** A `past_due` or `trialing` site sent there by this tool would be deleted with its subscription still billing. `delete-site-form.tsx` now offers it for every status that can still bill.
+- **Pending invites weren't counted** as "people invited". They are now.
+- **Docs said the site is deleted "only after you say yes".** The server can't enforce that; they now say the AI asks you to confirm first.
+- **Apps connected earlier gain deletion without a new consent screen.** The changelog says so, with the Revoke link.
+- The token lasts 15 minutes, not an hour, so a delete the user declined doesn't stay open. The site's name is JSON-quoted in text the model reads.
+
+Not fixed here (existing, outside this change): `DELETE /api/sites/id/:siteId` (used by `fl`) and the dashboard's `site.delete` don't cancel a Stripe subscription themselves; only the dashboard form does, before calling delete. Bead flwrprd-gc0.

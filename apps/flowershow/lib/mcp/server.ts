@@ -591,7 +591,8 @@ export function createFlowershowMcpServer(
             siteId,
             confirmToken,
           );
-          const site = `"${result.name}" (${result.url}) and its ${result.fileCount} file(s)`;
+          // The name is the user's own text: quoted, so it reads as data.
+          const site = `${JSON.stringify(result.name)} (${result.url}) and its ${result.fileCount} file(s)`;
           const message = result.deleted
             ? `Deleted the site ${site}. Its address no longer works.`
             : `${confirmToken ? 'That confirmToken is not valid for this site, or it has expired. ' : ''}Nothing has been deleted. Deleting would permanently remove the site ${site}; its address would stop working, and this cannot be undone. Tell the user exactly that and ask them to confirm. Only if they say yes, call delete-site again with siteId "${result.siteId}" and confirmToken "${result.confirmToken}".`;
