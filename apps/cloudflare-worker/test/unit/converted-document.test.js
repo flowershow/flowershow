@@ -68,6 +68,7 @@ function createMemoryR2(initial = {}) {
 /** Recording sql; `respond(text, values)` may return rows for a query. */
 function createSql(respond = () => undefined, log = []) {
   const queries = [];
+  let blob;
   const sql = (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
@@ -75,7 +76,13 @@ function createSql(respond = () => undefined, log = []) {
       log.push(['sql', 'PublishFile']);
     const rows = respond(text, values);
     if (rows) return rows;
-    if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
+    if (text.startsWith('INSERT INTO "Blob"')) {
+      blob = { app_path: values[3], sha: values[5] };
+      return [{ id: 'blob-1' }];
+    }
+    if (text.startsWith('SELECT sha FROM "Blob"') && blob?.app_path) {
+      return [blob];
+    }
     return [];
   };
   return { sql, queries };
@@ -245,6 +252,46 @@ describe('indexConvertedDocument', () => {
     const update = publishFileUpdate(ctx);
     expect(update.text).toContain("SET status = 'canceled'");
     expect(update.text).toContain("status = 'uploading'");
+  });
+
+  test('replaced while it is indexed: search gets the newer text, whose folder is kept', async () => {
+    const newerSha = 'b'.repeat(40);
+    const newer = `${DERIVED}${newerSha}/index.md`;
+    const contents = [];
+    const ctx = await setup({
+      respond: (text) =>
+        text.startsWith('SELECT sha FROM "Blob"')
+          ? [{ sha: newerSha }]
+          : undefined,
+    });
+    const recordingTypesense = {
+      upsertDocument: async (_, document) => {
+        contents.push(document.content);
+        ctx.objects.set(RAW, { bytes: new TextEncoder().encode('newer') });
+        ctx.objects.set(newer, { bytes: new TextEncoder().encode('# Newer') });
+      },
+    };
+
+    await indexConvertedDocument(args(ctx, { typesense: recordingTypesense }));
+
+    expect(contents).toEqual(['# Q3 Report\n\nRevenue grew.', '# Newer']);
+    expect(derivedKeys(ctx.objects)).toContain(newer);
+    expect(publishFileUpdate(ctx).text).toContain("status = 'success'");
+  });
+
+  test('replaced after its search check: the newer folder is kept', async () => {
+    const newer = `${DERIVED}${'b'.repeat(40)}/index.md`;
+    const ctx = await setup({
+      respond: (text) => {
+        if (!text.startsWith('UPDATE "PublishFile"')) return;
+        ctx.objects.set(RAW, { bytes: new TextEncoder().encode('newer') });
+        ctx.objects.set(newer, { bytes: new TextEncoder().encode('# Newer') });
+      },
+    });
+
+    await indexConvertedDocument(args(ctx));
+
+    expect(derivedKeys(ctx.objects)).toContain(newer);
   });
 
   test('when report.md has the same URL, stores the docx as a plain download and succeeds', async () => {

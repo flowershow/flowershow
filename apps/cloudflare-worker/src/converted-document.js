@@ -163,6 +163,8 @@ export async function indexConvertedDocument({
     size,
     publishId,
     extraMetadata: { convertedWith: CONVERTED_WITH },
+    readVersion: (version) =>
+      readDerivedMarkdown(storage, siteId, path, version),
   });
 
   if (blobId === null) {
@@ -204,6 +206,9 @@ export async function indexConvertedDocument({
   // This purge comes after the PublishFile flip, so it also covers the
   // publish-completion purge that revalidateIfPublishDone would make.
   await revalidateSite({ env, siteId });
+  // Replaced meanwhile: the newer version's folder may be in use, and its own
+  // workflow deletes ours.
+  if ((await storedSha(storage, rawKey(siteId, path))) !== sha) return;
   await deleteStoragePrefix(storage, `${siteId}/main/${derivedPrefix(path)}`, {
     except: ownFolder,
   });

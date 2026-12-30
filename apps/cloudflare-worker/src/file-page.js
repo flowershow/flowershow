@@ -10,6 +10,7 @@ import { hashGitBlobStream } from './github.js';
 import {
   computeAppPath,
   indexInTypesense,
+  recheckSearchedPage,
   removeFromTypesense,
   sha1Hex,
   updatePublishFile,
@@ -178,6 +179,31 @@ export async function processFilePage({
       body: '',
       metadata,
     });
+    const replacedBy = await recheckSearchedPage({
+      sql,
+      typesense,
+      env,
+      siteId,
+      blobId,
+      path,
+      sha,
+    });
+    if (replacedBy) {
+      await updatePublishFile(sql, publishId, path, 'success');
+      // As a retry, so that the stored version is indexed again, PDF text
+      // included, although its Blob is already there.
+      return processFilePage({
+        storage,
+        sql,
+        typesense,
+        env,
+        siteId,
+        path,
+        key,
+        publishId,
+        attempt: attempt + 1,
+      });
+    }
   }
   await updatePublishFile(sql, publishId, path, 'success');
 

@@ -657,10 +657,17 @@ test('isMarkdownPage - markdown is processed as a page, html and assets are not'
 
 function createRecordingSql() {
   const queries = [];
+  let blob;
   const sql = (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
-    if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
+    if (text.startsWith('INSERT INTO "Blob"')) {
+      blob = { app_path: values[3], sha: values[5] };
+      return [{ id: 'blob-1' }];
+    }
+    if (text.startsWith('SELECT sha FROM "Blob"') && blob?.app_path) {
+      return [blob];
+    }
     return [];
   };
   return { sql, queries };

@@ -378,11 +378,24 @@ async function processMarkdownFile({
     sha,
     size,
     publishId,
+    readVersion: (version) => readMarkdownVersion(storage, key, version),
   });
   if (fileError) {
     await updatePublishFile(sql, publishId, path, 'error', fileError);
   } else {
     await updatePublishFile(sql, publishId, path, 'success');
+  }
+}
+
+/** The stored Markdown if it is still version `sha`, else null. */
+async function readMarkdownVersion(storage, key, sha) {
+  try {
+    const bytes = await readFileBytes(storage, key);
+    if ((await computeGitBlobSha(bytes)) !== sha) return null;
+    return new TextDecoder().decode(bytes);
+  } catch (err) {
+    if (err?.code === 'NOT_FOUND' || err?.code === 'TOO_LARGE') return null;
+    throw err;
   }
 }
 
@@ -394,7 +407,10 @@ async function processMarkdownFile({
  *
  * The caller sets the PublishFile status: `fileError` is an author-facing
  * problem with a live page (bad frontmatter, a document search rejected);
- * `blobId` is null when the page was not published.
+ * `blobId` is null when the page was not published. If a newer version is
+ * stored meanwhile, search is written again from `readVersion(sha)`: that
+ * version's markdown, or null when it is gone too (the event of what came
+ * after it updates search).
  *
  * @returns {Promise<{ blobId: string|null, fileError: string|null }>}
  */
@@ -411,6 +427,7 @@ export async function indexMarkdownPage({
   size,
   publishId,
   extraMetadata,
+  readVersion,
 }) {
   const { metadata, body, permalink, shouldPublish, frontmatterError } =
     await parseMarkdown({
@@ -447,6 +464,47 @@ export async function indexMarkdownPage({
   await syncLinks(sql, siteId, blobId, markdown);
   const tags = extractTags(body, metadata);
   await syncTags(sql, siteId, blobId, tags);
+  const page = { sql, typesense, env, siteId, blobId, path };
+  const { searchError, replacedBy } = await updatePageSearch({
+    ...page,
+    sha,
+    body,
+    metadata,
+    tags,
+  });
+  // Each round means that yet another version was stored during the last one.
+  let newerSha = replacedBy;
+  while (newerSha) {
+    const newerMarkdown = await readVersion(newerSha);
+    if (newerMarkdown === null) break;
+    const newer = await parseMarkdown({ markdown: newerMarkdown, path });
+    const result = await updatePageSearch({
+      ...page,
+      sha: newerSha,
+      body: newer.body,
+      metadata: newer.metadata,
+      tags: extractTags(newer.body, newer.metadata),
+    });
+    newerSha = result.replacedBy;
+  }
+  // The page is live, but bad frontmatter or a document search rejected is
+  // still an error the author must see (fl output, dashboard publish history).
+  return { blobId, fileError: frontmatterError ?? searchError };
+}
+
+/** Write or drop the search document of a stored page, as its content asks. */
+async function updatePageSearch({
+  sql,
+  typesense,
+  env,
+  siteId,
+  blobId,
+  path,
+  sha,
+  body,
+  metadata,
+  tags,
+}) {
   let searchError = null;
   if (isDraft(metadata) || isNotFoundPageFile(path)) {
     // The custom 404 page is not a search result.
@@ -465,9 +523,16 @@ export async function indexMarkdownPage({
       tags,
     });
   }
-  // The page is live, but bad frontmatter or a document search rejected is
-  // still an error the author must see (fl output, dashboard publish history).
-  return { blobId, fileError: frontmatterError ?? searchError };
+  const replacedBy = await recheckSearchedPage({
+    sql,
+    typesense,
+    env,
+    siteId,
+    blobId,
+    path,
+    sha,
+  });
+  return { searchError, replacedBy };
 }
 
 async function processNonMarkdownFile({
@@ -972,9 +1037,42 @@ export async function removeFromTypesense({
 }
 
 /**
- * Upsert a page's search document. Returns an author-facing error when
- * Typesense rejects the document itself (400, e.g. a frontmatter field of the
- * wrong type), which only the author can fix; null otherwise.
+ * Call after writing a page's search document. That request can take over 15
+ * seconds, and the page can be deleted, replaced or lose its address meanwhile.
+ * The event that did so has then already updated search, before our write. So
+ * drop the document if its page is gone. A replaced page keeps it, as it may
+ * already be the newer version's: the caller indexes that version again.
+ *
+ * @returns {Promise<string|null>} the sha to index again, if any
+ */
+export async function recheckSearchedPage({
+  sql,
+  typesense,
+  env,
+  siteId,
+  blobId,
+  path,
+  sha,
+}) {
+  if (!typesense) return null;
+  const readPageSha = async () => {
+    const [row] = await sql`
+      SELECT sha FROM "Blob" WHERE id = ${blobId} AND app_path IS NOT NULL
+    `;
+    return row?.sha ?? null;
+  };
+  const current = await readPageSha();
+  if (current) return current === sha ? null : current;
+  await removeFromTypesense({ typesense, env, siteId, blobId, path });
+  // The page may have got its address back while the delete was in flight
+  return readPageSha();
+}
+
+/**
+ * Upsert a page's search document; follow it with recheckSearchedPage. Returns
+ * an author-facing error when Typesense rejects the document itself (400, e.g.
+ * a frontmatter field of the wrong type), which only the author can fix; null
+ * otherwise.
  */
 export async function indexInTypesense({
   typesense,

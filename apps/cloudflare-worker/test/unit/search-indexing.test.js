@@ -15,6 +15,7 @@ import {
   vi,
 } from 'vitest';
 import { getTypesenseClient } from '../../src/clients.js';
+import { computeGitBlobSha } from '../../src/github.js';
 import { handleMessage } from '../../src/queue-consumer.js';
 
 const env = {
@@ -101,40 +102,52 @@ function failTypesenseFetch(times = Infinity, fail = dropConnection) {
   return failed;
 }
 
+// `rows.blob` is the stored Blob, as the last upsert left it unless a test
+// changes it.
 function createRecordingSql(rows = {}) {
   const queries = [];
   const sql = (strings, ...values) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
-    if (text.startsWith('INSERT INTO "Blob"')) return [{ id: 'blob-1' }];
+    if (text.startsWith('INSERT INTO "Blob"')) {
+      rows.blob = { app_path: values[3], sha: values[5] };
+      return [{ id: 'blob-1' }];
+    }
+    if (text.startsWith('SELECT sha FROM "Blob"')) {
+      return rows.blob?.app_path && values[0] === 'blob-1' ? [rows.blob] : [];
+    }
     if (text.startsWith('DELETE FROM "Blob"')) return rows.deleted ?? [];
     return [];
   };
   return { sql, queries };
 }
 
-function createR2Storage(content) {
-  const bytes = new TextEncoder().encode(content);
+// `file.content` is read on every request, so a test can replace the file.
+function createR2Storage(file) {
   return {
     type: 'r2',
     client: {
       head: async () => ({ customMetadata: { 'publish-id': 'pub-1' } }),
-      get: async () => ({
-        size: bytes.length,
-        arrayBuffer: async () => bytes.buffer,
-      }),
+      get: async () => {
+        const bytes = new TextEncoder().encode(file.content);
+        return {
+          size: file.size ?? bytes.length,
+          arrayBuffer: async () => bytes.buffer,
+        };
+      },
     },
   };
 }
 
-async function publish(markdown) {
-  const { sql, queries } = createRecordingSql();
+async function publish(markdown, { rows, file = {} } = {}) {
+  file.content = markdown;
+  const { sql, queries } = createRecordingSql(rows);
   await handleMessage({
     msg: {
       body: { action: 'PutObject', object: { key: 'site-1/main/raw/a.md' } },
       ack: vi.fn(),
     },
-    storage: createR2Storage(markdown),
+    storage: createR2Storage(file),
     sql,
     typesense: getTypesenseClient(env),
     env,
@@ -211,6 +224,138 @@ test.each([
   expect(request.requests).toBe(1);
   expect(request.body).toMatchObject({ id: 'blob-1', content: '# Hello' });
   expect(posthogEvents).toEqual([]);
+});
+
+// An in-memory search collection. `during(request number, method)` runs after
+// a request arrives and before it takes effect; a status it returns fails it.
+function mockCollection(during, documents = {}) {
+  let requests = 0;
+  const handle = (method, apply) => async (info) => {
+    requests += 1;
+    const status = await during(requests, method);
+    if (status) return HttpResponse.json({ message: 'x' }, { status });
+    await apply(info);
+    return HttpResponse.json({});
+  };
+  network.use(
+    http.post(
+      DOCUMENTS_URL,
+      handle('POST', async ({ request }) => {
+        const document = await request.json();
+        documents[document.id] = document.content;
+      }),
+    ),
+    http.delete(
+      `${DOCUMENTS_URL}/:id`,
+      handle('DELETE', ({ params }) => {
+        delete documents[params.id];
+      }),
+    ),
+  );
+  return documents;
+}
+
+async function replaceWith(content, { rows, file }) {
+  file.content = content;
+  rows.blob = {
+    app_path: '/a',
+    sha: await computeGitBlobSha(new TextEncoder().encode(content)),
+  };
+}
+
+test('a page deleted between two tries does not stay in search', async () => {
+  const rows = {};
+  const documents = mockCollection((n) => {
+    if (n > 1) return;
+    rows.blob = null;
+    return 503;
+  });
+
+  const result = await publish('# Hello', { rows });
+
+  expect(documents).toEqual({});
+  expect(result).toEqual({ status: 'success', error: null });
+  expect(posthogEvents).toEqual([]);
+});
+
+test('a page that lost its address during the upsert does not stay in search', async () => {
+  const rows = {};
+  const documents = mockCollection((n) => {
+    if (n === 1) rows.blob = { ...rows.blob, app_path: null };
+  });
+
+  await publish('# Hello', { rows });
+
+  expect(documents).toEqual({});
+});
+
+test('a page still stored after both tries fail is not removed from search', async () => {
+  const documents = mockCollection(() => 503, { 'blob-1': '# Earlier' });
+
+  await publish('# Hello');
+
+  expect(documents).toEqual({ 'blob-1': '# Earlier' });
+});
+
+test('a page replaced twice during its upserts ends with the last version in search', async () => {
+  const state = { rows: {}, file: {} };
+  const documents = mockCollection(async (n) => {
+    if (n === 1) await replaceWith('# Second', state);
+    if (n === 2) await replaceWith('# Third', state);
+  });
+
+  const result = await publish('# First', state);
+
+  expect(documents).toEqual({ 'blob-1': '# Third' });
+  expect(result).toEqual({ status: 'success', error: null });
+});
+
+test('a newer version too large to index does not fail the older publish', async () => {
+  const state = { rows: {}, file: {} };
+  mockCollection(async (n) => {
+    if (n !== 1) return;
+    await replaceWith('# Second', state);
+    state.file.size = 1024 ** 3;
+  });
+
+  const result = await publish('# First', state);
+
+  expect(result).toEqual({ status: 'success', error: null });
+  expect(posthogEvents).toEqual([]);
+});
+
+test('a page that got its address back during the delete is in search', async () => {
+  const rows = {};
+  const documents = mockCollection((n) => {
+    if (n === 1) rows.blob = { ...rows.blob, app_path: null };
+    if (n === 2) rows.blob = { ...rows.blob, app_path: '/a' };
+  });
+
+  await publish('# Hello', { rows });
+
+  expect(documents).toEqual({ 'blob-1': '# Hello' });
+});
+
+test('a page made a draft during its upsert does not stay in search', async () => {
+  const state = { rows: {}, file: {} };
+  const documents = mockCollection(async (n) => {
+    if (n === 1) await replaceWith('---\ndraft: true\n---\nBody', state);
+  });
+
+  await publish('# Hello', state);
+
+  expect(documents).toEqual({});
+});
+
+test('a draft made public while its search delete is in flight is in search', async () => {
+  const state = { rows: {}, file: {} };
+  const documents = mockCollection(async (n) => {
+    if (n === 1) await replaceWith('# Public', state);
+  });
+
+  await publish('---\ndraft: true\n---\nBody', state);
+
+  expect(documents).toEqual({ 'blob-1': '# Public' });
 });
 
 test('the second try gets a new, longer timeout', async () => {
