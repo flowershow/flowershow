@@ -8,8 +8,8 @@ import prisma from '@/server/db';
 const MAGIC_LINK_COOLDOWN_MS = 60 * 1000;
 
 /**
- * An email address with its letters and digits masked: enough to see which
- * form of address was refused, without saying whose it is.
+ * An email address with its letters, digits and symbols masked: enough to see
+ * which form of address was refused, without saying whose it is.
  */
 export function addressShape(email: string): string {
   return (
@@ -18,6 +18,8 @@ export function addressShape(email: string): string {
       .replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/gu, '?')
       .replace(/\p{L}/gu, (letter) => (/[a-z]/i.test(letter) ? 'a' : 'u'))
       .replace(/\p{Nd}/gu, '9')
+      // Emoji and other symbols: a name can be written in them.
+      .replace(/[^ -~]/gu, 'u')
   );
 }
 

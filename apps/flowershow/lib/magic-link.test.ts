@@ -138,6 +138,7 @@ it.each([
   ['jo\u200Be@example.com', 'aa?a@aaaaaaa.aaa'],
   ['jo\u0000e@example.com', 'aa?a@aaaaaaa.aaa'],
   ['jo\u3164e@example.com', 'aa?a@aaaaaaa.aaa'], // invisible, yet a letter
+  ['\u{1F468}\u200D\u{1F469}@example.com', 'u?u@aaaaaaa.aaa'],
 ])('masks %j as %s', (email, shape) => {
   expect(addressShape(email)).toBe(shape);
 });

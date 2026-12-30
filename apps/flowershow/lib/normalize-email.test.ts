@@ -21,6 +21,8 @@ it.each([
   ['\uFF41@example.com', 'a@example.com'], // full-width a
   [`${'a'.repeat(64)}@example.com`, `${'a'.repeat(64)}@example.com`],
   [`a@${'b'.repeat(63)}.com`, `a@${'b'.repeat(63)}.com`],
+  ['a@my_host.example.com', 'a@my_host.example.com'],
+  ['a@نامه\u200Cای.com', 'a@نامه\u200Cای.com'], // joiner in a Persian domain
 ])('accepts %s', (raw, expected) => {
   expect(normalizeEmail(raw)).toBe(expected);
 });
@@ -44,6 +46,7 @@ it.each([
   `a@${'a.'.repeat(126)}com`, // every part is fine, the whole is too long
   'a\u200Bb@example.com',
   'a@exam\u200Bple.com',
+  'a\u200Cb@example.com', // a joiner belongs in a domain only
   'a\u3164b@example.com', // invisible, yet a letter
   'a@exam\uFE0Fple.com', // invisible, yet a mark
   'a\u0000b@example.com',
@@ -53,7 +56,6 @@ it.each([
   'a@b..com',
   'a@-b.com',
   'a@b-.com',
-  'a@b_c.com',
   'a@b.c',
   'a@b.123',
   'a@example.xn--',

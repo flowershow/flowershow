@@ -3,8 +3,11 @@ const MAX_LENGTH = 254; // RFC 5321
 // Some invisible characters count as letters or marks, so check them apart.
 const INVISIBLE = /[\p{C}\p{Default_Ignorable_Code_Point}]/u;
 const LOCAL_PART = /^[^\s<>()[\]\\,;:"]{1,64}$/u;
-// `·`: Catalan domains such as col·legi.cat
-const LABEL = /^(?!-)[\p{L}\p{M}\p{N}·-]{1,63}(?<!-)$/u;
+// Invisible, but part of Persian and Indic domain names.
+const JOINERS = /[\u200C\u200D]/g;
+// `·`: Catalan domains such as col·legi.cat. `_`: host names below the
+// registered domain may have it.
+const LABEL = /^(?!-)[\p{L}\p{M}\p{N}·_\u200C\u200D-]{1,63}(?<!-)$/u;
 const LAST_LABEL = /^(?!\d+$).{2,}$/u;
 
 function isPossibleAddress(email: string): boolean {
@@ -12,7 +15,8 @@ function isPossibleAddress(email: string): boolean {
   const labels = domain.split('.');
   return (
     rest.length === 0 &&
-    !INVISIBLE.test(email) &&
+    !INVISIBLE.test(local) &&
+    !INVISIBLE.test(domain.replace(JOINERS, '')) &&
     LOCAL_PART.test(local) &&
     labels.length > 1 &&
     labels.every((label) => LABEL.test(label)) &&
