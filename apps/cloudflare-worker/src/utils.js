@@ -39,7 +39,7 @@ export function maskErrorMessage(message, { siteId, path, repository } = {}) {
  * PostHog drops a `$exception` event without `$exception_list`, and by default
  * groups by type and message, which would open one issue per site or file.
  */
-function exceptionProperties(properties) {
+function exceptionProperties(properties, level) {
   const source = properties.source || 'worker';
   const type = properties.error_name || 'Error';
   const value = String(properties.error_message ?? '');
@@ -48,13 +48,14 @@ function exceptionProperties(properties) {
     $exception_list: [
       { type, value, mechanism: { handled: true, synthetic: false } },
     ],
-    $exception_level: 'error',
+    $exception_level: level,
     $exception_fingerprint: `${source}:${type}:${maskErrorMessage(value, properties)}`,
     $issue_name: `${source}: ${type}`,
   };
 }
 
-export async function captureError(env, properties) {
+/** `level: 'warning'` for a report of something that did not fail. */
+export async function captureError(env, properties, { level = 'error' } = {}) {
   if (!env.POSTHOG_KEY) return;
   try {
     const host = env.POSTHOG_HOST || 'https://eu.i.posthog.com';
@@ -65,7 +66,7 @@ export async function captureError(env, properties) {
         api_key: env.POSTHOG_KEY,
         event: '$exception',
         distinct_id: 'system',
-        properties: exceptionProperties(properties),
+        properties: exceptionProperties(properties, level),
       }),
       // Called on the ack path: a slow PostHog must not hold up the batch
       signal: AbortSignal.timeout(2000),
