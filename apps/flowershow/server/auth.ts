@@ -4,7 +4,6 @@ import type { Adapter } from 'next-auth/adapters';
 import EmailProvider from 'next-auth/providers/email';
 import GitHubProvider, { type GithubProfile } from 'next-auth/providers/github';
 import GoogleProvider from 'next-auth/providers/google';
-import { MagicLinkEmail } from '@/emails/magic-link';
 import { env } from '@/env.mjs';
 import {
   canAutoLinkByEmail,
@@ -16,8 +15,8 @@ import {
 } from '@/lib/account-linking';
 import { resolveAuthRedirect } from '@/lib/auth-redirect';
 import { isDisposableEmail } from '@/lib/disposable-email';
-import { sendEmail } from '@/lib/email';
 import { generateUsername } from '@/lib/generate-username';
+import { sendMagicLink } from '@/lib/magic-link';
 import { markSignedUpToRead, welcomePublisher } from '@/lib/new-account';
 import { normalizeEmail } from '@/lib/normalize-email';
 import {
@@ -28,10 +27,6 @@ import PostHogClient from '@/lib/server-posthog';
 import prisma from '@/server/db';
 
 const VERCEL_DEPLOYMENT = !!env.VERCEL_URL;
-
-// Per-email cooldown between magic-link emails, to prevent inbox spamming and
-// protect sender deliverability.
-const MAGIC_LINK_COOLDOWN_MS = 60 * 1000;
 
 // Wrap the Prisma adapter so that `username` (required, unique, subdomain-safe)
 // is always set when creating a user. OAuth sign-ins pass a username through
@@ -120,61 +115,7 @@ export const authOptions: NextAuthOptions = {
     EmailProvider({
       from: 'Flowershow <support@flowershow.app>',
       normalizeIdentifier: normalizeEmail,
-      sendVerificationRequest: async ({ identifier: email, url, expires }) => {
-        const recentToken = await prisma.verificationToken.findFirst({
-          where: {
-            identifier: email,
-            expires: {
-              gt: new Date(expires.getTime() - MAGIC_LINK_COOLDOWN_MS),
-              lt: expires,
-            },
-          },
-        });
-
-        if (recentToken) {
-          // A link was just sent; silently skip to avoid inbox spam. The user
-          // already received (or is about to receive) the first email.
-          console.log(`Magic-link cooldown active for ${email}, skipping send`);
-          return;
-        }
-
-        // Sign-in is blocked on this email actually going out, so unlike our
-        // best-effort emails we retry transient failures and, if it still
-        // fails, throw — NextAuth then routes to the error page instead of
-        // showing a false "check your email". The failure is tracked so the
-        // team has a signal too.
-        const MAX_ATTEMPTS = 2;
-        let lastError: unknown;
-        for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-          try {
-            const result = await sendEmail({
-              to: email,
-              subject: 'Your Flowershow sign-in link',
-              react: MagicLinkEmail({ url }),
-            });
-            // Resend reports API errors on `error` rather than throwing.
-            if (result?.error) {
-              throw new Error(`Resend error: ${JSON.stringify(result.error)}`);
-            }
-            return; // delivered
-          } catch (err) {
-            lastError = err;
-            console.error(
-              `Magic-link send attempt ${attempt}/${MAX_ATTEMPTS} failed for ${email}:`,
-              err,
-            );
-          }
-        }
-
-        const posthog = PostHogClient();
-        posthog.captureException(lastError, 'system', {
-          context: 'magic_link_send',
-          provider: 'resend',
-        });
-        await posthog.shutdown();
-
-        throw new Error('Failed to send magic-link email');
-      },
+      sendVerificationRequest: sendMagicLink,
     }),
     ...reviewLoginProviders(),
   ],
