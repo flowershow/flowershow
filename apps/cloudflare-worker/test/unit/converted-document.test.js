@@ -296,6 +296,8 @@ describe('indexConvertedDocument', () => {
       siteId: SITE,
       path: PATH,
       error_message: 'Equations are not supported and were left out.',
+      // The file was published: not an error in PostHog's list.
+      $exception_level: 'warning',
     });
   });
 

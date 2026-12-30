@@ -32,6 +32,7 @@ const network = setupNetwork();
 network.configure({ onUnhandledFrame: 'error' });
 
 const posthogEvents = [];
+const realSetTimeout = globalThis.setTimeout;
 
 beforeAll(() => network.enable());
 afterEach(() => {
@@ -43,6 +44,10 @@ afterAll(() => network.disable());
 beforeEach(() => {
   posthogEvents.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  // Skip the pause between two tries; longer timers are not ours
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms, ...args) =>
+    realSetTimeout(fn, ms < 1000 ? 0 : ms, ...args),
+  );
   network.use(
     http.post('https://posthog.test/capture/', async ({ request }) => {
       posthogEvents.push(await request.json());
@@ -51,12 +56,14 @@ beforeEach(() => {
   );
 });
 
-// Answers the Typesense upsert with `respond()` and records the request.
+// Answers the Typesense upsert with `respond()`, records the last request and
+// counts them.
 function mockUpsert(respond) {
-  const received = {};
+  const received = { requests: 0 };
   network.use(
     http.post(DOCUMENTS_URL, async ({ request }) => {
       if (new URL(request.url).searchParams.get('action') !== 'upsert') return;
+      received.requests += 1;
       received.headers = request.headers;
       received.body = await request.json();
       return respond();
@@ -65,16 +72,33 @@ function mockUpsert(respond) {
   return received;
 }
 
-// Makes every Typesense request fail at the network level. Not via MSW's
+// What workerd throws: a plain Error, not a TypeError.
+const dropConnection = async () => {
+  throw new Error('Network connection lost.');
+};
+const timeOut = async () => {
+  throw new DOMException(
+    'The operation was aborted due to timeout',
+    'TimeoutError',
+  );
+};
+
+// Gives the first `times` Typesense requests the outcome of `fail()` and counts
+// them; later ones reach the network mock. Not via MSW's
 // `HttpResponse.error()`: @mswjs/interceptors rejects the fetch promise before
 // the caller awaits it, which workerd reports as an unhandled rejection.
-function failTypesenseFetch() {
+function failTypesenseFetch(times = Infinity, fail = dropConnection) {
+  const failed = { requests: 0 };
   const fetch = globalThis.fetch;
-  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
-    new Request(input, init).url.startsWith('https://typesense.test')
-      ? Promise.reject(new TypeError('Network connection lost.'))
-      : fetch(input, init),
-  );
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const { url } = new Request(input, init);
+    if (!url.startsWith('https://typesense.test') || failed.requests >= times) {
+      return fetch(input, init);
+    }
+    failed.requests += 1;
+    return fail();
+  });
+  return failed;
 }
 
 function createRecordingSql(rows = {}) {
@@ -162,8 +186,45 @@ test('a date with milliseconds is indexed as whole seconds', async () => {
   expect(request.body.date).toBe(1784268824);
 });
 
+test.each([
+  [
+    'a server error',
+    async () => Response.json({ message: 'busy' }, { status: 503 }),
+  ],
+  [
+    'a rate limit',
+    async () => Response.json({ message: 'slow down' }, { status: 429 }),
+  ],
+  ['a dropped connection', dropConnection],
+  ['a timeout', timeOut],
+  [
+    'a timeout while the response is read',
+    async () => ({ ok: true, json: timeOut }),
+  ],
+])('%s is tried again and the page is indexed', async (_, fail) => {
+  const request = mockUpsert(() => HttpResponse.json({}));
+  failTypesenseFetch(1, fail);
+
+  const result = await publish('# Hello');
+
+  expect(result).toEqual({ status: 'success', error: null });
+  expect(request.requests).toBe(1);
+  expect(request.body).toMatchObject({ id: 'blob-1', content: '# Hello' });
+  expect(posthogEvents).toEqual([]);
+});
+
+test('the second try gets a new, longer timeout', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  mockUpsert(() => HttpResponse.json({}));
+  failTypesenseFetch(1);
+
+  await publish('# Hello');
+
+  expect(timeout.mock.calls).toEqual([[5000], [10_000]]);
+});
+
 test('a document Typesense rejects is an author-facing publish error and is reported', async () => {
-  mockUpsert(() =>
+  const request = mockUpsert(() =>
     HttpResponse.json(
       { message: 'Field `description` must be a string.' },
       { status: 400 },
@@ -176,6 +237,7 @@ test('a document Typesense rejects is an author-facing publish error and is repo
     status: 'error',
     error: 'Not added to search: Field `description` must be a string.',
   });
+  expect(request.requests).toBe(1);
   expect(posthogEvents).toHaveLength(1);
   expect(posthogEvents[0].properties).toMatchObject({
     source: 'worker_typesense_index',
@@ -186,17 +248,18 @@ test('a document Typesense rejects is an author-facing publish error and is repo
 });
 
 test.each([
-  ['an unreachable Typesense', failTypesenseFetch],
+  ['an unreachable Typesense', () => failTypesenseFetch()],
   [
     'a Typesense server error',
     () =>
       mockUpsert(() => HttpResponse.json({ message: 'busy' }, { status: 503 })),
   ],
 ])('%s keeps the page published and is reported', async (_, breakTypesense) => {
-  breakTypesense();
+  const typesense = breakTypesense();
 
   const result = await publish('# Hello');
 
+  expect(typesense.requests).toBe(2);
   // Not the author's to fix, so the publish itself stays successful
   expect(result).toEqual({ status: 'success', error: null });
   expect(posthogEvents).toHaveLength(1);
@@ -204,15 +267,17 @@ test.each([
 });
 
 test.each([
-  [404, 0],
-  [500, 1],
+  [404, 0, 1],
+  [500, 1, 2],
 ])(
-  'deleting a page whose search delete returns %i reports %i error(s)',
-  async (status, reported) => {
+  'deleting a page whose search delete returns %i reports %i error(s) after %i request(s)',
+  async (status, reported, tries) => {
+    let requests = 0;
     network.use(
-      http.delete(`${DOCUMENTS_URL}/blob-1`, () =>
-        HttpResponse.json({ message: 'x' }, { status }),
-      ),
+      http.delete(`${DOCUMENTS_URL}/blob-1`, () => {
+        requests += 1;
+        return HttpResponse.json({ message: 'x' }, { status });
+      }),
     );
     const { sql } = createRecordingSql({ deleted: [{ id: 'blob-1' }] });
     const msg = {
@@ -229,6 +294,7 @@ test.each([
     });
 
     expect(msg.ack).toHaveBeenCalled();
+    expect(requests).toBe(tries);
     expect(posthogEvents).toHaveLength(reported);
     if (reported) {
       expect(posthogEvents[0].properties).toMatchObject({

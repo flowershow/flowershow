@@ -13,3 +13,7 @@ Flowershow keeps a ready-made copy of your site's content so that pages load qui
 - **Unchanged sites are read less often.** The copy is kept for up to an hour instead of a minute, so quiet sites are ready for their next visitor more often.
 
 You don't need to change anything.
+
+**Fixes**
+
+- A page published together with many others could be left out of your site's search when the search service was slow to answer. Flowershow now waits longer and asks a second time.

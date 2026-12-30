@@ -183,16 +183,16 @@ test('parseObjectKey parses key with nested path', () => {
   });
 });
 
-test('parseObjectKey throws on invalid format', () => {
-  expect(() => parseObjectKey('invalid-key-without-raw-segment')).toThrow(
-    /Invalid key format/,
-  );
+test('parseObjectKey keeps a newline in the path', () => {
+  expect(parseObjectKey('site-1/main/raw/a\nb.md')?.path).toBe('a\nb.md');
 });
 
-test('parseObjectKey throws when raw segment is missing', () => {
-  expect(() => parseObjectKey('site/branch/notraw/file.md')).toThrow(
-    /Invalid key format/,
-  );
+test.each([
+  'invalid-key-without-raw-segment',
+  'site/branch/notraw/file.md',
+  'site-1/main/raw/',
+])('parseObjectKey returns null for %s', (key) => {
+  expect(parseObjectKey(key)).toBeNull();
 });
 
 // extractLinks
@@ -878,6 +878,46 @@ test('handleMessage - ignores PutObject under a non-main prefix', async () => {
   expect(queries).toEqual([]);
   expect(calls.upsert).toBe(0);
 });
+
+// One key that throws would make the queue redeliver its whole batch.
+test.each([
+  ['site-1/assets/logo-123.webp', []],
+  ['_restricted/x', []],
+  ['site-1/main/raw/', ['Invalid key format: site-1/main/raw/']],
+])(
+  'handleMessage - %j is acked untouched and reports %j',
+  async (key, reported) => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    const { sql, queries } = createRecordingSql();
+    const { typesense } = createTypesenseMock();
+    const client = { head: vi.fn(), get: vi.fn() };
+    const msg = {
+      body: { action: 'PutObject', object: { key } },
+      ack: vi.fn(),
+      retry: vi.fn(),
+    };
+
+    await handleMessage({
+      msg,
+      storage: { type: 'r2', client },
+      sql,
+      typesense,
+      env: { POSTHOG_KEY: 'k' },
+    });
+
+    expect(msg.ack).toHaveBeenCalledTimes(1);
+    expect(msg.retry).not.toHaveBeenCalled();
+    expect(client.head).not.toHaveBeenCalled();
+    expect(client.get).not.toHaveBeenCalled();
+    expect(queries).toEqual([]);
+    const events = fetchMock.mock.calls.map(
+      ([, init]) => JSON.parse(init.body).properties,
+    );
+    expect(events.map((e) => e.error_message)).toEqual(reported);
+    for (const e of events) expect(e.source).toBe('worker_queue');
+  },
+);
 
 // flowershow-hi1: invalid YAML frontmatter must not silently drop the page.
 

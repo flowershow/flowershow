@@ -183,14 +183,18 @@ export async function indexConvertedDocument({
       path,
       warnings: message,
     });
-    await captureError(env, {
-      siteId,
-      path,
-      size,
-      error_message: message,
-      error_name: 'DocxConversionWarning',
-      source: 'worker_docx_convert',
-    });
+    await captureError(
+      env,
+      {
+        siteId,
+        path,
+        size,
+        error_message: message,
+        error_name: 'DocxConversionWarning',
+        source: 'worker_docx_convert',
+      },
+      { level: 'warning' },
+    );
   }
   await updatePublishFile(sql, publishId, path, 'success');
   // Purge the site's cache unconditionally (not only when this is the last

@@ -408,6 +408,7 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
       await captureError(this.env, {
         source: 'workflow_github_sync',
         siteId,
+        repository: ghRepository,
         publishId,
         error_message: err?.message,
         error_name: err?.name,
