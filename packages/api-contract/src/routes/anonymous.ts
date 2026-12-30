@@ -318,7 +318,8 @@ export function registerAnonymousRoutes(registry: OpenAPIRegistry) {
         content: { 'application/json': { schema: SuccessResponse } },
       },
       '400': {
-        description: 'Invalid site',
+        description:
+          'The body is not form data, or the site is not password-protected',
         content: {
           'application/json': { schema: z.object({ error: z.string() }) },
         },

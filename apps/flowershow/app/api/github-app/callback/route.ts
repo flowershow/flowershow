@@ -42,7 +42,7 @@ interface GitHubInstallation {
   };
   repository_selection: 'all' | 'selected';
   suspended_at: string | null;
-  suspended_by: string | null;
+  suspended_by: { login: string } | null;
 }
 
 /**
@@ -213,7 +213,7 @@ async function linkInstallation({
     suspendedAt: installation.suspended_at
       ? new Date(installation.suspended_at)
       : null,
-    suspendedBy: installation.suspended_by,
+    suspendedBy: installation.suspended_by?.login ?? null,
   };
   const dbInstallation = await prisma.gitHubInstallation.upsert({
     where,

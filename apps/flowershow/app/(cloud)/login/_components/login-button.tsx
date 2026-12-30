@@ -18,7 +18,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   Verification:
     'This sign-in link has expired or has already been used. Please request a new one.',
   EmailSignin:
-    'We could not send the sign-in email. Please try again in a moment.',
+    'We could not send the sign-in email. Please check the address for typos, or try again in a moment.',
   DisposableEmail: DISPOSABLE_EMAIL_MESSAGE,
 };
 

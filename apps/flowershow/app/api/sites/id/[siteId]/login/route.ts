@@ -23,13 +23,22 @@ const MAX_AGE = 60 * 60 * 24 * 7; // 7 days
  * }
  *
  * Response: { success: true } or { error: string }
+ * - 400: the body is not form data, or the site is not password-protected
+ * - 401: wrong password
  */
 export async function POST(
   request: NextRequest,
   props: { params: Promise<{ siteId: string }> },
 ) {
   const { siteId } = await props.params;
-  const form = await request.formData();
+
+  // Anyone can call this route, and formData() rejects on any other body type.
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return NextResponse.json({ error: 'Invalid form data' }, { status: 400 });
+  }
   const password = String(form.get('password') ?? '');
 
   const site = await prisma.site.findUnique({

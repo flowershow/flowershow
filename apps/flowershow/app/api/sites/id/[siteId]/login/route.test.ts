@@ -27,16 +27,20 @@ const site = (privacyMode: string) => ({
   customDomain: null,
 });
 
-function login(password: string) {
-  const body = new FormData();
-  body.set('password', password);
+function post(init: { body?: BodyInit; headers?: Record<string, string> }) {
   return POST(
     new NextRequest('http://notes.test.localhost/api/sites/id/site-1/login', {
       method: 'POST',
-      body,
+      ...init,
     }),
     { params: Promise.resolve({ siteId: 'site-1' }) },
   );
+}
+
+function login(password: string) {
+  const body = new FormData();
+  body.set('password', password);
+  return post({ body });
 }
 
 beforeEach(() => {
@@ -65,6 +69,24 @@ describe('POST /api/sites/id/:siteId/login', () => {
     expect((await login('correct horse')).status).toBe(400);
     findUnique.mockResolvedValue(null);
     expect((await login('correct horse')).status).toBe(400);
+    expect(cookieSet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: 'a JSON body',
+      init: {
+        body: JSON.stringify({ password: 'correct horse' }),
+        headers: { 'Content-Type': 'application/json' },
+      },
+    },
+    { name: 'no body', init: {} },
+  ])('400s on $name without looking up the site', async ({ init }) => {
+    findUnique.mockResolvedValue(site('PASSWORD'));
+    const res = await post(init);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid form data' });
+    expect(findUnique).not.toHaveBeenCalled();
     expect(cookieSet).not.toHaveBeenCalled();
   });
 });

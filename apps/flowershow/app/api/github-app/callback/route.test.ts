@@ -106,7 +106,12 @@ function fakeGitHub({
   codeValid = true,
   total = repos.length,
 }: {
-  installation: { id: number; account: Account };
+  installation: {
+    id: number;
+    account: Account;
+    suspended_at?: string;
+    suspended_by?: Account & { node_id: string };
+  };
   repos?: number[];
   userInstallations?: number[][];
   userRepos?: number[];
@@ -131,10 +136,10 @@ function fakeGitHub({
     }
     if (url.pathname === `/app/installations/${installation.id}`) {
       return json({
-        ...installation,
         repository_selection: 'all',
         suspended_at: null,
         suspended_by: null,
+        ...installation,
       });
     }
     if (url.pathname.startsWith('/app/installations/')) {
@@ -285,6 +290,34 @@ describe('GET /api/github-app/callback', () => {
         userId: USER_ID,
       });
       expect(createMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('stores the login of whoever suspended the installation', async () => {
+      vi.stubGlobal(
+        'fetch',
+        fakeGitHub({
+          installation: {
+            id: 777,
+            account: { id: USER_GITHUB_ID, login: 'me', type: 'User' },
+            suspended_at: '2026-12-29T10:00:00Z',
+            suspended_by: {
+              login: 'octocat',
+              id: 1,
+              node_id: 'x',
+              type: 'User',
+            },
+          },
+        }),
+      );
+      const res = await install({ installation_id: '777' });
+      expect(location(res).searchParams.get('error')).toBeNull();
+      expect(upsert).toHaveBeenCalledTimes(1);
+      const suspension = {
+        suspendedAt: new Date('2026-12-29T10:00:00Z'),
+        suspendedBy: 'octocat',
+      };
+      expect(upsert.mock.calls[0]?.[0].create).toMatchObject(suspension);
+      expect(upsert.mock.calls[0]?.[0].update).toMatchObject(suspension);
     });
 
     it('accepts an org installation that the code-verified user can fully access', async () => {
