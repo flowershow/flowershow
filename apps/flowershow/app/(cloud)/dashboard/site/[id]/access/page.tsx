@@ -18,8 +18,20 @@ export default async function SiteAccessPage(props: {
   if (!site) notFound();
   const data = await api.siteMember.list.query({ siteId });
   // Only the owner has a Billing section to go to.
-  const upgradeHref =
-    data.role === 'owner' ? `/site/${site.id}/settings#billing` : undefined;
+  const isPremium = getEntitlements(site).isPaid;
+  const upgrade =
+    data.role === 'owner'
+      ? {
+          href: `/site/${site.id}/settings#billing`,
+          // Only for analytics, so the page does without it if it fails.
+          siteCount: isPremium
+            ? undefined
+            : await api.stripe.getSiteBillingStatus
+                .query({ siteId: site.id })
+                .then((status) => status?.siteCount)
+                .catch(() => undefined),
+        }
+      : undefined;
 
   const invite = async (email: string, role: InvitableRole) => {
     'use server';
@@ -67,8 +79,8 @@ export default async function SiteAccessPage(props: {
         owner={data.owner}
         members={data.members}
         invites={'invites' in data ? data.invites : []}
-        isPremium={getEntitlements(site).isPaid}
-        upgradeHref={upgradeHref}
+        isPremium={isPremium}
+        upgrade={upgrade}
         defaultInviteRole={
           isMembersOnly(site.privacyMode) ? 'VIEWER' : 'EDITOR'
         }
@@ -85,7 +97,7 @@ export default async function SiteAccessPage(props: {
       </div>
       <ReadAccessForm
         siteId={site.id}
-        upgradeHref={upgradeHref}
+        upgrade={upgrade}
         features={{
           password: isFeatureEnabled(Feature.PasswordProtection, site),
           invited: isFeatureEnabled(Feature.InvitedReaders, site),

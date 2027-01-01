@@ -184,6 +184,17 @@ export function premiumPriceIds(): ReadonlySet<string> {
   );
 }
 
+/** How often a Premium price, today's or an older one, is paid. */
+export function premiumInterval(priceId: string): BillingInterval | null {
+  return (
+    INTERVALS.find(
+      (interval) =>
+        priceId === PREMIUM_PRICE_IDS[stripeMode()][interval] ||
+        priceId === envPremiumPriceId(interval),
+    ) ?? null
+  );
+}
+
 // Account billing page; the MCP upgrade hint links here.
 export function accountBillingUrl(): string {
   return `https://${env.NEXT_PUBLIC_CLOUD_DOMAIN}/settings/billing`;

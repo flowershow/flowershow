@@ -31,6 +31,14 @@ vi.mock('@/lib/stripe', () => ({
   },
 }));
 
+const { capture, shutdown } = vi.hoisted(() => ({
+  capture: vi.fn(),
+  shutdown: vi.fn(),
+}));
+vi.mock('@/lib/server-posthog', () => ({
+  default: () => ({ capture, shutdown }),
+}));
+
 vi.mock('@/lib/account-billing', () => ({
   getOrCreateStripeCustomer: vi.fn().mockResolvedValue('cus_1'),
 }));
@@ -94,6 +102,7 @@ function makeDb(
       findUnique: vi.fn().mockResolvedValue(opts.accountSubscription ?? null),
     },
     site: {
+      count: vi.fn().mockResolvedValue(2),
       findUnique: vi.fn().mockResolvedValue(
         opts.site ?? {
           id: 'site-1',
@@ -153,6 +162,7 @@ describe('stripe.createAccountCheckoutSession', () => {
     const result = await caller.stripe.createAccountCheckoutSession({
       plan: 'ULTRA',
       interval: 'year',
+      source: 'account_billing',
     });
 
     expect(result).toEqual({ url: 'https://checkout.test/x' });
@@ -171,7 +181,18 @@ describe('stripe.createAccountCheckoutSession', () => {
     ]);
     expect(args.metadata).toEqual({
       ...metadata,
+      source: 'account_billing',
       offer: 'price_ultra_year_test:',
+    });
+    expect(capture).toHaveBeenCalledWith({
+      distinctId: 'user-1',
+      event: 'checkout_started',
+      properties: {
+        source: 'account_billing',
+        plan: 'ULTRA',
+        interval: 'year',
+        site_count: 2,
+      },
     });
     expect(args.subscription_data.metadata).toEqual(metadata);
     expect(args).not.toHaveProperty('discounts');
@@ -239,6 +260,39 @@ describe('stripe.createAccountCheckoutSession', () => {
 });
 
 describe('stripe.createCheckoutSession (per site)', () => {
+  it('records the checkout, and still gives the link when PostHog fails', async () => {
+    shutdown.mockRejectedValueOnce(new Error('PostHog is down'));
+    const result = await createCaller(makeDb()).stripe.createCheckoutSession({
+      siteId: 'site-1',
+      priceId: 'price_yearly',
+      source: 'billing_settings',
+    });
+    expect(result).toEqual({ url: 'https://checkout.test/x' });
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'checkout_started',
+        properties: {
+          source: 'billing_settings',
+          plan: 'PREMIUM',
+          interval: 'year',
+          site_count: 2,
+        },
+      }),
+    );
+  });
+
+  it('records nothing when there is no checkout', async () => {
+    await expect(
+      createCaller(
+        makeDb({ siteSubscription: { status: 'active' } }),
+      ).stripe.createCheckoutSession({
+        siteId: 'site-1',
+        priceId: 'price_yearly',
+      }),
+    ).rejects.toThrow();
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it('rejects an account price id', async () => {
     const caller = createCaller(makeDb());
     await expect(
@@ -434,7 +488,11 @@ describe('stripe.getSiteBillingStatus', () => {
       db,
       'owner-1',
     ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
-    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'UNLIMITED' });
+    expect(result).toEqual({
+      siteCount: 2,
+      planSource: 'ACCOUNT',
+      accountPlan: 'UNLIMITED',
+    });
     expect(db.accountSubscription.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: 'owner-1' } }),
     );
@@ -448,7 +506,11 @@ describe('stripe.getSiteBillingStatus', () => {
       dbFor(siteRow(), { plan: 'ULTRA', status: 'canceled' }),
       'owner-1',
     ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
-    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: null });
+    expect(result).toEqual({
+      siteCount: 2,
+      planSource: 'ACCOUNT',
+      accountPlan: null,
+    });
   });
 
   it('gives the owner a granted plan with no subscription', async () => {
@@ -457,7 +519,11 @@ describe('stripe.getSiteBillingStatus', () => {
       db,
       'owner-1',
     ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
-    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'UNLIMITED' });
+    expect(result).toEqual({
+      siteCount: 2,
+      planSource: 'ACCOUNT',
+      accountPlan: 'UNLIMITED',
+    });
   });
 
   it('names a covering paid plan over a grant', async () => {
@@ -470,7 +536,11 @@ describe('stripe.getSiteBillingStatus', () => {
       db,
       'owner-1',
     ).stripe.getSiteBillingStatus({ siteId: 'site-1' });
-    expect(result).toEqual({ planSource: 'ACCOUNT', accountPlan: 'ULTRA' });
+    expect(result).toEqual({
+      siteCount: 2,
+      planSource: 'ACCOUNT',
+      accountPlan: 'ULTRA',
+    });
   });
 
   it('denies a stranger', async () => {

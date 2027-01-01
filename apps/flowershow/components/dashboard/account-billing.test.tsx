@@ -130,6 +130,7 @@ describe('AccountBilling without a plan', () => {
     expect(checkoutMutate).toHaveBeenCalledWith({
       plan: 'ULTRA',
       interval: 'year',
+      source: 'account_billing',
     });
   });
 
@@ -140,6 +141,7 @@ describe('AccountBilling without a plan', () => {
     expect(checkoutMutate).toHaveBeenCalledWith({
       plan: 'UNLIMITED',
       interval: 'month',
+      source: 'account_billing',
     });
   });
 });
@@ -159,6 +161,7 @@ describe('AccountBilling, Premium beside the account plans', () => {
     expect(siteCheckoutMutate).toHaveBeenCalledWith({
       siteId: 'a',
       priceId: 'price_y',
+      source: 'account_billing',
     });
     expect(checkoutMutate).not.toHaveBeenCalled();
   });
@@ -175,6 +178,7 @@ describe('AccountBilling, Premium beside the account plans', () => {
     expect(siteCheckoutMutate).toHaveBeenCalledWith({
       siteId: 'b',
       priceId: 'price_y',
+      source: 'account_billing',
     });
   });
 
@@ -196,6 +200,7 @@ describe('AccountBilling, Premium beside the account plans', () => {
     expect(siteCheckoutMutate).toHaveBeenCalledWith({
       siteId: 'b',
       priceId: 'price_y',
+      source: 'account_billing',
     });
   });
 

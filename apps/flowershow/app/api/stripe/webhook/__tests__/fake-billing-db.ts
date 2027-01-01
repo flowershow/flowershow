@@ -99,6 +99,10 @@ export function createFakeBillingDb() {
       ),
     },
     site: {
+      count: vi.fn(
+        async ({ where }: any = {}) =>
+          state.sites.filter((row) => matches(row, where)).length,
+      ),
       findMany: vi.fn(async ({ where }: any = {}) =>
         state.sites.filter((row) => matches(row, where)).map(withRelations),
       ),

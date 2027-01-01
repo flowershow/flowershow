@@ -184,6 +184,31 @@ afterEach(() => {
 });
 
 describe('account subscription webhooks', () => {
+  it('records a purchase once, from the checkout, with where it started', async () => {
+    db.seed({ users: [{ ...USER }], sites: [site('a'), site('b')] });
+    const event = fixture('account-checkout-completed');
+    event.data.object.metadata.source = 'billing_settings';
+
+    await fire(event);
+    await fire(fixture('account-subscription-created'));
+
+    const bought = posthogCapture.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.event === 'plan_bought');
+    expect(bought).toEqual([
+      {
+        distinctId: USER.id,
+        event: 'plan_bought',
+        properties: {
+          source: 'billing_settings',
+          plan: 'UNLIMITED',
+          interval: 'month',
+          site_count: 2,
+        },
+      },
+    ]);
+  });
+
   it('checkout completed creates the account subscription and covers sites', async () => {
     db.seed({
       users: [{ ...USER }],

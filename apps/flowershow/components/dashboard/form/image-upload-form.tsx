@@ -7,6 +7,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type ImageField, planImageResize } from '@/lib/image-resize';
 import { isEmoji } from '@/lib/is-emoji';
+import type { UpgradeTarget } from '@/lib/upgrade-events';
 import { api } from '@/trpc/react';
 import PlanBadge from '../plan-badge';
 
@@ -56,7 +57,7 @@ export default function ImageUploadForm({
   parentKey,
   currentValue,
   disabled = false,
-  upgradeHref,
+  upgrade,
 }: {
   title: string;
   description: string;
@@ -67,7 +68,7 @@ export default function ImageUploadForm({
   currentValue: string | null;
   disabled?: boolean;
   /** Where the disabled label links: the site's Billing section, for its owner. */
-  upgradeHref?: string;
+  upgrade?: UpgradeTarget;
 }) {
   const { id } = useParams() as { id: string };
   const router = useRouter();
@@ -148,7 +149,7 @@ export default function ImageUploadForm({
       <div className="flex flex-col space-y-4 p-5 sm:p-10">
         <div className="flex flex-wrap justify-between gap-2">
           <h2 className="font-dashboard-heading text-xl">{title}</h2>
-          {disabled && <PlanBadge href={upgradeHref} />}
+          {disabled && <PlanBadge upgrade={upgrade} setting={field} />}
         </div>
         <p className="text-sm text-stone-500 dark:text-zinc-400">
           {description}

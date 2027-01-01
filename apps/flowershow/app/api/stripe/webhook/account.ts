@@ -1,13 +1,17 @@
+import type { AccountPlan } from '@prisma/client';
 import type Stripe from 'stripe';
 import { consolidateSiteSubscriptions } from '@/lib/account-billing';
 import {
   accountPlanForPriceId,
+  type BillingInterval,
   isCoveringAccountStatus,
 } from '@/lib/account-plans';
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import PostHogClient from '@/lib/server-posthog';
 import { reconcileUserSitePlans } from '@/lib/site-plans';
 import { stripe } from '@/lib/stripe';
+import { trackUpgrade } from '@/lib/track-upgrade';
+import type { UpgradeSource } from '@/lib/upgrade-events';
 import prisma from '@/server/db';
 
 const ROUTE = 'POST /api/stripe/webhook';
@@ -33,11 +37,17 @@ async function resolveUser(userId: string | undefined, customerId: string) {
  * Bring AccountSubscription and the user's sites in line with the live Stripe
  * subscription. Reads Stripe rather than the event payload, so replayed and
  * out-of-order events converge on the same state.
+ *
+ * Returns whose plan it is, or null when the event was left alone.
  */
 export async function syncAccountSubscription(
   stripeSubscriptionId: string,
   ctx: SyncContext,
-): Promise<void> {
+): Promise<{
+  userId: string;
+  plan: AccountPlan;
+  interval: BillingInterval;
+} | null> {
   const subscription =
     await stripe.subscriptions.retrieve(stripeSubscriptionId);
   const customerId =
@@ -65,14 +75,14 @@ export async function syncAccountSubscription(
         reason: 'customer_mismatch',
       },
     );
-    return;
+    return null;
   }
   if (!user) {
     log('No user found for account subscription', SeverityNumber.WARN, {
       ...logContext,
       reason: 'user_not_found',
     });
-    return;
+    return null;
   }
 
   // Throws so Stripe retries once the price id is configured.
@@ -109,7 +119,7 @@ export async function syncAccountSubscription(
         reason: nowCovering ? 'duplicate_subscription' : 'stale_subscription',
       },
     );
-    return;
+    return null;
   }
 
   if (user.stripeCustomerId === null) {
@@ -160,18 +170,29 @@ export async function syncAccountSubscription(
       stripeSubscriptionId: subscription.id,
     });
   }
+  return { userId: user.id, ...mapped };
 }
 
 export async function handleAccountEvent(event: Stripe.Event): Promise<void> {
   const ctx = { eventId: event.id, eventType: event.type };
   switch (event.type) {
     case 'checkout.session.completed': {
-      const { subscription } = event.data.object;
+      const { subscription, metadata } = event.data.object;
       if (!subscription) return;
-      await syncAccountSubscription(
+      const bought = await syncAccountSubscription(
         typeof subscription === 'string' ? subscription : subscription.id,
         ctx,
       );
+      if (bought) {
+        const { userId, plan, interval } = bought;
+        // We set it in lib/checkout.ts; older links don't have it.
+        const source = (metadata?.source ?? 'unknown') as UpgradeSource;
+        await trackUpgrade(prisma, 'plan_bought', userId, {
+          source,
+          plan,
+          interval,
+        });
+      }
       return;
     }
     case 'customer.subscription.created':

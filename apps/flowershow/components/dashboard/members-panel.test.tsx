@@ -206,7 +206,7 @@ describe('MembersPanel', () => {
 });
 
 describe('MembersPanel on a site without Premium', () => {
-  const panel = (props: { isPremium: boolean; upgradeHref?: string }) => (
+  const panel = (props: { isPremium: boolean; upgrade?: { href: string } }) => (
     <MembersPanel
       role="owner"
       owner={{ username: 'olga' }}
@@ -221,15 +221,15 @@ describe('MembersPanel on a site without Premium', () => {
   const link = () => screen.queryByRole('link', { name: 'See plans' });
 
   it('links the note to Billing only when given somewhere to go', () => {
-    const upgradeHref = '/site/s1/settings#billing';
-    const { rerender } = render(panel({ isPremium: false, upgradeHref }));
-    expect(link()?.getAttribute('href')).toBe(upgradeHref);
+    const upgrade = { href: '/site/s1/settings#billing' };
+    const { rerender } = render(panel({ isPremium: false, upgrade }));
+    expect(link()?.getAttribute('href')).toBe(upgrade.href);
 
     rerender(panel({ isPremium: false }));
     expect(screen.getByText(/Inviting people needs Premium/)).toBeTruthy();
     expect(link()).toBeNull();
 
-    rerender(panel({ isPremium: true, upgradeHref }));
+    rerender(panel({ isPremium: true, upgrade }));
     expect(link()).toBeNull();
   });
 });

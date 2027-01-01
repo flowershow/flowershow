@@ -39,6 +39,7 @@ vi.mock('@/server/db', () => {
       delete: vi.fn(),
     },
     site: {
+      count: vi.fn().mockResolvedValue(2),
       update: vi.fn(),
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -65,9 +66,10 @@ vi.mock('@/lib/domains', () => ({
   removeDomainAndVariantFromVercelProject: vi.fn().mockResolvedValue(undefined),
 }));
 
+const capture = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server-posthog', () => ({
   default: () => ({
-    capture: vi.fn(),
+    capture,
     captureException: vi.fn(),
     shutdown: vi.fn().mockResolvedValue(undefined),
   }),
@@ -612,6 +614,17 @@ describe('stripe webhook — checkout.session.completed guards', () => {
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({ subject: "You're now on Flowershow Premium" }),
     );
+    // A link made before the source was recorded.
+    expect(capture).toHaveBeenCalledWith({
+      distinctId: USER.id,
+      event: 'plan_bought',
+      properties: {
+        source: 'unknown',
+        plan: 'PREMIUM',
+        interval: 'month',
+        site_count: 2,
+      },
+    });
   });
 
   it('replaces a subscription that expired before it was paid', async () => {

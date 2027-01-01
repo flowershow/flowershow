@@ -1,7 +1,9 @@
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getById, list, featureOn } = vi.hoisted(() => ({
+const { getById, list, billingStatus, paid, featureOn } = vi.hoisted(() => ({
+  billingStatus: vi.fn(),
+  paid: vi.fn(),
   getById: vi.fn(),
   list: vi.fn(),
   featureOn: new Set<string>(),
@@ -15,10 +17,11 @@ vi.mock('@/trpc/server', () => ({
   api: {
     site: { getById: { query: getById } },
     siteMember: { list: { query: list } },
+    stripe: { getSiteBillingStatus: { query: billingStatus } },
   },
 }));
 vi.mock('@/lib/entitlements', () => ({
-  getEntitlements: () => ({ isPaid: true }),
+  getEntitlements: () => ({ isPaid: paid() }),
 }));
 vi.mock('@/lib/feature-flags', () => ({
   Feature: {
@@ -47,6 +50,8 @@ async function propsOf(type: unknown) {
 
 beforeEach(() => {
   featureOn.clear();
+  paid.mockReturnValue(true);
+  billingStatus.mockReset().mockResolvedValue({ siteCount: 3 });
   getById.mockResolvedValue({ id: 'site-1', privacyMode: 'PUBLIC' });
   list.mockResolvedValue({
     role: 'owner',
@@ -61,26 +66,35 @@ describe('site access page', () => {
     expect(await propsOf(ReadAccessForm)).toEqual({
       siteId: 'site-1',
       features: { password: false, invited: false },
-      upgradeHref: '/site/site-1/settings#billing',
+      upgrade: { href: '/site/site-1/settings#billing' },
     });
     featureOn.add('PasswordProtection').add('InvitedReaders');
     expect(await propsOf(ReadAccessForm)).toEqual({
       siteId: 'site-1',
       features: { password: true, invited: true },
-      upgradeHref: '/site/site-1/settings#billing',
+      upgrade: { href: '/site/site-1/settings#billing' },
+    });
+  });
+
+  it('counts the sites only for a prompt, and does without if that fails', async () => {
+    await propsOf(MembersPanel);
+    expect(billingStatus).not.toHaveBeenCalled();
+
+    paid.mockReturnValue(false);
+    expect(await propsOf(MembersPanel)).toMatchObject({
+      isPremium: false,
+      upgrade: { siteCount: 3 },
+    });
+    billingStatus.mockRejectedValue(new Error('down'));
+    expect(await propsOf(MembersPanel)).toMatchObject({
+      upgrade: { href: '/site/site-1/settings#billing', siteCount: undefined },
     });
   });
 
   it('gives an admin no Billing link: only the owner has that section', async () => {
     list.mockResolvedValue({ role: 'admin', owner: {}, members: [] });
-    expect(await propsOf(ReadAccessForm)).toHaveProperty(
-      'upgradeHref',
-      undefined,
-    );
-    expect(await propsOf(MembersPanel)).toHaveProperty(
-      'upgradeHref',
-      undefined,
-    );
+    expect(await propsOf(ReadAccessForm)).toHaveProperty('upgrade', undefined);
+    expect(await propsOf(MembersPanel)).toHaveProperty('upgrade', undefined);
   });
 
   it.each([
