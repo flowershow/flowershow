@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { CookieBanner } from '@/components/cookie-banner';
 import { env } from '@/env.mjs';
+import { markPosthogReady } from '@/lib/posthog-ready';
 import { redactClaimTokensInEvent } from '@/lib/redact-claim-token';
 
 // Links to this hash (e.g. on the privacy page) reopen the cookie banner.
@@ -107,6 +108,7 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
           // web-experiments visual editor can attach. The posthog-js/react npm
           // integration (unlike the HTML snippet) does not do this automatically.
           Object.assign(window, { posthog: ph });
+          markPosthogReady();
         },
       });
 

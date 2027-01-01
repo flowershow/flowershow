@@ -139,6 +139,7 @@ async function siteCheckout(
     prisma,
     site,
     premiumPriceId(wanted.interval),
+    'api',
   );
   if (!result.ok && result.code === 'subscription_exists') {
     return manageBilling(
@@ -183,6 +184,7 @@ async function accountCheckout(
     userId,
     plan,
     wanted.interval,
+    'api',
   );
   if (
     !result.ok &&

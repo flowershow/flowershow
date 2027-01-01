@@ -5,9 +5,11 @@ import CreateSiteButton from '@/components/dashboard/create-site-button';
 import DashboardEmptyState from '@/components/dashboard/dashboard-empty-state';
 import FirstSiteCard from '@/components/dashboard/first-site-card';
 import InviteBanner from '@/components/dashboard/invite-banner';
-import { planLine } from '@/components/dashboard/plan-line';
+import { planLine, suggestsUnlimited } from '@/components/dashboard/plan-line';
 import SiteCard from '@/components/dashboard/site-card';
-import { accountPlansEnabled } from '@/lib/account-plans';
+import { UpgradeLink } from '@/components/dashboard/upgrade-prompt';
+import { accountPlansEnabled, accountPriceId } from '@/lib/account-plans';
+import { perMonthAmount } from '@/lib/price-display';
 import {
   type BlobCounts,
   cardPeople,
@@ -19,13 +21,26 @@ import {
   getCoveringAccountPlan,
   reconcileOnDashboardVisit,
 } from '@/lib/site-plans';
+import { getPriceAmount } from '@/lib/stripe-prices';
 import type { DashboardSite } from '@/server/api/routers/user';
 import { getSession } from '@/server/auth';
 import { api } from '@/trpc/server';
 
+const planLinkClass =
+  'font-medium text-stone-900 underline underline-offset-2 dark:text-zinc-100';
+
 type CardNumbers = Promise<
   [Record<string, number> | null, Record<string, BlobCounts>]
 >;
+
+/** What Unlimited costs, added to the plan line once Stripe answers. */
+async function UnlimitedPrice() {
+  const priceId = accountPriceId('UNLIMITED', 'year');
+  const price = priceId && (await getPriceAmount(priceId));
+  return price
+    ? ` for ${perMonthAmount(price, 'year')} a month, billed yearly`
+    : null;
+}
 
 /** A site card whose people line fills in once the numbers arrive. */
 async function SiteCardWithPeople({
@@ -72,10 +87,6 @@ export default async function AllSites() {
     getCoveringAccountPlan(session.user.id),
   ]);
   const owned = sites.filter((s) => s.role === 'owner');
-  const plan =
-    owned.length > 0
-      ? planLine(accountPlan, owned, accountPlansEnabled())
-      : null;
   const shared = sites.filter((s) => s.role !== 'owner');
   // Reader numbers are analytics, which only admins and the owner may see.
   const ids = sites
@@ -87,6 +98,10 @@ export default async function AllSites() {
     ids.length === 0 ? Promise.resolve(null) : getPeopleBySite(ids),
     ids.length === 0 ? Promise.resolve({}) : loadBlobCountsBySite(ids),
   ]);
+  const plan =
+    owned.length > 0
+      ? planLine(accountPlan, owned, accountPlansEnabled())
+      : null;
 
   return (
     <div className="h-full flex flex-col space-y-6">
@@ -107,12 +122,30 @@ export default async function AllSites() {
                   {plan.cta && (
                     <>
                       {' · '}
-                      <Link
-                        href={plan.cta.href}
-                        className="font-medium text-stone-900 underline underline-offset-2 dark:text-zinc-100"
-                      >
-                        {plan.cta.label} →
-                      </Link>
+                      {plan.cta.plan ? (
+                        <UpgradeLink
+                          href={plan.cta.href}
+                          prompt={{
+                            source: 'dashboard_plan_line',
+                            plan: plan.cta.plan,
+                            siteCount: owned.length,
+                          }}
+                          className={planLinkClass}
+                        >
+                          {plan.cta.label}
+                          {plan.cta.plan === 'UNLIMITED' &&
+                            suggestsUnlimited(owned) && (
+                              <Suspense fallback={null}>
+                                <UnlimitedPrice />
+                              </Suspense>
+                            )}{' '}
+                          →
+                        </UpgradeLink>
+                      ) : (
+                        <Link href={plan.cta.href} className={planLinkClass}>
+                          {plan.cta.label} →
+                        </Link>
+                      )}
                     </>
                   )}
                 </p>

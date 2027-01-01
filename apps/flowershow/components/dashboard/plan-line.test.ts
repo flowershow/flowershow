@@ -11,6 +11,7 @@ describe('planLine', () => {
       cta: {
         label: 'Upgrade for your own domain',
         href: '/settings/billing',
+        plan: 'PREMIUM',
       },
     });
   });
@@ -22,6 +23,7 @@ describe('planLine', () => {
     expect(planLine(null, [free, free, free, free], true).cta).toEqual({
       label: 'Put all 4 sites on Premium',
       href: '/settings/billing?plan=unlimited',
+      plan: 'UNLIMITED',
     });
   });
 

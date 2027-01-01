@@ -11,6 +11,7 @@ import {
   isCoveringAccountStatus,
   isFreeGrant,
   isLiveSiteStatus,
+  premiumInterval,
   premiumPriceId,
   stripeMode,
 } from '@/lib/account-plans';
@@ -29,6 +30,8 @@ import {
   getPriceAmount,
   getTierPercentOff,
 } from '@/lib/stripe-prices';
+import { trackUpgrade } from '@/lib/track-upgrade';
+import { UPGRADE_SOURCES } from '@/lib/upgrade-events';
 import { createTRPCRouter, protectedProcedure } from '../trpc';
 
 const protocol =
@@ -36,6 +39,12 @@ const protocol =
 
 const cloudBase = `${protocol}${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
 const returnURLBase = `${cloudBase}/site`;
+
+// Only for analytics, so a value we don't know never stops a payment.
+const upgradeSource = z
+  .enum(UPGRADE_SOURCES)
+  .default('unknown')
+  .catch('unknown');
 
 const CHECKOUT_ERROR_TRPC_CODE = {
   already_premium: 'BAD_REQUEST',
@@ -121,6 +130,7 @@ export const stripeRouter = createTRPCRouter({
       z.object({
         siteId: z.string(),
         priceId: z.string(),
+        source: upgradeSource,
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -143,7 +153,17 @@ export const stripeRouter = createTRPCRouter({
         });
       }
 
-      return checkoutUrl(await startSiteCheckout(ctx.db, site, input.priceId));
+      const link = checkoutUrl(
+        await startSiteCheckout(ctx.db, site, input.priceId, input.source),
+      );
+      if (link.url) {
+        await trackUpgrade(ctx.db, 'checkout_started', site.userId, {
+          source: input.source,
+          plan: 'PREMIUM',
+          interval: premiumInterval(input.priceId) ?? 'month',
+        });
+      }
+      return link;
     }),
 
   // Account-level plan (Unlimited / Ultra). Dark until accountPlansEnabled().
@@ -153,18 +173,24 @@ export const stripeRouter = createTRPCRouter({
       z.object({
         plan: z.enum(['UNLIMITED', 'ULTRA']),
         interval: z.enum(['month', 'year']),
+        source: upgradeSource,
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      checkoutUrl(
-        await startAccountCheckout(
-          ctx.db,
-          ctx.session.user.id,
-          input.plan,
-          input.interval,
-        ),
-      ),
-    ),
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id;
+      const { plan, interval, source } = input;
+      const link = checkoutUrl(
+        await startAccountCheckout(ctx.db, userId, plan, interval, source),
+      );
+      if (link.url) {
+        await trackUpgrade(ctx.db, 'checkout_started', userId, {
+          source,
+          plan,
+          interval,
+        });
+      }
+      return link;
+    }),
 
   // Everything the billing page needs about the account plan. Amounts are read
   // live from Stripe; the credit is the customer's balance (negative = credit).
@@ -404,7 +430,7 @@ export const stripeRouter = createTRPCRouter({
       }
       if (!isSiteOwner(userId, site)) return null;
 
-      const [account, user] = await Promise.all([
+      const [account, user, siteCount] = await Promise.all([
         ctx.db.accountSubscription.findUnique({
           where: { userId },
           select: { plan: true, status: true },
@@ -413,8 +439,10 @@ export const stripeRouter = createTRPCRouter({
           where: { id: userId },
           select: { accountPlanGrant: true },
         }),
+        ctx.db.site.count({ where: { userId, isTemporary: false } }),
       ]);
       return {
+        siteCount,
         planSource: site.planSource,
         // A covering paid plan first, as on the Billing page.
         accountPlan:

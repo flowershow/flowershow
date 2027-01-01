@@ -20,6 +20,7 @@ import {
   unlimitedScope,
   useResetOnReturn,
 } from './plan-card';
+import { usePromptShown } from './upgrade-prompt';
 
 export type AccountPlanData =
   inferRouterOutputs<AppRouter>['stripe']['getAccountPlan'];
@@ -123,6 +124,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
   });
   const clicked = (plan: Plan | 'PREMIUM', props = {}) => {
     setBuying(plan);
+    markShown();
     posthog.capture('upgrade_cta_clicked', {
       plan,
       interval,
@@ -133,11 +135,15 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
   };
   const choose = (plan: Plan) => {
     clicked(plan);
-    checkout.mutate({ plan, interval });
+    checkout.mutate({ plan, interval, source: 'account_billing' });
   };
   const choosePremium = () => {
     clicked('PREMIUM', { siteId });
-    siteCheckout.mutate({ siteId, priceId: data.premium.priceIds[interval] });
+    siteCheckout.mutate({
+      siteId,
+      priceId: data.premium.priceIds[interval],
+      source: 'account_billing',
+    });
   };
 
   // Nothing to sell it for once every site has Premium.
@@ -154,6 +160,11 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     (p) => p === wanted && (p !== 'PREMIUM' || sellPremium),
   );
   const highlight = picked ?? (sellPremium ? better : 'UNLIMITED');
+  const { ref: shownRef, markShown } = usePromptShown({
+    source: 'account_billing',
+    plan: highlight,
+    siteCount: data.siteCount,
+  });
 
   const plan = data.plan as Plan | null;
   const creditLine = data.creditBalanceCents > 0 && (
@@ -195,7 +206,11 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
             )}
             <IntervalToggle value={interval} onChange={setInterval} />
 
-            <div className="grid gap-4 lg:grid-cols-3">
+            {/* Just paid: the cards are off, so they are no prompt. */}
+            <div
+              ref={activating ? undefined : shownRef}
+              className="grid gap-4 lg:grid-cols-3"
+            >
               {sellPremium && (
                 <PlanCard
                   name="Premium"

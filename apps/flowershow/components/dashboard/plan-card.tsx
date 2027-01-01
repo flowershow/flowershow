@@ -24,8 +24,7 @@ export const unlimitedScope = (siteCount: number) =>
 export function SupportNote() {
   return (
     <p className="text-sm text-stone-700 dark:text-zinc-300">
-      Flowershow is two people and no investors. Your subscription keeps it
-      going.
+      Your subscription keeps Flowershow going.
     </p>
   );
 }

@@ -22,6 +22,7 @@ Why we did it, and what changes if you already pay: [Premium from $3 a month, an
 **Improvements**
 
 - Billing shows Premium and Unlimited side by side and highlights the better deal for the number of sites you have. The buttons on the [pricing page](/pricing) now take you to the plan you picked.
+- With four or more free sites, your dashboard shows what it would cost to put them all on Premium.
 
 **Fixes**
 

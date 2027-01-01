@@ -17,6 +17,7 @@ import {
   unlimitedScope,
   useResetOnReturn,
 } from './plan-card';
+import { usePromptShown } from './upgrade-prompt';
 
 type Price = { amount: number; currency: string };
 type Prices = Record<BillingInterval, Price | null>;
@@ -71,6 +72,7 @@ export default function SitePlanPicker({
       return;
     }
     setBuying(plan);
+    markShown();
     posthog.capture('upgrade_cta_clicked', {
       siteId,
       plan,
@@ -79,8 +81,14 @@ export default function SitePlanPicker({
       site_count: siteCount,
       current_site_count: activeSiteCount,
     });
-    if (plan === 'PREMIUM' && priceId) siteCheckout.mutate({ siteId, priceId });
-    else accountCheckout.mutate({ plan: 'UNLIMITED', interval });
+    if (plan === 'PREMIUM' && priceId)
+      siteCheckout.mutate({ siteId, priceId, source: 'billing_settings' });
+    else
+      accountCheckout.mutate({
+        plan: 'UNLIMITED',
+        interval,
+        source: 'billing_settings',
+      });
   };
 
   const { highlight, reason } = comparePlans({
@@ -89,11 +97,16 @@ export default function SitePlanPicker({
     premium: premium[interval],
     unlimited: unlimited?.[interval] ?? null,
   });
+  const { ref: shownRef, markShown } = usePromptShown({
+    source: 'billing_settings',
+    plan: highlight,
+    siteCount,
+  });
 
   return (
     <div className="space-y-4">
       <IntervalToggle value={interval} onChange={setInterval} />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div ref={shownRef} className="grid gap-4 md:grid-cols-2">
         <PlanCard
           name="Premium"
           scope={`This site, ${siteName}`}

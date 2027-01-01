@@ -7,6 +7,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
 import LoadingDots from '@/components/icons/loading-dots';
 import { isReservedDomain } from '@/lib/domains';
+import type { UpgradeTarget } from '@/lib/upgrade-events';
 import type { SiteUpdateKey } from '@/server/api/types';
 import PlanBadge from '../plan-badge';
 import DomainConfiguration from './domain-configuration';
@@ -17,7 +18,7 @@ export default function Form({
   description,
   disabled = false,
   disabledLabel,
-  upgradeHref,
+  upgrade,
   helpText,
   inputAttrs,
   handleSubmit,
@@ -27,7 +28,7 @@ export default function Form({
   disabled?: boolean;
   disabledLabel?: string;
   /** Where the disabled label links: the site's Billing section, for its owner. */
-  upgradeHref?: string;
+  upgrade?: UpgradeTarget;
   helpText?: string | ReactNode;
   inputAttrs: {
     name: string;
@@ -181,7 +182,13 @@ export default function Form({
           <h2 id={inputAttrs.name} className="font-dashboard-heading text-xl">
             {title}
           </h2>
-          {disabled && <PlanBadge label={disabledLabel} href={upgradeHref} />}
+          {disabled && (
+            <PlanBadge
+              label={disabledLabel}
+              upgrade={upgrade}
+              setting={inputAttrs.name}
+            />
+          )}
         </div>
 
         <p className="text-sm text-stone-500 dark:text-zinc-400">

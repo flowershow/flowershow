@@ -163,16 +163,17 @@ describe('site settings page locked settings', () => {
   it('link the owner to Billing, except the one that needs GitHub', async () => {
     const { premium, other } = await lockedForms('owner');
     expect(premium).toHaveLength(6);
-    for (const props of premium) expect(props.upgradeHref).toBe('#billing');
+    for (const props of premium)
+      expect(props.upgrade).toMatchObject({ href: '#billing' });
     expect(other.map((props) => props.disabledLabel)).toEqual([
       'Requires GitHub integration',
     ]);
-    expect(other[0]?.upgradeHref).toBeUndefined();
+    expect(other[0]?.upgrade).toBeUndefined();
   });
 
   it('do not link an admin, who has no Billing section', async () => {
     const { premium } = await lockedForms('admin');
     expect(premium.length).toBeGreaterThan(0);
-    for (const props of premium) expect(props.upgradeHref).toBeUndefined();
+    for (const props of premium) expect(props.upgrade).toBeUndefined();
   });
 });

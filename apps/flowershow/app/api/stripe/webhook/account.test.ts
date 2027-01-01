@@ -184,6 +184,40 @@ afterEach(() => {
 });
 
 describe('account subscription webhooks', () => {
+  it('records a purchase once, from the checkout, with where it started', async () => {
+    db.seed({ users: [{ ...USER }], sites: [site('a'), site('b')] });
+    const event = fixture('account-checkout-completed');
+    event.data.object.metadata.source = 'billing_settings';
+    event.created = 1893456000;
+
+    await fire(event);
+    await fire(fixture('account-subscription-created'));
+    await fire(event); // Stripe can send one twice; PostHog keeps one per uuid.
+
+    const bought = posthogCapture.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.event === 'plan_bought');
+    expect(bought).toHaveLength(2);
+    expect(bought[1]).toMatchObject({
+      uuid: bought[0].uuid,
+      timestamp: bought[0].timestamp,
+    });
+    expect(bought[0]).toEqual({
+      uuid: expect.stringMatching(
+        /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+      ),
+      timestamp: new Date('2030-01-01T00:00:00Z'),
+      distinctId: USER.id,
+      event: 'plan_bought',
+      properties: {
+        source: 'billing_settings',
+        plan: 'UNLIMITED',
+        interval: 'month',
+        site_count: 2,
+      },
+    });
+  });
+
   it('checkout completed creates the account subscription and covers sites', async () => {
     db.seed({
       users: [{ ...USER }],

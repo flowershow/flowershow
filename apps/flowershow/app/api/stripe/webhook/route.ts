@@ -1,11 +1,11 @@
 import type { StripeWebhookReceivedResponse } from '@flowershow/api-contract';
 import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { env } from '@/env.mjs';
 import { PremiumDowngradeEmail } from '@/emails/premium-downgrade';
 import { PremiumExpiredEmail } from '@/emails/premium-expired';
 import { PremiumUpgradeEmail } from '@/emails/premium-upgrade';
 import { RenewalReminderEmail } from '@/emails/renewal-reminder';
+import { env } from '@/env.mjs';
 import { isLiveSiteStatus } from '@/lib/account-plans';
 import { sendEmail } from '@/lib/email';
 import { flushLogs, log, SeverityNumber } from '@/lib/otel-logger';
@@ -17,6 +17,7 @@ import {
   isFlowershowSubscription,
   stripe,
 } from '@/lib/stripe';
+import { trackUpgrade } from '@/lib/track-upgrade';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
 import prisma from '@/server/db';
 import { handleAccountEvent } from './account';
@@ -206,6 +207,11 @@ export async function POST(req: Request) {
             },
           });
           await posthog.shutdown();
+          await trackUpgrade(prisma, 'plan_bought', site.userId, {
+            source: checkoutSession.metadata.source ?? 'unknown',
+            plan: 'PREMIUM',
+            interval: interval === 'year' ? 'year' : 'month',
+          });
 
           // Send premium upgrade email
           const upgradeUserName = site.user.name?.split(' ')[0] || 'there';

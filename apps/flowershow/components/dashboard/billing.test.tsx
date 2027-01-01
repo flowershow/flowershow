@@ -177,6 +177,7 @@ describe('Billing (site settings)', () => {
       expect(checkoutMutate).toHaveBeenCalledWith({
         siteId: 'site-1',
         priceId: 'price_code_year',
+        source: 'billing_settings',
       });
       expect(accountCheckoutMutate).not.toHaveBeenCalled();
       expect(capture).toHaveBeenCalledWith(
@@ -200,6 +201,7 @@ describe('Billing (site settings)', () => {
       expect(accountCheckoutMutate).toHaveBeenCalledWith({
         plan: 'UNLIMITED',
         interval: 'month',
+        source: 'billing_settings',
       });
       expect(checkoutMutate).not.toHaveBeenCalled();
     });

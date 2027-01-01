@@ -19,11 +19,19 @@ export function perMonthDisplay(
   price: { amount: number; currency: string },
   interval: BillingInterval,
 ): string {
+  return `${perMonthAmount(price, interval)}/mo`;
+}
+
+/** As `perMonthDisplay`, for a sentence: `$8`. */
+export function perMonthAmount(
+  price: { amount: number; currency: string },
+  interval: BillingInterval,
+): string {
   const amount =
     interval === 'month'
       ? price.amount
       : Math.round((price.amount / 12) * 100) / 100;
-  return `${formatAmount(amount, price.currency)}/mo`;
+  return formatAmount(amount, price.currency);
 }
 
 // 250000 -> "250k", 1000000 -> "1M".

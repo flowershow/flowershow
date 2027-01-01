@@ -17,6 +17,7 @@ import {
 import { log, SeverityNumber } from '@/lib/otel-logger';
 import { FLOWERSHOW_PLATFORM, stripe } from '@/lib/stripe';
 import { type BundleTierId, getBundleTierId } from '@/lib/stripe-plans';
+import type { UpgradeSource } from '@/lib/upgrade-events';
 
 /**
  * Starting a Stripe Checkout, shared by the dashboard (tRPC `stripe.*`) and
@@ -174,7 +175,7 @@ async function findOrCreateSession(
 
   // For a request that is repeated after its answer got lost. The key changes
   // every minute, because Stripe repeats a failed response while it stays the
-  // same.
+  // same. The source is in it because Stripe refuses a key whose details differ.
   const minute = now - (now % 60);
   return result(
     await stripe.checkout.sessions.create(
@@ -185,7 +186,7 @@ async function findOrCreateSession(
         expires_at: minute + LINK_LIFETIME_S,
       },
       {
-        idempotencyKey: `checkout:${buyer}:${offer}:${recent.length}:${minute}`,
+        idempotencyKey: `checkout:${buyer}:${offer}:${recent.length}:${minute}:${params.metadata?.source}`,
       },
     ),
   );
@@ -203,6 +204,7 @@ export async function startSiteCheckout(
     user: { email: string | null } | null;
   },
   priceId: string,
+  source: UpgradeSource,
 ): Promise<CheckoutResult> {
   // Only the Premium prices may be bought per site; a client-supplied
   // account price must never end up attached to a single site.
@@ -268,7 +270,7 @@ export async function startSiteCheckout(
     payment_method_types: ['card'],
     line_items: [{ price: priceId, quantity: 1 }],
     ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
-    metadata,
+    metadata: { ...metadata, source },
     subscription_data: { metadata, description: what },
     custom_text: { submit: { message: `${what}.` } },
     success_url: `${settings}?upgrade_success=true`,
@@ -282,6 +284,7 @@ export async function startAccountCheckout(
   userId: string,
   plan: AccountPlan,
   interval: BillingInterval,
+  source: UpgradeSource,
 ): Promise<CheckoutResult> {
   if (!accountPlansEnabled()) {
     return {
@@ -342,7 +345,7 @@ export async function startAccountCheckout(
     mode: 'subscription',
     payment_method_types: ['card'],
     line_items: [{ price: priceId, quantity: 1 }],
-    metadata,
+    metadata: { ...metadata, source },
     subscription_data: { metadata },
     success_url: `${billing}?upgrade_success=true`,
     cancel_url: `${billing}?upgrade_cancelled=true`,

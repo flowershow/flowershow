@@ -15,6 +15,7 @@ import { applyDiscount } from '@/lib/stripe-plans';
 import { api } from '@/trpc/react';
 import { LoadingButton } from './loading-button';
 import SitePlanPicker from './site-plan-picker';
+import { UpgradeLink } from './upgrade-prompt';
 
 const frequencies = [
   { value: 'month', label: 'Monthly', priceSuffix: '/month' },
@@ -168,6 +169,8 @@ export default function Billing({
     }
     posthog.capture('upgrade_cta_clicked', {
       siteId,
+      plan: 'PREMIUM',
+      site_count: siteCount,
       interval,
       priceId,
       source: 'billing_settings',
@@ -175,7 +178,11 @@ export default function Billing({
       nth_site: activeSiteCount + 1,
       discount_percent: nextSiteDiscountPercent,
     });
-    createCheckoutSession.mutate({ siteId, priceId });
+    createCheckoutSession.mutate({
+      siteId,
+      priceId,
+      source: 'billing_settings',
+    });
   };
 
   const handleManageSubscription = async () => {
@@ -489,8 +496,13 @@ export default function Billing({
               {siteCount > activeSiteCount && siteCount > 1
                 ? `You have ${siteCount} sites. `
                 : 'Making another site? '}
-              <Link
+              <UpgradeLink
                 href="/settings/billing?plan=unlimited"
+                prompt={{
+                  source: 'site_premium',
+                  plan: 'UNLIMITED',
+                  siteCount,
+                }}
                 className="underline hover:text-stone-900 dark:hover:text-zinc-100"
               >
                 {siteCount > activeSiteCount && siteCount > 1
@@ -498,7 +510,7 @@ export default function Billing({
                   : 'Unlimited covers every site'}
                 {unlimitedPrices.year &&
                   `, ${perMonthDisplay(unlimitedPrices.year, 'year')} billed yearly`}
-              </Link>
+              </UpgradeLink>
               . Premium time you haven&apos;t used is credited to your next
               Unlimited bill.
             </p>

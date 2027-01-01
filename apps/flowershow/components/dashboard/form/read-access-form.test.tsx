@@ -144,7 +144,7 @@ describe('ReadAccessForm', () => {
       <ReadAccessForm
         siteId="site-1"
         features={UNPAID}
-        upgradeHref="/site/site-1/settings#billing"
+        upgrade={{ href: '/site/site-1/settings#billing' }}
       />,
     );
     expect(
@@ -156,7 +156,11 @@ describe('ReadAccessForm', () => {
     expect(screen.queryByRole('link', { name: 'See plans' })).toBeNull();
 
     rerender(
-      <ReadAccessForm siteId="site-1" features={PAID} upgradeHref="/x" />,
+      <ReadAccessForm
+        siteId="site-1"
+        features={PAID}
+        upgrade={{ href: '/x' }}
+      />,
     );
     expect(screen.queryByRole('link', { name: 'See plans' })).toBeNull();
   });

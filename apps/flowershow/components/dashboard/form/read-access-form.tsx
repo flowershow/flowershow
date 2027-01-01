@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { UpgradeLink } from '@/components/dashboard/upgrade-prompt';
 import LoadingDots from '@/components/icons/loading-dots';
 import { isMembersOnly, isRestricted } from '@/lib/privacy-mode';
+import type { UpgradeTarget } from '@/lib/upgrade-events';
 import { api } from '@/trpc/react';
 import { PasswordInput } from '../password-input';
 
@@ -22,12 +24,12 @@ const PASSWORD_PATTERN = /^(?=.{8,128}$)[!-~](?:[ -~]*[!-~])?$/;
 export default function ReadAccessForm({
   siteId,
   features,
-  upgradeHref,
+  upgrade,
 }: {
   siteId: string;
   features: { password: boolean; invited: boolean };
   /** The site's Billing section, for its owner. */
-  upgradeHref?: string;
+  upgrade?: UpgradeTarget;
 }) {
   const {
     data: site,
@@ -123,15 +125,21 @@ export default function ReadAccessForm({
         {(!features.password || !features.invited) && (
           <p className="text-sm text-stone-500 dark:text-zinc-400">
             Closing your site or adding a password needs Premium.
-            {upgradeHref && (
+            {upgrade && (
               <>
                 {' '}
-                <a
-                  href={upgradeHref}
+                <UpgradeLink
+                  href={upgrade.href}
+                  prompt={{
+                    source: 'site_access',
+                    plan: 'PREMIUM',
+                    siteCount: upgrade.siteCount,
+                    setting: 'privacy',
+                  }}
                   className="underline hover:text-stone-700 dark:hover:text-zinc-200"
                 >
                   See plans
-                </a>
+                </UpgradeLink>
               </>
             )}
           </p>
