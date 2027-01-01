@@ -72,7 +72,8 @@ async function main() {
     } else {
       await prisma.site.update({
         where: { id: site.id },
-        data: { installationRepositoryId: repoRecord.id },
+        // Found by name: turning previews on checks push access again.
+        data: { installationRepositoryId: repoRecord.id, prPreviews: false },
       });
       console.log(
         `  UPDATED: ${site.projectName} (${site.ghRepository}) → installationRepositoryId=${repoRecord.id}`,

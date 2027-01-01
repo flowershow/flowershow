@@ -633,6 +633,7 @@ describe('realMcpDeps', () => {
       expect(findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
+            previewPrNumber: null,
             OR: [
               { userId: 'u1' },
               {

@@ -129,7 +129,8 @@ export const stripeRouter = createTRPCRouter({
         include: { user: true },
       });
 
-      if (!site) {
+      // A pull request preview is deleted later; the subscription would not be.
+      if (!site || site.previewPrNumber != null) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',

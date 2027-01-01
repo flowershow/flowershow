@@ -2,7 +2,7 @@ import { isMarkdownLikePage } from '@flowershow/core';
 import type { SiteConfig } from '@/components/types';
 
 export type AnnotationGateInput = {
-  site: { isTemporary?: boolean | null; anonymousOwnerId?: string | null };
+  site: { isTemporary?: boolean | null };
   siteConfig: Pick<SiteConfig, 'annotations'> | null | undefined;
   pageMetadata: { annotations?: unknown; publish?: unknown } | null | undefined;
   /** Blob path of the page, e.g. `notes/draft.md`. */
@@ -22,8 +22,9 @@ export function isAnnotationsEnabled({
   pagePath,
 }: AnnotationGateInput): boolean {
   if (!isMarkdownLikePage(pagePath)) return false;
-  // Unclaimed anonymous sites are excluded from Phase 0: nobody could moderate.
-  if (site.isTemporary && site.anonymousOwnerId) return false;
+  // Unclaimed anonymous sites: nobody could moderate. Pull request previews:
+  // the notes would be deleted with the preview.
+  if (site.isTemporary) return false;
   if (siteConfig?.annotations !== true) return false;
   // Same condition the page renderer 404s on; never reveal a hidden draft.
   if (pageMetadata?.publish === false) return false;

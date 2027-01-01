@@ -25,6 +25,14 @@ Two publish paths share one Queue consumer and one `PublishFinalizerWorkflow`.
 4. Each R2 PUT fires a queue event. The consumer reads the file, computes a git-compatible SHA-1, upserts the `Blob`, indexes in Typesense, and flips the `PublishFile` row to `success` (or `error`). If processing fails (database or storage unreachable, say), the message is retried after 5, 30 and 120 seconds and the row stays `uploading`; it becomes `error` after the last try, or at once when a retry cannot help (too large, or data Postgres rejects). Failed deletes are retried the same way. If the database is still down after the last try, the finalizer expires the row after an hour. A Typesense failure never fails the file, since the page is already live, but it is always reported to PostHog (`source: worker_typesense_index` / `worker_typesense_delete`). A Typesense request that times out, loses its connection or gets a 429 or 5xx is tried twice (with a timeout of 5 s, then 10 s) before it counts as failed. If Typesense rejects the document itself (HTTP 400, e.g. `authors` is not a list), the row is set to `error` with `Not added to search: <reason>` so the author sees it.
 5. `PublishFinalizerWorkflow` polls every 10 s until no `uploading` rows remain, then sets `Publish.completedAt` and revalidates Next.js cache tags. While the GitHub sync is still running it polls once a minute, and those polls do not count towards its one-hour timeout.
 
+**Pull request previews** (`POST /sync` with `previewPublishId`): a preview is a temporary `Site` row (`preview_pr_number` is set) and its builds are GitHub syncs of its own site id (`src/pr-preview.js`, `docs/plans/2026-12-26-branch-previews.md`). They differ from a live sync in this way:
+
+- `/sync` and the workflow refuse a request whose kind does not match the site, so a preview build cannot touch a live site.
+- The app picks the publish id and stores it in `Site.preview_publish_id`. Before every upload batch the workflow checks that it is still there and the preview has not expired, and stops if not.
+- Files the live site already has are copied from it in R2 (after checking their sha) instead of being fetched from GitHub.
+- A preview over 5,000 files or 1 GB, or whose `config.json` is not valid, fails.
+- The result is sent to the app (`POST /api/internal/previews`), which writes the pull request comment. The daily cron calls the same route first, to end previews whose pull request has closed.
+
 **Presigned path** (`POST /start-finalizer`) — CLI, Obsidian, dashboard:
 
 1. The Next.js app creates `Publish` + `PublishFile` records and presigned R2 PUT URLs, then calls `/start-finalizer` to start `PublishFinalizerWorkflow`.
@@ -278,11 +286,14 @@ src/
   clients.js                   — Factory functions for Postgres, S3/R2, and Typesense clients; env validation
   github.js                    — GitHub App JWT generation, installation token fetch, tree and file APIs
   utils.js                     — ID generation, PostHog error capture, shared helpers
+  pr-preview.js                — Pull request previews: guards, limits, reuse of live files
+  report-to-app.js             — Sends preview results to the Next.js app
   storage.js                   — R2/S3 file upload, delete, site cleanup
 
 test/
   unit/
     github-sync-workflow.test.js — Unit tests for the GitHub sync workflow
+    pr-preview.test.js           — Unit tests for pull request preview builds
     queue-consumer.test.js       — Unit tests for the queue consumer
     search-indexing.test.js      — Typesense indexing through the real client and runtime fetch
 

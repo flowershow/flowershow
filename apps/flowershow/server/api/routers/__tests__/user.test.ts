@@ -11,6 +11,9 @@ vi.mock('@/server/auth', () => ({
   getSession: vi.fn().mockResolvedValue(null),
 }));
 
+vi.mock('@/lib/pr-previews/end-previews', () => ({
+  endPreviews: vi.fn().mockResolvedValue(['preview-1']),
+}));
 const { heldBy } = vi.hoisted(() => ({ heldBy: vi.fn() }));
 vi.mock('@/server/db', () => ({
   db: {},
@@ -56,6 +59,7 @@ vi.mock('@/lib/transactional-email', () => ({
 import { appRouter } from '@/server/api/root';
 import { env } from '@/env.mjs';
 import { deleteProject } from '@/lib/content-store';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import { removeDomainAndVariantFromVercelProject } from '@/lib/domains';
 import PostHogClient from '@/lib/server-posthog';
 import { sendTransactionalEmail } from '@/lib/transactional-email';
@@ -102,6 +106,8 @@ describe('user.deleteAccount', () => {
 
     expect(result).toEqual({ success: true });
     expect(db.user.delete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
+    // Previews stop building before the clean-up.
+    expect(endPreviews).toHaveBeenCalledWith({ userId: 'user-1' });
     expect(sendTransactionalEmail).toHaveBeenCalledTimes(1);
     expect(sendTransactionalEmail).toHaveBeenCalledWith(
       expect.objectContaining({

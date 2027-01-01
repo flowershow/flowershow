@@ -8,6 +8,8 @@ interface SyncParams {
   gitCommitSha?: string | null;
   gitCommitMessage?: string | null;
   githubInstallationId?: string | null; // This is the GitHub App installation ID, not the db one
+  /** Pull request previews only: this build's id, as stored in `previewPublishId`. */
+  previewPublishId?: string;
 }
 
 export async function triggerGitHubSyncWorkflow(
@@ -21,6 +23,7 @@ export async function triggerGitHubSyncWorkflow(
     gitCommitSha = null,
     gitCommitMessage = null,
     githubInstallationId = null,
+    previewPublishId,
   } = params;
 
   const response = await fetch(`${env.CF_WORKER_URL}/sync`, {
@@ -37,6 +40,7 @@ export async function triggerGitHubSyncWorkflow(
       githubInstallationId,
       gitCommitSha,
       gitCommitMessage,
+      previewPublishId,
     }),
   });
 

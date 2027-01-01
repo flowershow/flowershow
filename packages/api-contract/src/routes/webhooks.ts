@@ -38,7 +38,7 @@ export function registerWebhooksRoutes(registry: OpenAPIRegistry) {
     operationId: 'githubAppWebhook',
     summary: 'GitHub App webhook',
     description:
-      'Receives webhook events from the Flowershow GitHub App. Handles installation lifecycle events and push events.',
+      'Receives webhook events from the Flowershow GitHub App. Handles installation lifecycle events, push events and pull request events (previews).',
     tags: ['Webhooks'],
     security: [{ githubWebhookSignature: [] }],
     request: {
@@ -47,6 +47,7 @@ export function registerWebhooksRoutes(registry: OpenAPIRegistry) {
           'installation',
           'installation_repositories',
           'push',
+          'pull_request',
           'ping',
         ]),
       }),
@@ -72,6 +73,7 @@ export function registerWebhooksRoutes(registry: OpenAPIRegistry) {
                     .optional(),
                 })
                 .optional(),
+              pull_request: z.object({ number: z.number() }).optional(),
               repositories: z
                 .array(
                   z.object({

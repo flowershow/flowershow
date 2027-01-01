@@ -17,6 +17,7 @@ vi.mock('@/lib/typesense', () => ({ deleteSiteCollection: vi.fn() }));
 vi.mock('@/lib/domains', () => ({
   removeDomainAndVariantFromVercelProject: vi.fn(),
 }));
+vi.mock('@/lib/pr-previews/end-previews', () => ({ endPreviews: vi.fn() }));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock('@/server/db', () => ({
 }));
 
 import { validateAccessToken } from '@/lib/cli-auth';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import prisma from '@/server/db';
 import { DELETE, GET } from './route';
 import { deleteProject } from '@/lib/content-store';
@@ -167,5 +169,6 @@ describe('DELETE /api/sites/id/:siteId', () => {
 
     expect((await call()).status).toBe(200);
     expect(prisma.site.delete).toHaveBeenCalledTimes(1);
+    expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 'site-1' });
   });
 });

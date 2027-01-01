@@ -262,6 +262,12 @@ describe('POST /api/billing/checkout', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('never sells a plan for a pull request preview', async () => {
+    m(prisma.site.findUnique).mockResolvedValue(site({ previewPrNumber: 4 }));
+    expect((await post(PREMIUM)).status).toBe(404);
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+
   it('needs a token, a site and its owner', async () => {
     m(validateAccessToken).mockResolvedValue(null);
     expect((await post(PREMIUM)).status).toBe(401);

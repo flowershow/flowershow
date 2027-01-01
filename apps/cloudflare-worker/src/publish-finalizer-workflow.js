@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { matchLinkTarget } from '@flowershow/core';
 import { getPostgresClient } from './clients.js';
+import { reportToApp } from './report-to-app.js';
 import { captureError } from './utils.js';
 
 const MAX_POLL_ATTEMPTS = 360; // 1 hour at 10s intervals
@@ -16,7 +17,9 @@ const SYNC_RUNNING_STATUSES = [
 export class PublishFinalizerWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
     // syncInstanceId is set on the GitHub path only.
-    const { publishId, siteId, syncInstanceId } = event.payload;
+    // previewPublishId is set for pull request previews only.
+    const { publishId, siteId, syncInstanceId, previewPublishId } =
+      event.payload;
 
     try {
       const sql = getPostgresClient(this.env);
@@ -102,6 +105,15 @@ export class PublishFinalizerWorkflow extends WorkflowEntrypoint {
           console.error(`Revalidate error for site ${siteId}: ${err.message}`);
         }
       });
+
+      // Last, and never fatal: the preview is published whatever happens here.
+      if (previewPublishId) {
+        await step
+          .do('report-preview', () =>
+            reportToApp(this.env, { siteId, publishId }),
+          )
+          .catch((err) => console.error(`Preview ${siteId}: ${err.message}`));
+      }
     } catch (err) {
       await captureError(this.env, {
         source: 'workflow_publish_finalizer',

@@ -97,6 +97,12 @@ import {
   SITE_NAME_MAX_LENGTH,
   validateSiteName,
 } from '@/lib/validate-site-name';
+import { canPush, getPreviewAccess } from '@/lib/pr-previews/github';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
+import {
+  prPreviewSettingsSelect,
+  prPreviewsBlocked,
+} from '@/lib/pr-previews/settings';
 import { siteCache } from '@/lib/site-cache';
 import { readConfigFile } from '@/lib/site-config-file';
 import {
@@ -312,7 +318,10 @@ export const siteRouter = createTRPCRouter({
       if (ctx.session.user.role !== 'ADMIN') {
         throw new Error('Unauthorized');
       }
-      return await ctx.db.site.findMany({ select: fullSiteSelect });
+      return await ctx.db.site.findMany({
+        where: { previewPrNumber: null },
+        select: fullSiteSelect,
+      });
     }),
   create: protectedProcedure
     .input(
@@ -423,7 +432,12 @@ export const siteRouter = createTRPCRouter({
         },
       });
 
-      if (!site || !canAdminSite(ctx.session.user.id, site)) {
+      // A pull request preview takes its settings from the live site.
+      if (
+        !site ||
+        site.previewPrNumber != null ||
+        !canAdminSite(ctx.session.user.id, site)
+      ) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -516,6 +530,8 @@ export const siteRouter = createTRPCRouter({
           where: { id },
           data: { rootDir: newRoot, ghBranch: source.branch },
         });
+        // Previews show the old folder. They come back at their next push.
+        await endPreviews({ previewOfId: id });
       } else {
         const converted = parseIfBoolString(value);
         await ctx.db.site.update({
@@ -631,7 +647,12 @@ export const siteRouter = createTRPCRouter({
         include: { members: siteAuthzSelect(ctx.session.user.id).members },
       });
 
-      if (!site || !canAdminSite(ctx.session.user.id, site)) {
+      // A pull request preview takes its settings from the live site.
+      if (
+        !site ||
+        site.previewPrNumber != null ||
+        !canAdminSite(ctx.session.user.id, site)
+      ) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -755,6 +776,9 @@ export const siteRouter = createTRPCRouter({
       // Cached public branding must not outlive a change of who can read.
       revalidateTag(input.id);
       revalidateTag(`${input.id}-branding`);
+
+      // Previews are open to anyone with the link, so they go when a site closes.
+      if (closing) await endPreviews({ previewOfId: input.id });
 
       const fresh = await ctx.db.site.findUnique({
         where: { id: input.id },
@@ -911,6 +935,7 @@ export const siteRouter = createTRPCRouter({
       }
 
       await deleteSiteContent(site.id);
+      await endPreviews({ previewOfId: site.id });
       await deleteRow(() => ctx.db.site.delete({ where: { id: site.id } }));
 
       const posthog = PostHogClient();
@@ -2288,6 +2313,7 @@ export const siteRouter = createTRPCRouter({
           ghBranch: null,
           rootDir: null,
           installationRepositoryId: null,
+          prPreviews: false,
           tree: Prisma.JsonNull,
           configJson: {
             ...existingConfig,
@@ -2296,6 +2322,8 @@ export const siteRouter = createTRPCRouter({
           } as Prisma.InputJsonValue,
         },
       });
+
+      await endPreviews({ previewOfId: input.siteId });
 
       // Analytics
       const posthog = PostHogClient();
@@ -2321,6 +2349,107 @@ export const siteRouter = createTRPCRouter({
       revalidateTag(`${site.id}`);
       revalidateTag(`${site.id}-config`);
       return fresh;
+    }),
+  /** The "Preview pull requests" switch. Owner only, like the GitHub connection. */
+  getPrPreviews: protectedProcedure
+    .input(z.object({ siteId: z.string().min(1) }))
+    .query(async ({ ctx, input }) => {
+      const site = await ctx.db.site.findUnique({
+        where: { id: input.siteId },
+        select: prPreviewSettingsSelect,
+      });
+      if (!site || !isSiteOwner(ctx.session.user.id, site)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
+      }
+      const installationId =
+        site.installationRepository?.installation.installationId.toString();
+      const access = installationId
+        ? await getPreviewAccess(installationId).catch(() => null)
+        : null;
+      return {
+        enabled: site.prPreviews,
+        blocked: prPreviewsBlocked(site),
+        // Set when the GitHub account still has to approve the permission.
+        approveUrl: access && !access.granted ? access.approveUrl : null,
+      };
+    }),
+  setPrPreviews: protectedProcedure
+    .input(z.object({ siteId: z.string().min(1), enabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const site = await ctx.db.site.findUnique({
+        where: { id: input.siteId },
+        select: prPreviewSettingsSelect,
+      });
+      if (!site || !isSiteOwner(ctx.session.user.id, site)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Site not found' });
+      }
+      const blocked = input.enabled ? prPreviewsBlocked(site) : null;
+      if (blocked) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: blocked });
+      }
+      // Previews publish other people's unmerged branches, and connecting a
+      // repository only takes read access to it.
+      if (input.enabled && site.installationRepository) {
+        const { repositoryFullName, installation } =
+          site.installationRepository;
+        const accounts = await ctx.db.account.findMany({
+          where: { userId: ctx.session.user.id, provider: 'github' },
+          select: { providerAccountId: true },
+        });
+        if (accounts.length === 0) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `To turn this on, sign out and sign back in with GitHub, using an account that can push to ${repositoryFullName} and has the same email address as your Flowershow account`,
+          });
+        }
+        const checks = await Promise.allSettled(
+          accounts.map((account) =>
+            canPush(
+              installation.installationId.toString(),
+              repositoryFullName,
+              account.providerAccountId,
+            ),
+          ),
+        );
+        const allowed = checks.some(
+          (check) => check.status === 'fulfilled' && check.value,
+        );
+        const failed = checks.find((check) => check.status === 'rejected');
+        if (!allowed && failed) {
+          console.error('Could not check push access', failed.reason);
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message:
+              "Couldn't check with GitHub whether you can push to the repository. Please try again.",
+          });
+        }
+        if (!allowed) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `Only someone who can push to ${repositoryFullName} on GitHub can turn on pull request previews`,
+          });
+        }
+      }
+      // Only for the repository just checked: it may have been disconnected or
+      // replaced while GitHub was answering.
+      const { count } = await ctx.db.site.updateMany({
+        where: {
+          id: input.siteId,
+          ...(input.enabled && {
+            installationRepositoryId: site.installationRepositoryId,
+          }),
+        },
+        data: { prPreviews: input.enabled },
+      });
+      if (count === 0) {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message:
+            "The site's GitHub connection has just changed. Reload the page and try again.",
+        });
+      }
+      if (!input.enabled) await endPreviews({ previewOfId: input.siteId });
+      return { enabled: input.enabled };
     }),
   reconnectSiteToGitHubApp: protectedProcedure
     .input(z.object({ siteId: z.string().min(1) }))
@@ -2379,9 +2508,13 @@ export const siteRouter = createTRPCRouter({
         where: { id: input.siteId },
         data: {
           installationRepositoryId: repoRecord.id,
+          // Found by name, so it may be another repository: turning previews on
+          // checks push access again.
+          prPreviews: false,
         },
         select: fullSiteSelect,
       });
+      await endPreviews({ previewOfId: input.siteId });
 
       await triggerGitHubSyncWorkflow({
         siteId: input.siteId,
@@ -2420,7 +2553,12 @@ export const siteRouter = createTRPCRouter({
         where: { id: siteId },
       });
 
-      if (!site || !isSiteOwner(ctx.session.user.id, site)) {
+      // A pull request preview takes its files from the live site's repository.
+      if (
+        !site ||
+        site.previewPrNumber != null ||
+        !isSiteOwner(ctx.session.user.id, site)
+      ) {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'Site not found',
@@ -2483,6 +2621,7 @@ export const siteRouter = createTRPCRouter({
           ghRepository,
           ghBranch,
           rootDir: rootDir || null,
+          prPreviews: false, // turning them on checks access to this repository
           ...(installationRepoId && {
             installationRepository: { connect: { id: installationRepoId } },
           }),

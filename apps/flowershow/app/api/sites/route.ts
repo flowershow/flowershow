@@ -251,6 +251,7 @@ export async function GET(request: NextRequest) {
     // Fetch all sites for the user
     const sites = await prisma.site.findMany({
       where: {
+        previewPrNumber: null,
         ...(includeShared
           ? {
               OR: [

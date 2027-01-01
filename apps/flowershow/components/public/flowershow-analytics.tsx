@@ -1,4 +1,5 @@
 import { isRestricted } from '@/lib/privacy-mode';
+import { isPrPreview } from '@/lib/pr-previews/is-preview';
 import Script from 'next/script';
 import { env } from '@/env.mjs';
 import { UMAMI_HOST, UMAMI_WEBSITE_ID } from '@/lib/site-analytics/config';
@@ -27,8 +28,14 @@ export function flowershowUmamiAttrs(
 export function FlowershowAnalytics({
   site,
 }: {
-  site: { id: string; privacyMode: string };
+  site: {
+    id: string;
+    privacyMode: string;
+    isTemporary?: boolean;
+    anonymousOwnerId?: string | null;
+  };
 }) {
+  if (isPrPreview(site)) return null;
   const attrs = flowershowUmamiAttrs(site, {
     host: UMAMI_HOST,
     websiteId: UMAMI_WEBSITE_ID,

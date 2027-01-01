@@ -94,6 +94,8 @@ Full-site syncs (`/sync`) also explicitly terminate any in-flight `GitHubSyncWor
 
 4. **Consecutive Syncs** — Automatic (GitHub webhooks) or manual (UI). Same pipeline as above, with path-scoped supersession of any in-progress publish.
 
+5. **Pull request previews** — For sites with the switch on, `pull_request` webhooks create a temporary site per pull request and sync its head commit there (`lib/pr-previews/`).
+
 ## Local Development
 
 **Prerequisites:** Docker and pnpm installed.

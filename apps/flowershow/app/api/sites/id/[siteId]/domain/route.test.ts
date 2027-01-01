@@ -55,6 +55,7 @@ const site = (over: Record<string, unknown> = {}) => ({
   subdomain: 'docs',
   customDomain: null,
   customDomainLiveAt: null,
+  previewPrNumber: null,
   members: [
     { userId: 'admin', role: 'ADMIN' },
     { userId: 'editor', role: 'EDITOR' },
@@ -109,6 +110,16 @@ describe('/api/sites/id/:siteId/domain', () => {
       as('owner');
       m(prisma.site.findUnique).mockResolvedValue(null);
       expect((await call()).status).toBe(404);
+    },
+  );
+
+  it.each(Object.entries(calls))(
+    '%s refuses a pull request preview',
+    async (_, call) => {
+      m(prisma.site.findUnique).mockResolvedValue(site({ previewPrNumber: 4 }));
+      expect((await call()).status).toBe(404);
+      expect(setCustomDomain).not.toHaveBeenCalled();
+      expect(removeCustomDomain).not.toHaveBeenCalled();
     },
   );
 

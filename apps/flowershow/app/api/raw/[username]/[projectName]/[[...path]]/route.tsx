@@ -30,11 +30,13 @@ import { fetchPageLikeFile } from '@/lib/page-like-file';
 import { restrictedFileHeaders } from '@/lib/raw-response-headers';
 import { hasSiteAccess, siteAccessSelect } from '@/lib/site-access';
 import { isSiteOwnHost, redirectToSiteOwnHost } from '@/lib/site-host';
+import { isPrPreview } from '@/lib/pr-previews/is-preview';
 import prisma from '@/server/db';
 
 const rawSiteSelect = {
   ...siteAccessSelect,
   isTemporary: true,
+  anonymousOwnerId: true,
   expiresAt: true,
   subdomain: true,
   customDomain: true,
@@ -84,9 +86,14 @@ export async function GET(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  // Anonymous sites are never indexed (pages and raw files).
-  const robotsHeaders: Record<string, string> =
-    site.userId === ANONYMOUS_USER_ID ? { 'X-Robots-Tag': 'noindex' } : {};
+  // Temporary sites (anonymous, pull request previews) are never indexed. A
+  // preview's address is unlisted, so its links don't send it on either.
+  const robotsHeaders: Record<string, string> = {
+    ...(site.isTemporary || site.userId === ANONYMOUS_USER_ID
+      ? { 'X-Robots-Tag': 'noindex' }
+      : {}),
+    ...(isPrPreview(site) ? { 'Referrer-Policy': 'same-origin' } : {}),
+  };
 
   // Images extracted from converted Word documents: `/_derived/...` maps to
   // `{siteId}/main/derived/...` (a reserved folder, never a raw file).

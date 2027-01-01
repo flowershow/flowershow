@@ -130,7 +130,7 @@ BEGIN;
 SET LOCAL statement_timeout = '15s';
 SET LOCAL lock_timeout = '3s';
 
-UPDATE "Site" s SET installation_repository_id = m.repo_row
+UPDATE "Site" s SET installation_repository_id = m.repo_row -- once #1644 is live, also: , pr_previews = false
 FROM (
   SELECT l.id AS site_id, l.gh_repository AS name, min(r.id) AS repo_row
   FROM "Site" l

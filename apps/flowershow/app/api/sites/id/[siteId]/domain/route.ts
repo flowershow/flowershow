@@ -46,6 +46,7 @@ const loadSite = (siteId: string, userId: string) =>
       subdomain: true,
       customDomain: true,
       customDomainLiveAt: true,
+      previewPrNumber: true,
       ...siteAuthzSelect(userId),
     },
   });
@@ -73,7 +74,10 @@ async function withSite(
     }
     const { siteId } = await props.params;
     const site = await loadSite(siteId, auth.userId);
-    if (!site) return errorJson(404, 'not_found', 'Site not found');
+    // A pull request preview keeps its own address, and goes away by itself.
+    if (!site || site.previewPrNumber != null) {
+      return errorJson(404, 'not_found', 'Site not found');
+    }
 
     const denied = siteAccessDenied(siteRole(auth.userId, site));
     if (denied) return denied;

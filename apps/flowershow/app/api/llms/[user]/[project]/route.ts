@@ -87,7 +87,7 @@ export async function GET(
     'Cache-Control': isPrivate
       ? 'private, no-store'
       : 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600',
-    ...(anonymous ? { 'X-Robots-Tag': 'noindex' } : {}),
+    ...(anonymous || site.isTemporary ? { 'X-Robots-Tag': 'noindex' } : {}),
   };
 
   // A published llms.txt always wins (same rule as robots.txt).

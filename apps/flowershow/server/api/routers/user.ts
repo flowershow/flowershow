@@ -1,3 +1,4 @@
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import { z } from 'zod';
 import { AccountDeletedEmail } from '@/emails/account-deleted';
 import { isLiveSiteStatus } from '@/lib/account-plans';
@@ -76,7 +77,7 @@ export const userRouter = createTRPCRouter({
       where: { id: ctx.session.user.id },
       select: {
         username: true,
-        sites: true,
+        sites: { where: { previewPrNumber: null } },
       },
     });
   }),
@@ -86,6 +87,7 @@ export const userRouter = createTRPCRouter({
       const callerId = ctx.session.user.id;
       const rows = await ctx.db.site.findMany({
         where: {
+          previewPrNumber: null,
           OR: [
             { userId: callerId },
             // Every membership, readers included: the dashboard shows them a
@@ -346,6 +348,9 @@ export const userRouter = createTRPCRouter({
       // after the delete transaction commits.
       const deletedUserEmail = user.email;
       const deletedUserName = user.name?.split(' ')[0] || user.username;
+
+      // Stops builds still running, which could add files after the clean-up.
+      await endPreviews({ userId });
 
       const posthog = PostHogClient();
 

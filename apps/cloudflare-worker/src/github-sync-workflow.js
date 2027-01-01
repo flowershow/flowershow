@@ -18,6 +18,15 @@ import {
   InvalidSiteConfigError,
 } from './github.js';
 import {
+  assertCurrentPreview,
+  assertPreviewSize,
+  assertSyncMatchesSite,
+  getSyncSite,
+  isSupersededPreview,
+  openLiveCopy,
+  settleFailedPreview,
+} from './pr-preview.js';
+import {
   deleteFile,
   deleteStoragePrefix,
   readFileBytes,
@@ -55,6 +64,7 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
       githubInstallationId,
       gitCommitSha = null,
       gitCommitMessage = null,
+      previewPublishId = null, // pull request previews only
     } = event.payload;
 
     const storage = getStorageClient(this.env);
@@ -70,10 +80,12 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
 
       const sql = getPostgresClient(this.env);
 
-      // Verify site exists
-      await step.do('fetch-site', async () => {
-        const rows = await sql`SELECT id FROM "Site" WHERE id = ${siteId}`;
-        if (rows.length === 0) throw new Error(`Site ${siteId} not found.`);
+      // Verify site exists, and is of the kind this sync is for
+      const site = await step.do('fetch-site', async () => {
+        const row = await getSyncSite(sql, siteId);
+        if (!row) throw new Error(`Site ${siteId} not found.`);
+        assertSyncMatchesSite(row, previewPublishId);
+        return row;
       });
 
       // Create the Publish record
@@ -154,6 +166,22 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         const existingBlobs = await sql`
           SELECT path, sha FROM "Blob" WHERE site_id = ${siteId}
         `;
+        let liveShas = new Map();
+        if (previewPublishId) {
+          await assertCurrentPreview(sql, siteId, previewPublishId);
+          const allFiles = computeFilesToUpsert(
+            [],
+            gitHubTree,
+            normalizedRoot,
+            includes,
+            excludes,
+          );
+          assertPreviewSize(allFiles.map(({ ghTreeItem }) => ghTreeItem));
+          const liveBlobs = await sql`
+            SELECT path, sha FROM "Blob" WHERE site_id = ${site.preview_of_id}
+          `;
+          liveShas = new Map(liveBlobs.map((b) => [b.path, b.sha]));
+        }
         const toUpsert = computeFilesToUpsert(
           existingBlobs,
           gitHubTree,
@@ -165,6 +193,7 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
           size: ghTreeItem.size,
           filePath,
           changeType,
+          ...(liveShas.get(filePath) === ghTreeItem.sha && { onLive: true }),
         }));
         const toDelete = computeFilesToDelete(
           existingBlobs,
@@ -305,7 +334,12 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         try {
           await this.env.PUBLISH_FINALIZER_WORKFLOW.create({
             id: publishId,
-            params: { publishId, siteId, syncInstanceId: event.instanceId },
+            params: {
+              publishId,
+              siteId,
+              syncInstanceId: event.instanceId,
+              ...(previewPublishId && { previewPublishId }),
+            },
           });
         } catch (err) {
           // A reset after create() but before this step's result was stored
@@ -324,6 +358,9 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         for (let attempt = 0; ; attempt++) {
           const stepName = `process-files-to-upsert-batch-${index}${attempt ? `-retry-${attempt}` : ''}`;
           const refused = await step.do(stepName, async () => {
+            if (previewPublishId) {
+              await assertCurrentPreview(sql, siteId, previewPublishId);
+            }
             const batch = await plan.readBatch('upsert', index);
             const files = retryPaths
               ? batch.filter(({ filePath }) => retryPaths.includes(filePath))
@@ -331,18 +368,25 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
             const refusedPaths = [];
             let resetAt = 0;
             await Promise.all(
-              files.map(async ({ ghSha, size, filePath }) => {
+              files.map(async ({ ghSha, size, filePath, onLive }) => {
                 try {
                   if (size > MAX_FILE_BYTES) {
                     throw new Error(
                       `File ${filePath} exceeds maximum size of ${MAX_FILE_BYTES / 1024 / 1024}MB`,
                     );
                   }
-                  const stream = await fetchGitHubFileStream(
-                    ghRepository,
-                    ghSha,
-                    accessToken,
-                  );
+                  const stream =
+                    (onLive &&
+                      (await openLiveCopy(storage, site.preview_of_id, {
+                        filePath,
+                        ghSha,
+                        size,
+                      }))) ||
+                    (await fetchGitHubFileStream(
+                      ghRepository,
+                      ghSha,
+                      accessToken,
+                    ));
                   await uploadFile(
                     storage,
                     siteId,
@@ -403,8 +447,23 @@ export class GitHubSyncWorkflow extends WorkflowEntrypoint {
         }
       }
 
-      await step.do('delete-sync-plan', () => plan.delete());
+      await step
+        .do('delete-sync-plan', () => plan.delete())
+        .catch((err) => {
+          // A preview goes away with its whole folder; its build is done.
+          if (!previewPublishId) throw err;
+        });
     } catch (err) {
+      if (previewPublishId) {
+        await settleFailedPreview({
+          sql: getPostgresClient(this.env),
+          env: this.env,
+          siteId,
+          publishId,
+          error: err,
+        });
+        if (isSupersededPreview(err)) return;
+      }
       await captureError(this.env, {
         source: 'workflow_github_sync',
         siteId,

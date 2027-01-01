@@ -20,6 +20,7 @@ vi.mock('@/lib/create-site', () => ({
   finishSiteSetup: vi.fn(),
 }));
 vi.mock('@/lib/fixed-window-limit', () => ({ hitFixedWindow: vi.fn() }));
+vi.mock('@/lib/pr-previews/end-previews', () => ({ endPreviews: vi.fn() }));
 vi.mock('@/lib/github-site-source', async (orig) => ({
   ...(await orig<typeof import('@/lib/github-site-source')>()),
   checkRepoSource: vi.fn(),
@@ -45,6 +46,7 @@ import { triggerGitHubSyncWorkflow } from '@/lib/cloudflare-worker';
 import { createUserSite, finishSiteSetup } from '@/lib/create-site';
 import { hitFixedWindow } from '@/lib/fixed-window-limit';
 import { checkRepoSource, findRepoAccess } from '@/lib/github-site-source';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import prisma from '@/server/db';
 import { POST } from './route';
 
@@ -271,6 +273,18 @@ describe('POST /api/sites/github', () => {
       expect(triggerGitHubSyncWorkflow).not.toHaveBeenCalled();
     });
 
+    it('never takes over a pull request preview', async () => {
+      m(prisma.site.findFirst).mockResolvedValue(
+        stored({ previewPrNumber: 4 }),
+      );
+      expect(await code(await post({ repository: 'a/b' }))).toEqual([
+        409,
+        'site_exists',
+      ]);
+      expect(prisma.site.update).not.toHaveBeenCalled();
+      expect(triggerGitHubSyncWorkflow).not.toHaveBeenCalled();
+    });
+
     it('restores a lost installation link', async () => {
       m(prisma.site.findFirst).mockResolvedValue(
         stored({
@@ -281,8 +295,13 @@ describe('POST /api/sites/github', () => {
       expect((await post({ repository: 'a/b' })).status).toBe(200);
       expect(prisma.site.update).toHaveBeenCalledWith({
         where: { id: 's1' },
-        data: { installationRepositoryId: 'row', ghRepository: 'Acme/notes' },
+        data: {
+          installationRepositoryId: 'row',
+          ghRepository: 'Acme/notes',
+          prPreviews: false,
+        },
       });
+      expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 's1' });
     });
 
     it.each([

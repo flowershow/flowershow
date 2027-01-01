@@ -23,6 +23,7 @@ import {
   type SourceCheck,
 } from '@/lib/github-site-source';
 import { isSyncRunning } from '@/lib/running-sync';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import PostHogClient from '@/lib/server-posthog';
 import { SITE_CREATE_LIMIT_MESSAGE } from '@/lib/site-create-limit';
 import { siteApiUrl } from '@/lib/site-host';
@@ -224,6 +225,7 @@ async function resumeExistingSite(
       rootDir: true,
       installationRepositoryId: true,
       installationRepository: { select: { repositoryId: true } },
+      previewPrNumber: true,
     },
   });
   if (!site) return null;
@@ -245,11 +247,13 @@ async function resumeExistingSite(
     sameBranch &&
     (wanted.rootDir === undefined ||
       wanted.rootDir === (normalizeRootDir(site.rootDir ?? '') ?? null));
-  if (!sameRepo || !sameSettings) {
+  // A pull request preview only takes its files from its own pull request.
+  const isPreview = site.previewPrNumber != null;
+  if (isPreview || !sameRepo || !sameSettings) {
     return errorJson(
       409,
       'site_exists',
-      sameRepo
+      sameRepo && !isPreview
         ? `Your site "${siteName}" already publishes ${access.fullName} with another branch or folder. Choose another name, or change it in the site's settings.`
         : `You already have a site named "${siteName}". Choose another name.`,
     );
@@ -263,8 +267,12 @@ async function resumeExistingSite(
       data: {
         installationRepositoryId: access.rowId,
         ghRepository: access.fullName,
+        // Found by name, so it may be another repository: turning previews on
+        // checks push access again.
+        prPreviews: false,
       },
     });
+    await endPreviews({ previewOfId: site.id });
   }
   // Repairs a first run that failed after the site was saved. The site can
   // sync without it, so a search outage must not stop that.

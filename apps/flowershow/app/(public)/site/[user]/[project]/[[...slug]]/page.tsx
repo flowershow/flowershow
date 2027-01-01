@@ -79,6 +79,7 @@ import {
 import { resolveChangelogContext } from '@/lib/changelog-context';
 import { hasVersionSections } from '@/lib/changelog-file';
 import { anonRobots } from '@/lib/anonymous-site';
+import { isPrPreview } from '@/lib/pr-previews/is-preview';
 import { pageHeaderBreadcrumbs } from '@/lib/breadcrumbs';
 import { readingTime } from '@/lib/reading-time';
 import { resolvePageScripts } from '@/lib/page-scripts';
@@ -361,7 +362,9 @@ export async function generateMetadata(props: {
     ...(annotationsOn || noindex
       ? { robots: { index: false, follow: false } }
       : {}),
-    // Last, so nothing can override it: anonymous sites are never indexed.
+    // A preview's address is unlisted: links out don't send it on.
+    ...(isPrPreview(site) ? { referrer: 'same-origin' as const } : {}),
+    // Last, so nothing can override it: temporary sites are never indexed.
     ...anonRobots(site),
   };
 }
@@ -868,6 +871,7 @@ async function renderSitePage(
   const showEditLink =
     !isConvertiblePath(blob.path) &&
     !isFilePage &&
+    !isPrPreview(site) &&
     (metadata?.showEditLink ?? siteConfig?.showEditLink);
   const pageReadingTime =
     !isFilePage &&
@@ -889,8 +893,9 @@ async function renderSitePage(
   // A listing index is not a page to discuss: the site-wide comments setting
   // skips page-level listings (frontmatter showComments: true still shows them)
   const showPageComments =
-    metadata?.showComments ??
-    (pageLevelRoute ? false : siteConfig?.showComments);
+    !isPrPreview(site) &&
+    (metadata?.showComments ??
+      (pageLevelRoute ? false : siteConfig?.showComments));
   const showBacklinks = siteConfig?.showBacklinks ?? true;
   const giscusConfig = siteConfig?.giscus;
   const activeSidebarPath = (() => {

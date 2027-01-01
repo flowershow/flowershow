@@ -107,11 +107,15 @@ async function siteCheckout(
       ...siteAuthzSelect(userId),
       planSource: true,
       projectName: true,
+      previewPrNumber: true,
       user: { select: { email: true } },
       subscription: { select: subscriptionSelect },
     },
   });
-  if (!site) return errorJson(404, 'not_found', 'Site not found');
+  // A pull request preview goes away by itself: never sell a plan for it.
+  if (!site || site.previewPrNumber != null) {
+    return errorJson(404, 'not_found', 'Site not found');
+  }
   const denied = siteAccessDenied(siteRole(userId, site));
   // A lapsed member may not publish, but is not told to pay for it either.
   if (denied || !isSiteOwner(userId, site)) {

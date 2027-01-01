@@ -44,6 +44,13 @@ vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/restricted-site-markers', () => ({
   setSiteRestricted: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('@/lib/pr-previews/github', () => ({
+  canPush: vi.fn(),
+  getPreviewAccess: vi.fn(),
+}));
+vi.mock('@/lib/pr-previews/end-previews', () => ({
+  endPreviews: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/lib/server-posthog', () => {
   const client = {
     capture: vi.fn(),
@@ -91,10 +98,13 @@ import { isSyncRunning } from '@/lib/running-sync';
 import { deleteProject, fetchFile } from '@/lib/content-store';
 import { deleteSiteCollection } from '@/lib/typesense';
 import { customCssVersion } from '@/lib/custom-css';
+import { canPush } from '@/lib/pr-previews/github';
+import { endPreviews } from '@/lib/pr-previews/end-previews';
 import { setSiteRestricted } from '@/lib/restricted-site-markers';
 import { startedPublishing } from '@/lib/new-account';
 import { siteCreateAllowed } from '@/lib/site-create-limit';
 import { appRouter } from '@/server/api/root';
+import { checkIfBranchExists } from '@/lib/github';
 import { SITE_UPDATE_KEY_ROLE, SiteUpdateKey } from '@/server/api/types';
 import prisma from '@/server/db';
 
@@ -3524,6 +3534,167 @@ describe('site.disconnectGitHub keeps comments working', () => {
   });
 });
 
+describe('pull request previews', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    userId: 'user-1',
+    plan: 'PREMIUM',
+    privacyMode: 'PUBLIC',
+    prPreviews: false,
+    installationRepository: null,
+    ...over,
+  });
+  const connected = {
+    installationRepositoryId: 'repo-row',
+    installationRepository: {
+      repositoryFullName: 'acme/handbook',
+      installation: { installationId: BigInt(1) },
+    },
+  };
+  const call = (
+    site: unknown,
+    enabled: boolean,
+    accounts = [{ providerAccountId: '583231' }],
+  ) => {
+    const db = {
+      account: { findMany: vi.fn().mockResolvedValue(accounts) },
+      site: {
+        findUnique: vi.fn().mockResolvedValue(site),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const result = createAuthenticatedCaller(db as any).site.setPrPreviews({
+      siteId: 'site-1',
+      enabled,
+    });
+    return { db, result };
+  };
+
+  beforeEach(() => {
+    vi.mocked(endPreviews).mockClear();
+    vi.mocked(canPush).mockReset().mockResolvedValue(true);
+  });
+
+  it('can be turned on by an owner who can push to the repository', async () => {
+    const { db, result } = call(row(connected), true);
+    await expect(result).resolves.toEqual({ enabled: true });
+    expect(canPush).toHaveBeenCalledWith('1', 'acme/handbook', '583231');
+    // The signed-in user's own GitHub account, nobody else's.
+    expect(db.account.findMany.mock.calls[0]?.[0].where).toEqual({
+      userId: 'user-1',
+      provider: 'github',
+    });
+  });
+
+  it.each([
+    [
+      'cannot push',
+      () => vi.mocked(canPush).mockResolvedValue(false),
+      /Only someone who can push to acme\/handbook/,
+    ],
+    [
+      'cannot be checked',
+      () => vi.mocked(canPush).mockRejectedValue(new Error('502')),
+      /try again/,
+    ],
+  ])('stays off when the owner %s', async (_, arrange, message) => {
+    arrange();
+    const { db, result } = call(row(connected), true);
+    await expect(result).rejects.toThrow(message);
+    expect(db.site.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('is written only for the repository that was checked', async () => {
+    const { db, result } = call(row(connected), true);
+    db.site.updateMany.mockResolvedValue({ count: 0 }); // disconnected meanwhile
+    await expect(result).rejects.toThrow(/connection has just changed/);
+    expect(db.site.updateMany.mock.calls[0]?.[0].where).toEqual({
+      id: 'site-1',
+      installationRepositoryId: 'repo-row',
+    });
+  });
+
+  it('one GitHub account that can push is enough', async () => {
+    vi.mocked(canPush)
+      .mockRejectedValueOnce(new Error('502'))
+      .mockResolvedValueOnce(true);
+    const { result } = call(row(connected), true, [
+      { providerAccountId: '1' },
+      { providerAccountId: '2' },
+    ]);
+    await expect(result).resolves.toEqual({ enabled: true });
+  });
+
+  it('stays off for an owner without a GitHub account', async () => {
+    const { db, result } = call(row(connected), true, []);
+    await expect(result).rejects.toThrow(/sign back in with GitHub/);
+    expect(db.site.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['someone else', { ...connected, userId: 'user-2' }],
+    ['a Free site', { ...connected, plan: 'FREE' }],
+    ['a restricted site', { ...connected, privacyMode: 'MEMBERS' }],
+    ['a site without GitHub', {}],
+  ])('cannot be turned on by/for %s', async (_, over) => {
+    const { db, result } = call(row(over), true);
+    await expect(result).rejects.toThrow();
+    expect(db.site.updateMany).not.toHaveBeenCalled();
+  });
+
+  // Otherwise previews could move, still on, to a repository nobody checked.
+  it.each(['connectGitHub', 'reconnectSiteToGitHubApp'] as const)(
+    '%s turns them off',
+    async (action) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('{}')),
+      );
+      vi.mocked(checkIfBranchExists).mockResolvedValue(new Response());
+      const connecting = action === 'connectGitHub';
+      const update = vi.fn().mockResolvedValue({ id: 'site-1' });
+      const caller = createAuthenticatedCaller({
+        site: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'site-1',
+            userId: 'user-1',
+            ghRepository: connecting ? null : 'acme/handbook',
+            ghBranch: connecting ? null : 'main',
+            installationRepositoryId: null,
+          }),
+          update,
+        },
+        gitHubInstallationRepository: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: 'repo-row',
+            installation: { installationId: BigInt(1) },
+          }),
+        },
+      } as any);
+      // What it returns is not at issue here.
+      await (connecting
+        ? caller.site.connectGitHub({
+            siteId: 'site-1',
+            ghRepository: 'acme/handbook',
+            ghBranch: 'main',
+            installationId: 'inst-1',
+          })
+        : caller.site.reconnectSiteToGitHubApp({ siteId: 'site-1' })
+      ).catch(() => undefined);
+      vi.unstubAllGlobals();
+      expect(update.mock.calls[0]?.[0].data).toMatchObject({
+        prPreviews: false,
+      });
+    },
+  );
+
+  it('can be turned off without push access, on any plan', async () => {
+    vi.mocked(canPush).mockResolvedValue(false);
+    const { result } = call(row({ plan: 'FREE', prPreviews: true }), false);
+    await expect(result).resolves.toEqual({ enabled: false });
+    expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 'site-1' });
+  });
+});
+
 describe('changing the root directory', () => {
   const sync = vi.mocked(triggerGitHubSyncWorkflow);
   const change = (over: Record<string, unknown> = {}, value = '/docs/') => {
@@ -3555,6 +3726,7 @@ describe('changing the root directory', () => {
   beforeEach(() => {
     sync.mockReset();
     vi.mocked(deleteProject).mockClear();
+    vi.mocked(endPreviews).mockClear();
     vi.mocked(isSyncRunning).mockReset().mockResolvedValue(false);
     vi.mocked(checkRepoSource)
       .mockReset()
@@ -3615,6 +3787,8 @@ describe('changing the root directory', () => {
       where: { id: 'site-1' },
       data: { rootDir: 'docs', ghBranch: 'trunk' },
     });
+    // Open previews still show the old folder.
+    expect(endPreviews).toHaveBeenCalledWith({ previewOfId: 'site-1' });
     expect(deleteProject).not.toHaveBeenCalled();
   });
 
