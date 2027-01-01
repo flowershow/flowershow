@@ -124,6 +124,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
   });
   const clicked = (plan: Plan | 'PREMIUM', props = {}) => {
     setBuying(plan);
+    markShown();
     posthog.capture('upgrade_cta_clicked', {
       plan,
       interval,
@@ -159,7 +160,7 @@ export default function AccountBilling({ data }: { data: AccountPlanData }) {
     (p) => p === wanted && (p !== 'PREMIUM' || sellPremium),
   );
   const highlight = picked ?? (sellPremium ? better : 'UNLIMITED');
-  const shownRef = usePromptShown({
+  const { ref: shownRef, markShown } = usePromptShown({
     source: 'account_billing',
     plan: highlight,
     siteCount: data.siteCount,

@@ -72,6 +72,7 @@ export default function SitePlanPicker({
       return;
     }
     setBuying(plan);
+    markShown();
     posthog.capture('upgrade_cta_clicked', {
       siteId,
       plan,
@@ -96,7 +97,7 @@ export default function SitePlanPicker({
     premium: premium[interval],
     unlimited: unlimited?.[interval] ?? null,
   });
-  const shownRef = usePromptShown({
+  const { ref: shownRef, markShown } = usePromptShown({
     source: 'billing_settings',
     plan: highlight,
     siteCount,

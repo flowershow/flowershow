@@ -188,6 +188,7 @@ describe('account subscription webhooks', () => {
     db.seed({ users: [{ ...USER }], sites: [site('a'), site('b')] });
     const event = fixture('account-checkout-completed');
     event.data.object.metadata.source = 'billing_settings';
+    event.created = 1893456000;
 
     await fire(event);
     await fire(fixture('account-subscription-created'));
@@ -197,11 +198,15 @@ describe('account subscription webhooks', () => {
       .map(([call]) => call)
       .filter((call) => call.event === 'plan_bought');
     expect(bought).toHaveLength(2);
-    expect(bought[1].uuid).toBe(bought[0].uuid);
+    expect(bought[1]).toMatchObject({
+      uuid: bought[0].uuid,
+      timestamp: bought[0].timestamp,
+    });
     expect(bought[0]).toEqual({
       uuid: expect.stringMatching(
         /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
       ),
+      timestamp: new Date('2030-01-01T00:00:00Z'),
       distinctId: USER.id,
       event: 'plan_bought',
       properties: {

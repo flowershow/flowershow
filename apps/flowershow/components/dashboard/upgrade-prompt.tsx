@@ -35,29 +35,38 @@ export function usePromptShown(prompt: Prompt) {
   latest.current = prompt;
   const seen = useRef(false);
 
-  return useCallback((element: HTMLElement | null) => {
-    if (!element || typeof IntersectionObserver === 'undefined') return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        clearTimeout(timer);
-        if (seen.current || !entries.at(-1)?.isIntersecting) return;
-        timer = setTimeout(() => {
-          seen.current = true;
-          observer.disconnect();
-          posthogReady.then(() =>
-            posthog.capture('upgrade_prompt_shown', properties(latest.current)),
-          );
-        }, SEEN_AFTER_MS);
-      },
-      { threshold: 0.25 },
-    );
-    observer.observe(element);
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
+  const markShown = useCallback(() => {
+    if (seen.current) return;
+    seen.current = true;
+    const shown = properties(latest.current);
+    posthogReady.then(() => posthog.capture('upgrade_prompt_shown', shown));
   }, []);
+
+  const ref = useCallback(
+    (element: HTMLElement | null) => {
+      if (!element || typeof IntersectionObserver === 'undefined') return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          clearTimeout(timer);
+          if (seen.current || !entries.at(-1)?.isIntersecting) return;
+          timer = setTimeout(() => {
+            observer.disconnect();
+            markShown();
+          }, SEEN_AFTER_MS);
+        },
+        { threshold: 0.25 },
+      );
+      observer.observe(element);
+      return () => {
+        clearTimeout(timer);
+        observer.disconnect();
+      };
+    },
+    [markShown],
+  );
+
+  return { ref, markShown };
 }
 
 /** A link from an upgrade prompt to where the plans are sold. */
@@ -72,12 +81,13 @@ export function UpgradeLink({
   className?: string;
   children: ReactNode;
 }) {
-  const ref = usePromptShown(prompt);
+  const { ref, markShown } = usePromptShown(prompt);
   const props = {
     ref,
     href,
     className,
     onClick: () => {
+      markShown(); // A quick click comes before the second is up.
       posthogReady.then(() =>
         posthog.capture('upgrade_prompt_clicked', properties(prompt)),
       );

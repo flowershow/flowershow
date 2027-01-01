@@ -88,14 +88,14 @@ describe('UpgradeLink', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it('records a click', async () => {
+  it('records a click, and that it was shown, however quick', async () => {
     render(link);
     await act(async () => {
       fireEvent.click(screen.getByRole('link'));
     });
-    expect(capture).toHaveBeenCalledExactlyOnceWith(
-      'upgrade_prompt_clicked',
-      properties,
-    );
+    expect(capture.mock.calls).toEqual([
+      ['upgrade_prompt_shown', properties],
+      ['upgrade_prompt_clicked', properties],
+    ]);
   });
 });

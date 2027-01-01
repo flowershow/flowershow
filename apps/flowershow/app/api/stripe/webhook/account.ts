@@ -192,7 +192,7 @@ export async function handleAccountEvent(event: Stripe.Event): Promise<void> {
           'plan_bought',
           userId,
           { source, plan, interval },
-          event.data.object.id,
+          { id: event.data.object.id, at: new Date(event.created * 1000) },
         );
       }
       return;

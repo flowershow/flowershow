@@ -24,8 +24,8 @@ export async function trackUpgrade(
     plan: PaidPlan;
     interval: BillingInterval;
   },
-  /** Same id, same event: PostHog keeps one when Stripe sends it twice. */
-  onceId?: string,
+  /** Same id and time, same event: PostHog keeps one if Stripe sends it twice. */
+  once?: { id: string; at: Date },
 ): Promise<void> {
   try {
     const siteCount = await db.site.count({
@@ -36,7 +36,10 @@ export async function trackUpgrade(
       distinctId: userId,
       event,
       properties: { ...properties, site_count: siteCount },
-      ...(onceId && { uuid: uuidFrom(`${event}:${onceId}`) }),
+      ...(once && {
+        uuid: uuidFrom(`${event}:${once.id}`),
+        timestamp: once.at,
+      }),
     });
     await posthog.shutdown(FLUSH_TIMEOUT_MS);
   } catch (error) {
