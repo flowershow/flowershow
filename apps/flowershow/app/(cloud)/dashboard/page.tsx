@@ -33,15 +33,13 @@ type CardNumbers = Promise<
   [Record<string, number> | null, Record<string, BlobCounts>]
 >;
 
-/** Unlimited's price a month, e.g. "$10". The dashboard won't wait for Stripe. */
-async function unlimitedPerMonth(): Promise<string | null> {
+/** What Unlimited costs, added to the plan line once Stripe answers. */
+async function UnlimitedPrice() {
   const priceId = accountPriceId('UNLIMITED', 'year');
-  if (!priceId) return null;
-  const price = await Promise.race([
-    getPriceAmount(priceId),
-    new Promise<null>((resolve) => setTimeout(resolve, 1000, null)),
-  ]);
-  return price && perMonthAmount(price, 'year');
+  const price = priceId && (await getPriceAmount(priceId));
+  return price
+    ? ` for ${perMonthAmount(price, 'year')} a month, billed yearly`
+    : null;
 }
 
 /** A site card whose people line fills in once the numbers arrive. */
@@ -89,17 +87,6 @@ export default async function AllSites() {
     getCoveringAccountPlan(session.user.id),
   ]);
   const owned = sites.filter((s) => s.role === 'owner');
-  const plan =
-    owned.length > 0
-      ? planLine(
-          accountPlan,
-          owned,
-          accountPlansEnabled(),
-          !accountPlan && accountPlansEnabled() && suggestsUnlimited(owned)
-            ? await unlimitedPerMonth()
-            : null,
-        )
-      : null;
   const shared = sites.filter((s) => s.role !== 'owner');
   // Reader numbers are analytics, which only admins and the owner may see.
   const ids = sites
@@ -111,6 +98,10 @@ export default async function AllSites() {
     ids.length === 0 ? Promise.resolve(null) : getPeopleBySite(ids),
     ids.length === 0 ? Promise.resolve({}) : loadBlobCountsBySite(ids),
   ]);
+  const plan =
+    owned.length > 0
+      ? planLine(accountPlan, owned, accountPlansEnabled())
+      : null;
 
   return (
     <div className="h-full flex flex-col space-y-6">
@@ -141,7 +132,14 @@ export default async function AllSites() {
                           }}
                           className={planLinkClass}
                         >
-                          {plan.cta.label} →
+                          {plan.cta.label}
+                          {plan.cta.plan === 'UNLIMITED' &&
+                            suggestsUnlimited(owned) && (
+                              <Suspense fallback={null}>
+                                <UnlimitedPrice />
+                              </Suspense>
+                            )}{' '}
+                          →
                         </UpgradeLink>
                       ) : (
                         <Link href={plan.cta.href} className={planLinkClass}>

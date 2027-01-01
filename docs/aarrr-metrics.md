@@ -209,7 +209,7 @@ Flowershow has three publishing clients feeding into one platform:
   - `upgrade_prompt_clicked` (client): a link that leads to the plans
   - `upgrade_cta_clicked` (client): a button that buys
   - `checkout_started` (server): Stripe's page was opened from the web app. The API records `checkout_link_created` instead
-  - `plan_bought` (server): Stripe confirmed the purchase of Premium, Unlimited or Ultra. `source` is where checkout started, or `api`; for the prompt that led there, build a funnel by person
+  - `plan_bought` (server): Stripe confirmed the purchase of Premium, Unlimited or Ultra. `source` is the page with the buy button (the first one, if the same open checkout is reached from two), or `api`. For the prompt that led there, build a funnel by person
 
   `plan_bought` comes with `site_upgraded` for Premium: count one or the other. Client events of people who haven't accepted analytics cookies can't be joined to the server ones.
 

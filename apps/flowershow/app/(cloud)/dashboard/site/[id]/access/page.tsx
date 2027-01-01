@@ -16,20 +16,22 @@ export default async function SiteAccessPage(props: {
 
   const site = await api.site.getById.query({ id: siteId });
   if (!site) notFound();
-  const data = await api.siteMember.list.query({ siteId });
-  // Only the owner has a Billing section to go to.
   const isPremium = getEntitlements(site).isPaid;
+  const [data, billing] = await Promise.all([
+    api.siteMember.list.query({ siteId }),
+    // Only for analytics, so the page does without it if it fails.
+    isPremium
+      ? null
+      : api.stripe.getSiteBillingStatus
+          .query({ siteId: site.id })
+          .catch(() => null),
+  ]);
+  // Only the owner has a Billing section to go to.
   const upgrade =
     data.role === 'owner'
       ? {
           href: `/site/${site.id}/settings#billing`,
-          // Only for analytics, so the page does without it if it fails.
-          siteCount: isPremium
-            ? undefined
-            : await api.stripe.getSiteBillingStatus
-                .query({ siteId: site.id })
-                .then((status) => status?.siteCount)
-                .catch(() => undefined),
+          siteCount: billing?.siteCount,
         }
       : undefined;
 

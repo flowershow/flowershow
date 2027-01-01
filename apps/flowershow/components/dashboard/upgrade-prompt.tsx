@@ -23,8 +23,11 @@ const properties = ({ source, plan, siteCount, setting }: Prompt) => ({
   ...(setting && { setting }),
 });
 
+// A jump to #billing scrolls past the other prompts; those weren't seen.
+const SEEN_AFTER_MS = 1000;
+
 /**
- * A ref for an upgrade prompt: records it once, when it is first on screen.
+ * A ref for an upgrade prompt: records it once, when it has stayed on screen.
  * Most sit far down the settings page, so rendering it is not showing it.
  */
 export function usePromptShown(prompt: Prompt) {
@@ -34,18 +37,26 @@ export function usePromptShown(prompt: Prompt) {
 
   return useCallback((element: HTMLElement | null) => {
     if (!element || typeof IntersectionObserver === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (seen.current || !entries.some((e) => e.isIntersecting)) return;
-        seen.current = true;
-        observer.disconnect();
-        const shown = properties(latest.current);
-        posthogReady.then(() => posthog.capture('upgrade_prompt_shown', shown));
+        clearTimeout(timer);
+        if (seen.current || !entries.at(-1)?.isIntersecting) return;
+        timer = setTimeout(() => {
+          seen.current = true;
+          observer.disconnect();
+          posthogReady.then(() =>
+            posthog.capture('upgrade_prompt_shown', properties(latest.current)),
+          );
+        }, SEEN_AFTER_MS);
       },
       { threshold: 0.25 },
     );
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
   }, []);
 }
 
@@ -67,7 +78,9 @@ export function UpgradeLink({
     href,
     className,
     onClick: () => {
-      posthog.capture('upgrade_prompt_clicked', properties(prompt));
+      posthogReady.then(() =>
+        posthog.capture('upgrade_prompt_clicked', properties(prompt)),
+      );
     },
     children,
   };

@@ -187,11 +187,13 @@ export async function handleAccountEvent(event: Stripe.Event): Promise<void> {
         const { userId, plan, interval } = bought;
         // We set it in lib/checkout.ts; older links don't have it.
         const source = (metadata?.source ?? 'unknown') as UpgradeSource;
-        await trackUpgrade(prisma, 'plan_bought', userId, {
-          source,
-          plan,
-          interval,
-        });
+        await trackUpgrade(
+          prisma,
+          'plan_bought',
+          userId,
+          { source, plan, interval },
+          event.data.object.id,
+        );
       }
       return;
     }

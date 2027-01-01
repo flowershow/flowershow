@@ -262,6 +262,8 @@ describe('stripe.createAccountCheckoutSession', () => {
 describe('stripe.createCheckoutSession (per site)', () => {
   it('records the checkout, and still gives the link when PostHog fails', async () => {
     shutdown.mockRejectedValueOnce(new Error('PostHog is down'));
+    // Nobody waits longer than this to reach Stripe.
+    const maxWait = 1500;
     const result = await createCaller(makeDb()).stripe.createCheckoutSession({
       siteId: 'site-1',
       priceId: 'price_yearly',
@@ -279,6 +281,19 @@ describe('stripe.createCheckoutSession (per site)', () => {
         },
       }),
     );
+    expect(shutdown).toHaveBeenCalledWith(maxWait);
+  });
+
+  it('does not refuse a payment over a source it does not know', async () => {
+    await createCaller(makeDb()).stripe.createCheckoutSession({
+      siteId: 'site-1',
+      priceId: 'price_yearly',
+      source: 'from_a_newer_version' as 'unknown',
+    });
+    const args = mockCreateSession.mock.calls[0]![0] as any;
+    expect(args.metadata).toMatchObject({
+      source: 'unknown',
+    });
   });
 
   it('records nothing when there is no checkout', async () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { BillingInterval } from '@/lib/account-plans';
 import { log, SeverityNumber } from '@/lib/otel-logger';
@@ -6,6 +7,12 @@ import type { PaidPlan, UpgradeSource } from '@/lib/upgrade-events';
 
 // Someone is waiting to pay: don't hold them up when PostHog is slow.
 const FLUSH_TIMEOUT_MS = 1500;
+
+/** A stable UUID (version 8: made from a hash). */
+function uuidFrom(text: string): string {
+  const hex = createHash('sha256').update(text).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 /** Records a step of an upgrade. Never throws: paying matters more. */
 export async function trackUpgrade(
@@ -17,6 +24,8 @@ export async function trackUpgrade(
     plan: PaidPlan;
     interval: BillingInterval;
   },
+  /** Same id, same event: PostHog keeps one when Stripe sends it twice. */
+  onceId?: string,
 ): Promise<void> {
   try {
     const siteCount = await db.site.count({
@@ -27,6 +36,7 @@ export async function trackUpgrade(
       distinctId: userId,
       event,
       properties: { ...properties, site_count: siteCount },
+      ...(onceId && { uuid: uuidFrom(`${event}:${onceId}`) }),
     });
     await posthog.shutdown(FLUSH_TIMEOUT_MS);
   } catch (error) {

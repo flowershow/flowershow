@@ -169,6 +169,8 @@ export default function Billing({
     }
     posthog.capture('upgrade_cta_clicked', {
       siteId,
+      plan: 'PREMIUM',
+      site_count: siteCount,
       interval,
       priceId,
       source: 'billing_settings',

@@ -1,6 +1,6 @@
 /**
- * Where someone met an upgrade. The same `source` goes on every upgrade event,
- * from the prompt to the purchase: see docs/aarrr-metrics.md.
+ * Where an upgrade event happened. A checkout or purchase names the page with
+ * the buy button, not the prompt that led there: see docs/aarrr-metrics.md.
  */
 export const UPGRADE_SOURCES = [
   'dashboard_plan_line',

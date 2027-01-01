@@ -25,13 +25,12 @@ export const suggestsUnlimited = (ownedSites: { plan: Plan }[]) =>
 /**
  * The one-line plan summary at the top of the dashboard: the account plan if
  * any, else how many of the owner's sites are on Premium, with a nudge to the
- * next step up. `unlimitedPerMonth` is Unlimited's price, e.g. "$10", if known.
+ * next step up.
  */
 export function planLine(
   accountPlan: AccountPlan | null,
   ownedSites: { plan: Plan }[],
   accountPlansEnabled: boolean,
-  unlimitedPerMonth: string | null = null,
 ): PlanLine {
   const total = ownedSites.length;
   if (accountPlan) {
@@ -52,7 +51,7 @@ export function planLine(
           }
         : suggestsUnlimited(ownedSites)
           ? {
-              label: `Put all ${total} sites on Premium${unlimitedPerMonth ? ` for ${unlimitedPerMonth} a month` : ''}`,
+              label: `Put all ${total} sites on Premium`,
               href: `${BILLING}?plan=unlimited`,
               plan: 'UNLIMITED',
             }

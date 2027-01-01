@@ -191,22 +191,26 @@ describe('account subscription webhooks', () => {
 
     await fire(event);
     await fire(fixture('account-subscription-created'));
+    await fire(event); // Stripe can send one twice; PostHog keeps one per uuid.
 
     const bought = posthogCapture.mock.calls
       .map(([call]) => call)
       .filter((call) => call.event === 'plan_bought');
-    expect(bought).toEqual([
-      {
-        distinctId: USER.id,
-        event: 'plan_bought',
-        properties: {
-          source: 'billing_settings',
-          plan: 'UNLIMITED',
-          interval: 'month',
-          site_count: 2,
-        },
+    expect(bought).toHaveLength(2);
+    expect(bought[1].uuid).toBe(bought[0].uuid);
+    expect(bought[0]).toEqual({
+      uuid: expect.stringMatching(
+        /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+      ),
+      distinctId: USER.id,
+      event: 'plan_bought',
+      properties: {
+        source: 'billing_settings',
+        plan: 'UNLIMITED',
+        interval: 'month',
+        site_count: 2,
       },
-    ]);
+    });
   });
 
   it('checkout completed creates the account subscription and covers sites', async () => {

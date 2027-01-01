@@ -16,6 +16,7 @@ import { UpgradeLink } from './upgrade-prompt';
 let scroll: (isIntersecting: boolean) => Promise<void>;
 
 beforeEach(() => {
+  vi.useFakeTimers();
   capture.mockClear();
   vi.stubGlobal(
     'IntersectionObserver',
@@ -32,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const link = (
@@ -55,10 +57,16 @@ const properties = {
 };
 
 describe('UpgradeLink', () => {
-  it('is shown once, when on screen, and waits for PostHog to start', async () => {
-    render(link);
+  it('is shown once, when it stays on screen, and waits for PostHog', async () => {
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await act(async () => render(link));
     await scroll(false);
+    await wait(2000);
     await scroll(true);
+    await wait(2000);
     expect(capture).not.toHaveBeenCalled();
 
     await act(async () => markPosthogReady());
@@ -67,12 +75,24 @@ describe('UpgradeLink', () => {
       properties,
     );
     await scroll(true);
+    await wait(2000);
     expect(capture).toHaveBeenCalledTimes(1);
   });
 
-  it('records a click', () => {
+  it('is not shown when the page only scrolls past it', async () => {
     render(link);
-    fireEvent.click(screen.getByRole('link'));
+    await scroll(true);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    await scroll(false);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('records a click', async () => {
+    render(link);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('link'));
+    });
     expect(capture).toHaveBeenCalledExactlyOnceWith(
       'upgrade_prompt_clicked',
       properties,

@@ -40,6 +40,12 @@ const protocol =
 const cloudBase = `${protocol}${env.NEXT_PUBLIC_CLOUD_DOMAIN}`;
 const returnURLBase = `${cloudBase}/site`;
 
+// Only for analytics, so a value we don't know never stops a payment.
+const upgradeSource = z
+  .enum(UPGRADE_SOURCES)
+  .default('unknown')
+  .catch('unknown');
+
 const CHECKOUT_ERROR_TRPC_CODE = {
   already_premium: 'BAD_REQUEST',
   subscription_exists: 'BAD_REQUEST',
@@ -124,7 +130,7 @@ export const stripeRouter = createTRPCRouter({
       z.object({
         siteId: z.string(),
         priceId: z.string(),
-        source: z.enum(UPGRADE_SOURCES).default('unknown'),
+        source: upgradeSource,
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -167,7 +173,7 @@ export const stripeRouter = createTRPCRouter({
       z.object({
         plan: z.enum(['UNLIMITED', 'ULTRA']),
         interval: z.enum(['month', 'year']),
-        source: z.enum(UPGRADE_SOURCES).default('unknown'),
+        source: upgradeSource,
       }),
     )
     .mutation(async ({ ctx, input }) => {

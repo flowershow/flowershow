@@ -25,9 +25,6 @@ describe('planLine', () => {
       href: '/settings/billing?plan=unlimited',
       plan: 'UNLIMITED',
     });
-    expect(
-      planLine(null, [free, free, free, free], true, '$10').cta?.label,
-    ).toBe('Put all 4 sites on Premium for $10 a month');
   });
 
   it('points to pricing while account plans are off', () => {
