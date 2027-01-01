@@ -18,7 +18,7 @@ Flowershow is a product of [Datopian](https://datopian.com) - dedicated to democ
 
 ## Publish
 
-Just login in the website and you can publish in seconds by drag and drop, from Obsidian (plugin), from Github and more.
+Just login in the website and you can publish in seconds by drag and drop, from Obsidian (plugin), from GitHub and more.
 
 ### With an AI agent (recommended)
 
