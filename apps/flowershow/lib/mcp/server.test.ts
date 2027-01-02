@@ -18,6 +18,13 @@ const ANON = {
   expiresAt: '2026-10-09T12:00:00.000Z',
 };
 
+const NOTES = {
+  siteId: 's1',
+  name: 'notes',
+  url: 'https://notes-alice.flowershow.me',
+  fileCount: 3,
+};
+
 const USER: McpMode = {
   kind: 'user',
   userId: 'u1',
@@ -70,6 +77,11 @@ function deps(over: Partial<McpDeps> = {}): McpDeps {
       name: 'p',
       url: 'https://p-anon.flowershow.me',
     }),
+    deleteSite: vi.fn().mockResolvedValue({
+      ...NOTES,
+      deleted: false,
+      confirmToken: 'tok-1',
+    }),
     ...over,
   };
 }
@@ -99,6 +111,7 @@ describe('Flowershow MCP server', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'claim-site',
+      'delete-site',
       'list-files',
       'list-sites',
       'publish',
@@ -504,6 +517,85 @@ describe('Flowershow MCP server', () => {
       siteId: 'site-1',
       liveUrl: 'https://p-anon.flowershow.me',
     });
+  });
+
+  it('deletes nothing on the first delete-site call and tells the model to ask', async () => {
+    const d = deps();
+    const client = await connect(USER, d);
+    const res = await client.callTool({
+      name: 'delete-site',
+      arguments: { siteId: 's1' },
+    });
+    expect(d.deleteSite).toHaveBeenCalledWith('u1', 's1', undefined);
+    // Not an error: the model should ask, not report a failure.
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent).toMatchObject({
+      deleted: false,
+      confirmToken: 'tok-1',
+    });
+    const text = (res.content as { text: string }[])[0]?.text;
+    expect(text).toMatch(/^Nothing has been deleted\./);
+    expect(text).toMatch(
+      /"notes" \(https:\/\/notes-alice\.flowershow\.me\) and its 3 file\(s\)/,
+    );
+    expect(text).toMatch(/cannot be undone/);
+    expect(text).toMatch(/ask them to confirm/);
+    expect(text).toMatch(/siteId "s1" and confirmToken "tok-1"/);
+  });
+
+  it('says so when the confirmToken was not accepted', async () => {
+    const client = await connect(USER, deps());
+    const res = await client.callTool({
+      name: 'delete-site',
+      arguments: { siteId: 's1', confirmToken: 'stale' },
+    });
+    expect((res.content as { text: string }[])[0]?.text).toMatch(
+      /^That confirmToken is not valid for this site, or it has expired\. Nothing has been deleted\..*confirmToken "tok-1"/,
+    );
+  });
+
+  it('deletes the site when called again with the confirmToken', async () => {
+    const d = deps({
+      deleteSite: vi.fn().mockResolvedValue({ ...NOTES, deleted: true }),
+    });
+    const client = await connect(USER, d);
+    const res = await client.callTool({
+      name: 'delete-site',
+      arguments: { siteId: 's1', confirmToken: 'tok-1' },
+    });
+    expect(d.deleteSite).toHaveBeenCalledWith('u1', 's1', 'tok-1');
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent).toMatchObject({ deleted: true });
+    expect((res.content as { text: string }[])[0]?.text).toBe(
+      'Deleted the site "notes" (https://notes-alice.flowershow.me) and its 3 file(s). Its address no longer works.',
+    );
+  });
+
+  it('marks delete-site as destructive and passes on why a site was refused', async () => {
+    const client = await connect(
+      USER,
+      deps({
+        deleteSite: vi
+          .fn()
+          .mockRejectedValue(
+            new ApiError(409, 'use_dashboard', 'delete it in the dashboard'),
+          ),
+      }),
+    );
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === 'delete-site');
+    expect(tool?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    const res = await client.callTool({
+      name: 'delete-site',
+      arguments: { siteId: 's1', confirmToken: 'tok-1' },
+    });
+    expect(res.isError).toBe(true);
+    expect((res.content as { text: string }[])[0]?.text).toBe(
+      'delete it in the dashboard',
+    );
   });
 
   it('reports a failed claim as a tool error with the reason', async () => {

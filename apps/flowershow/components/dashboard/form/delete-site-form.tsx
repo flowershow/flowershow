@@ -61,7 +61,13 @@ export default function DeleteSiteForm({ siteName }: { siteName: string }) {
 
   const handleDelete = async () => {
     const { data: latestSubscription } = await refetch();
-    if (latestSubscription && latestSubscription.status === 'active') {
+    // Every status that can still bill (isLiveSiteStatus in lib/account-plans),
+    // not only `active`: deleting the site doesn't cancel it in Stripe.
+    if (
+      latestSubscription &&
+      latestSubscription.status !== 'canceled' &&
+      latestSubscription.status !== 'incomplete_expired'
+    ) {
       setShowSubscriptionWarning(true);
     } else {
       deleteSite({ id });

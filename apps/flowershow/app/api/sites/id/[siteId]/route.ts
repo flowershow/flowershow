@@ -14,6 +14,7 @@ import {
 } from '@/lib/cli-auth';
 import { SITE_CONFIG_DEFAULTS } from '@/lib/site-config';
 import { deleteRow } from '@/lib/delete-row';
+import { mcpInternalCaller } from '@/lib/mcp/internal-request';
 import {
   deleteSiteContent,
   finishSiteDeletion,
@@ -211,7 +212,7 @@ export async function DELETE(
       event: 'site_deleted',
       properties: {
         siteId,
-        client_type,
+        client_type: mcpInternalCaller(request) ? 'mcp' : client_type,
         client_version,
         deleted_files: deletedFiles,
       },

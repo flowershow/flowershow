@@ -156,6 +156,7 @@ export default async function ConsentPage({
           <li>list your sites and read the files on them</li>
           <li>create new sites</li>
           <li>add, change and remove files on sites you own</li>
+          <li>delete sites you own</li>
         </ul>
       </div>
 

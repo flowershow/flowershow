@@ -2,7 +2,7 @@
 title: Privacy Policy
 ---
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 This policy explains what personal data Flowershow collects, why, who we share it with, how long we keep it, and what you can do about it. It covers flowershow.app, the Flowershow dashboard (cloud.flowershow.app), sites published on Flowershow, the `fl` command line tool, and the Flowershow connector (MCP server) used from AI tools such as Claude and ChatGPT.
 
@@ -48,6 +48,7 @@ You can add the Flowershow connector to an AI tool such as Claude or ChatGPT. Wh
 - **Without signing in**, the connector creates an anonymous site (see below) and returns its address and a claim link.
 - **Signed in**, you approve the AI tool on a Flowershow consent page (OAuth). We store a record of that approval: which tool (its name and the web address that identifies it), the permissions granted, when it was granted and last used, and the redirect address. Access and refresh tokens and authorisation codes are stored only as SHA-256 hashes. You can see and revoke each connected tool in your dashboard; revoking stops it from using your account.
 - **Signed in**, the AI tool can also list your sites, list the files on a site and read the text of a file, when you ask it to change a site. What it reads is sent to the AI tool and its provider, and their privacy policy covers it from there.
+- **Signed in**, the AI tool can delete a site you own when you ask it to. It is told to ask you first.
 
 The command line tool (`fl`) and personal access tokens work the same way: we store only hashes of the tokens, with their name and last-used time.
 

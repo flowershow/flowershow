@@ -107,6 +107,7 @@ vi.mock('@/app/api/sites/route', () => ({
   }),
 }));
 vi.mock('@/app/api/sites/id/[siteId]/status/route', () => ({ GET: vi.fn() }));
+vi.mock('@/app/api/sites/id/[siteId]/route', () => ({ DELETE: vi.fn() }));
 vi.mock('@/lib/cloudflare-worker', () => ({
   startPublishFinalizerWorkflow: vi.fn(async () => {}),
 }));
